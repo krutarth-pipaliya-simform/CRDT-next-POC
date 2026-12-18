@@ -291,7 +291,7 @@ Open [http://localhost:3000](http://localhost:3000) with your browser. You will 
 - **Images are served at full size.** Previews are not thumbnailed, and they bypass the Next image optimiser because it would fetch without the reader's session.
 - **A failed file message can be retried only until reload.** The `File` is held in memory for the retry button.
 - **Receipts cover the loaded window.** A member whose cursor is older than the 50 messages on screen shows no receipt.
-- **The CRDT room is not authenticated.** Any client connected to the collaboration server could write a fake message or receipt into the room. Entries are parsed with Zod (attachment URLs must point at `/api/uploads/chat/`), and a reload shows only what PostgreSQL holds; this is the same trust model chat messages already had.
+- **The CRDT room is not authenticated.** Any client connected to the collaboration server could write a fake message or receipt into the room. Entries are parsed with Zod (attachment URLs must have the exact stored shape `/api/uploads/chat/<workspaceId>/<uuid>.<ext>`), and a reload shows only what PostgreSQL holds; this is the same trust model chat messages already had.
 
 ## Known Limitations (Design System)
 
