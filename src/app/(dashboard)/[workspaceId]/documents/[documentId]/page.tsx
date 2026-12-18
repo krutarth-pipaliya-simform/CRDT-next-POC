@@ -15,7 +15,11 @@ export default async function DocumentEditorPage({
     params: Promise<{ workspaceId: string; documentId: string }>;
 }) {
     const { workspaceId, documentId } = await params;
-    await verifyWorkspaceRole(workspaceId, ["ADMIN", "MEMBER", "GUEST"]);
+    const role = await verifyWorkspaceRole(workspaceId, [
+        "ADMIN",
+        "MEMBER",
+        "GUEST",
+    ]);
 
     const session = await auth();
     if (!session?.user?.id) {
@@ -39,6 +43,7 @@ export default async function DocumentEditorPage({
                 document={document}
                 workspaceId={workspaceId}
                 collabTicket={ticket.success ? ticket.data : null}
+                canEdit={role !== "GUEST"}
                 currentUser={{
                     id: session.user.id,
                     name: session.user.name || "Anonymous Collaborator",

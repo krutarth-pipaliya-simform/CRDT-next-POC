@@ -15,6 +15,11 @@ export interface TicketedProvider {
     params: Record<string, string>;
 }
 
+/** The provider reads `params` on every (re)connect. */
+function applyTicket(provider: TicketedProvider, token: string): void {
+    provider.params = { ...provider.params, token };
+}
+
 /**
  * Keeps `provider.params.token` valid. The collaboration server checks the
  * ticket only when a socket connects, but the provider reconnects after every
@@ -33,6 +38,11 @@ export function useCollabTicketRenewal(
     useEffect(() => {
         if (!provider || !initialTicket) return;
 
+        // A re-render can bring a newer ticket than the provider holds (the
+        // page re-renders after a revalidatePath); use it, so the token in
+        // params is never older than the one renewal is timed from.
+        applyTicket(provider, initialTicket.token);
+
         let cancelled = false;
         let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -42,10 +52,7 @@ export function useCollabTicketRenewal(
                     JSON.parse(targetKey) as CollabTarget,
                 );
                 if (cancelled || !result.success) return;
-                provider.params = {
-                    ...provider.params,
-                    token: result.data.token,
-                };
+                applyTicket(provider, result.data.token);
                 schedule(result.data.expiresAt);
             } catch {
                 if (!cancelled)

@@ -28,8 +28,10 @@ export interface UseDocumentCollabOptions {
         name: string;
         image?: string | null;
     };
-    /** Signed by `getCollabTicketAction`; null connects without one, and the server refuses. */
+    /** Signed by `getCollabTicketAction`; null means no live connection at all. */
     collabTicket: CollabTicket | null;
+    /** False for guests: the editor stays read-only and nothing is saved. */
+    canEdit: boolean;
 }
 
 export interface UseDocumentCollabResult {
@@ -71,6 +73,7 @@ export function useDocumentCollab({
     initialContentBase64,
     currentUser,
     collabTicket,
+    canEdit,
 }: UseDocumentCollabOptions): UseDocumentCollabResult {
     const sessionIdRef = useRef<string>("");
     const joinedAtRef = useRef<number>(0);
@@ -108,7 +111,9 @@ export function useDocumentCollab({
     });
 
     const [provider] = useState<WebsocketProvider | null>(() => {
-        if (typeof window === "undefined") return null;
+        // Without a ticket the server would refuse every attempt, and the
+        // provider retries forever; stay offline instead.
+        if (typeof window === "undefined" || !collabTicket) return null;
 
         const roomName = collabRooms.document(workspaceId, documentId);
         const wsProtocol =
@@ -150,7 +155,8 @@ export function useDocumentCollab({
     // Seeded to constants, not from `provider`: it is null while rendering
     // on the server and set in the browser, so seeding from it made the
     // hydrating render differ from the server HTML. The provider's status
-    // events update both (as in `useWorkspaceChat`).
+    // events update both (as in `useWorkspaceChat`); the connection status
+    // starts from the ticket, a server prop that is the same in both renders.
     const [saveState, setSaveState] = useState<SaveState>("idle");
 
     const [collaborators, setCollaborators] = useState<PresenceUser[]>(() => [
@@ -163,19 +169,26 @@ export function useDocumentCollab({
         },
     ]);
 
-    const [connectionStatus, setConnectionStatus] =
-        useState<ConnectionStatus>("connecting");
+    const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(
+        collabTicket ? "connecting" : "disconnected",
+    );
 
     useEffect(() => {
         titleRef.current = title;
     }, [title]);
 
+    const isLocked = isReadOnly || !canEdit;
+    const canEditRef = useRef(canEdit);
     useEffect(() => {
-        isReadOnlyRef.current = isReadOnly;
-        if (isReadOnly) {
+        canEditRef.current = canEdit;
+    }, [canEdit]);
+
+    useEffect(() => {
+        isReadOnlyRef.current = isLocked;
+        if (isLocked) {
             isDirtyRef.current = false;
         }
-    }, [isReadOnly]);
+    }, [isLocked]);
 
     const takeOverEditing = useCallback(() => {
         if (!provider) return;
@@ -348,7 +361,8 @@ export function useDocumentCollab({
 
             if (verdict.editing) {
                 setIsReadOnly((prev) => {
-                    if (prev) {
+                    // A guest never gets edit access, whichever tab wins.
+                    if (prev && canEditRef.current) {
                         import("sonner").then(({ toast }) => {
                             toast.success("Edit access active", {
                                 description: verdict.alone
@@ -502,7 +516,7 @@ export function useDocumentCollab({
         setSaveState("pending");
     }, []);
 
-    const effectiveSaveState: SaveState = isReadOnly
+    const effectiveSaveState: SaveState = isLocked
         ? saveState === "offline"
             ? "offline"
             : "saved"
@@ -518,8 +532,8 @@ export function useDocumentCollab({
         title,
         setTitle: handleTitleChange,
         saveNow: performSave,
-        isReadOnly,
-        readOnlyReason,
+        isReadOnly: isLocked,
+        readOnlyReason: canEdit ? readOnlyReason : "guest",
         takeOverEditing,
     };
 }

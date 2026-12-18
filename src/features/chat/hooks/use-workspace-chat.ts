@@ -42,7 +42,7 @@ export interface UseWorkspaceChatOptions {
     initialReadReceipts: ChatReadReceipt[];
     /** The reader is scrolled to the newest message, so it counts as seen. */
     isViewingLatest: boolean;
-    /** Signed by `getCollabTicketAction`; null connects without one, and the server refuses. */
+    /** Signed by `getCollabTicketAction`; null means no live connection at all. */
     collabTicket: CollabTicket | null;
 }
 
@@ -126,7 +126,9 @@ export function useWorkspaceChat({
     const [ydoc] = useState<Y.Doc>(() => new Y.Doc());
 
     const [provider] = useState<WebsocketProvider | null>(() => {
-        if (typeof window === "undefined") return null;
+        // Without a ticket the server would refuse every attempt, and the
+        // provider retries forever; stay offline instead.
+        if (typeof window === "undefined" || !collabTicket) return null;
 
         try {
             return new WebsocketProvider(
@@ -152,11 +154,13 @@ export function useWorkspaceChat({
         workspaceId,
     });
 
-    // Always starts at "connecting" so the server render and the first client render
-    // agree — the provider only exists in the browser, and the status effects below
-    // settle it within a tick of mounting
+    // Seeded from the ticket (a server prop, the same in both renders), never
+    // from the provider, which only exists in the browser; the status effects
+    // below settle it within a tick of mounting
     const [connectionStatus, setConnectionStatus] =
-        useState<ChatConnectionStatus>("connecting");
+        useState<ChatConnectionStatus>(
+            collabTicket ? "connecting" : "disconnected",
+        );
 
     const mergeBroadcasts = useCallback((incoming: ChatBroadcast[]) => {
         if (incoming.length === 0) return;

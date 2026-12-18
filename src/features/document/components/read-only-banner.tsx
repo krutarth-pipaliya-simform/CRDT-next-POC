@@ -20,6 +20,7 @@ export function ReadOnlyBanner({
     onTakeOverEditing,
 }: ReadOnlyBannerProps) {
     const isTakenOver = reason === "taken_over";
+    const isGuest = reason === "guest";
 
     return (
         <div
@@ -45,26 +46,32 @@ export function ReadOnlyBanner({
 
                 <div className="min-w-0">
                     <p className="m-0 text-[0.9375rem] font-bold">
-                        {isTakenOver
-                            ? "Editing session taken over — another tab is editing now"
-                            : "Read-only mode active — you have this open in another tab"}
+                        {isGuest
+                            ? "View only — guests can read this document"
+                            : isTakenOver
+                              ? "Editing session taken over — another tab is editing now"
+                              : "Read-only mode active — you have this open in another tab"}
                     </p>
                     <p className="m-0 mt-0.5 text-[0.84375rem] text-paddock-night-subtle">
-                        {isTakenOver
-                            ? "Another session for your account took over editing. Edits from everyone still arrive live."
-                            : "Edits from everyone still arrive live. Take over to write here instead."}
+                        {isGuest
+                            ? "Edits from members still arrive live. Ask an admin for the Member role to write here."
+                            : isTakenOver
+                              ? "Another session for your account took over editing. Edits from everyone still arrive live."
+                              : "Edits from everyone still arrive live. Take over to write here instead."}
                     </p>
                 </div>
             </div>
 
-            <PaddockButton
-                surface="night"
-                size="sm"
-                onClick={onTakeOverEditing}
-                className="w-full sm:w-auto"
-            >
-                Take over editing
-            </PaddockButton>
+            {isGuest ? null : (
+                <PaddockButton
+                    surface="night"
+                    size="sm"
+                    onClick={onTakeOverEditing}
+                    className="w-full sm:w-auto"
+                >
+                    Take over editing
+                </PaddockButton>
+            )}
         </div>
     );
 }

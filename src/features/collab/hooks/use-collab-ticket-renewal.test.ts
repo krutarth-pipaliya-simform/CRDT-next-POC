@@ -66,6 +66,23 @@ describe("useCollabTicketRenewal", () => {
         expect(provider.params.token).toBe("t2");
     });
 
+    it("puts a newer ticket from a re-render into the provider", async () => {
+        const provider = { params: { token: "t0" } };
+        const { rerender } = renderHook(
+            ({ ticket }) => useCollabTicketRenewal(provider, ticket, target),
+            {
+                initialProps: {
+                    ticket: { token: "t0", expiresAt: NOW + HOUR },
+                },
+            },
+        );
+        rerender({ ticket: { token: "t9", expiresAt: NOW + 2 * HOUR } });
+        expect(provider.params.token).toBe("t9");
+
+        await advance(HOUR);
+        expect(mockAction).not.toHaveBeenCalled();
+    });
+
     it("stops when the app refuses a ticket", async () => {
         const provider = { params: { token: "t0" } };
         mockAction.mockResolvedValue({ success: false, error: "no" });

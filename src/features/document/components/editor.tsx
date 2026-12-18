@@ -58,6 +58,8 @@ export interface CollaborativeEditorProps {
     workspaceId: string;
     /** From `getCollabTicketAction`; null when it was refused. */
     collabTicket: CollabTicket | null;
+    /** False for guests, who read the document but never edit it. */
+    canEdit: boolean;
 }
 
 export function CollaborativeEditor({
@@ -65,6 +67,7 @@ export function CollaborativeEditor({
     currentUser,
     workspaceId,
     collabTicket,
+    canEdit,
 }: CollaborativeEditorProps) {
     const [isImageDialogOpen, setIsImageDialogOpen] = useState(false);
 
@@ -88,6 +91,7 @@ export function CollaborativeEditor({
         initialContentBase64: document.contentBase64,
         currentUser,
         collabTicket,
+        canEdit,
     });
 
     const userColor = useMemo(

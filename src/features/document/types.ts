@@ -4,7 +4,8 @@ export type SaveState =
 export type ConnectionStatus =
     "connecting" | "connected" | "disconnected" | "synced";
 
-export type ReadOnlyReason = "another_session" | "taken_over" | null;
+/** Why the editor is read-only: another tab of yours, or a guest's role. */
+export type ReadOnlyReason = "another_session" | "taken_over" | "guest" | null;
 
 export interface SessionAwarenessData {
     sessionId: string;
