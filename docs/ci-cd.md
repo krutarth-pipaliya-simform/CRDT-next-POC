@@ -47,7 +47,7 @@ to be green; unset items skip the corresponding step.
 | `DEPLOY_SSH_KEY` | secret | cd `deploy` | for deploy | Private key |
 | `DEPLOY_PATH` | variable | cd `deploy` | for deploy | Directory on the host holding `.env` and the compose file |
 | `DEPLOY_SSH_PORT` | secret | cd `deploy` | optional | Default 22 |
-| `DEPLOY_KNOWN_HOSTS` | secret | cd `deploy` | required to deploy | `ssh-keyscan` output, to pin the host key. With the other `DEPLOY_*` set but this missing, the deploy job fails instead of trusting the key on first use |
+| `DEPLOY_KNOWN_HOSTS` | secret | cd `deploy` | required to deploy | `ssh-keyscan -p <DEPLOY_PORT> <DEPLOY_HOST>` output (same host string as `DEPLOY_HOST`; a non-22 port gives `[host]:port` entries), to pin the host key. With the other `DEPLOY_*` set but this missing, the deploy job fails instead of trusting the key on first use |
 | `GHCR_PULL_TOKEN` | secret | cd `deploy` | if images are private | PAT with `read:packages` for the host to pull |
 
 Also create the GitHub Environment `production` (add required reviewers).
@@ -140,7 +140,7 @@ confirm them (Dependabot for `github-actions` is a good idea).
 
 ## How CD is gated
 
-- `cd.yml` runs on `workflow_run` of `CI` for branch `main`; the `images` job continues only when that run concluded `success` and was triggered by a `push` (not a PR). It checks out and tags `workflow_run.head_sha`, the commit CI tested. `workflow_dispatch` builds the dispatched ref without waiting for CI.
+- `cd.yml` runs on `workflow_run` of `CI` for branch `main`; the `images` job continues only when that run concluded `success` and was triggered by a `push` (not a PR). It checks out and tags `workflow_run.head_sha`, the commit CI tested. `workflow_dispatch` runs only from `main` (dispatching from another branch skips every job) and builds `main`'s tip without waiting for CI. Re-running an older successful CI run on `main` redeploys that older commit and moves `:latest` back to it, which serves as the rollback path.
 - GitHub reads a `workflow_run` workflow from the **default branch**, so this gating takes effect once `cd.yml` is on the default branch.
 - `GHCR_PULL_TOKEN` reaches the host only on stdin (`docker login --password-stdin` in its own `ssh` call), never in a remote command line, where any user on the host could read it from the process list.
 - SSH runs with `StrictHostKeyChecking yes` against `DEPLOY_KNOWN_HOSTS`; there is no trust-on-first-use fallback.
