@@ -213,7 +213,7 @@ Every page of the product is built in Paddock: off-white paper, olive ink, one a
 
 ## CI/CD, Docker and Sonar
 
-GitHub Actions (`ci.yml`: lint, type-check, unit tests + coverage, build, Playwright e2e on postgres, Sonar; `cd.yml`: GHCR images + SSH deploy), a standalone-output `Dockerfile`, `server/Dockerfile` and `docker-compose.yml` (`docker compose up --build`). Details, required secrets/variables and honest verification limits: [docs/ci-cd.md](docs/ci-cd.md). Uploads live in `storage/` and need a volume in containers. The deploy job is unexercised scaffolding until a host exists.
+GitHub Actions (`ci.yml`: lint, type-check, unit tests + coverage, build, Playwright e2e on postgres, Sonar; `cd.yml`: GHCR images + SSH deploy, only after CI passes on `main`, with a pinned host key), a standalone-output `Dockerfile`, `server/Dockerfile` and `docker-compose.yml` (`docker compose up --build`). Details, required secrets/variables and honest verification limits: [docs/ci-cd.md](docs/ci-cd.md). Uploads live in `storage/` and need a volume in containers. The deploy job is unexercised scaffolding until a host exists.
 
 ## Getting Started
 
