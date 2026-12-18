@@ -14,6 +14,7 @@ import type {
     ReadOnlyReason,
     SaveState,
 } from "../types";
+import { resolveEditingSession } from "../lib/editing-session";
 
 export interface UseDocumentCollabOptions {
     documentId: string;
@@ -331,13 +332,20 @@ export function useDocumentCollab({
             );
 
             // Multi-session conflict resolution for currentUser
-            if (mySessions.length <= 1) {
+            const verdict = resolveEditingSession(mySessions, {
+                clientId: provider.awareness.clientID,
+                sessionId: sessionIdRef.current,
+                joinedAt: joinedAtRef.current,
+            });
+
+            if (verdict.editing) {
                 setIsReadOnly((prev) => {
                     if (prev) {
                         import("sonner").then(({ toast }) => {
                             toast.success("Edit access active", {
-                                description:
-                                    "You now have edit access to this document.",
+                                description: verdict.alone
+                                    ? "You now have edit access to this document."
+                                    : "You have edit access in this session.",
                                 duration: 3000,
                             });
                         });
@@ -346,66 +354,12 @@ export function useDocumentCollab({
                 });
                 setReadOnlyReason(null);
             } else {
-                // Determine active editor:
-                // 1. Session with highest takeoverTimestamp > 0
-                // 2. If all takeoverTimestamp === 0, session with oldest joinedAt
-                // 3. Tiebreaker: lowest clientId
-                let activeSession = mySessions[0];
-                for (let i = 1; i < mySessions.length; i++) {
-                    const curr = mySessions[i];
-                    if (
-                        curr.takeoverTimestamp > activeSession.takeoverTimestamp
-                    ) {
-                        activeSession = curr;
-                    } else if (
-                        curr.takeoverTimestamp ===
-                        activeSession.takeoverTimestamp
-                    ) {
-                        if (
-                            curr.joinedAt < activeSession.joinedAt ||
-                            (curr.joinedAt === activeSession.joinedAt &&
-                                curr.clientId < activeSession.clientId)
-                        ) {
-                            activeSession = curr;
-                        }
-                    }
-                }
-
-                const localClientId = provider.awareness.clientID;
-                const isMe =
-                    activeSession.clientId === localClientId ||
-                    activeSession.sessionId === sessionIdRef.current;
-
-                if (isMe) {
-                    setIsReadOnly((prev) => {
-                        if (prev) {
-                            import("sonner").then(({ toast }) => {
-                                toast.success("Edit access active", {
-                                    description:
-                                        "You have edit access in this session.",
-                                    duration: 3000,
-                                });
-                            });
-                        }
-                        return false;
-                    });
-                    setReadOnlyReason(null);
-                } else {
-                    isDirtyRef.current = false;
-                    setSaveState((prev) =>
-                        prev === "offline" ? "offline" : "saved",
-                    );
-                    setIsReadOnly((prev) => {
-                        if (!prev) {
-                            setReadOnlyReason("taken_over");
-                        } else {
-                            setReadOnlyReason(
-                                (prevReason) => prevReason || "another_session",
-                            );
-                        }
-                        return true;
-                    });
-                }
+                isDirtyRef.current = false;
+                setSaveState((prev) =>
+                    prev === "offline" ? "offline" : "saved",
+                );
+                setIsReadOnly(true);
+                setReadOnlyReason(verdict.reason);
             }
         };
 
