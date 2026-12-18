@@ -7,6 +7,7 @@ import { docs, setupWSConnection } from "y-websocket/bin/utils";
 import { envConfig } from "../config/env.js";
 import type { CollabRoomSummary, CollabStatsResponse } from "../types/index.js";
 import {
+    createPresenceGuard,
     isReadOnlyMessage,
     verifyCollabTicket,
     type CollabGrant,
@@ -30,6 +31,25 @@ function readUpgradeRequest(
     }
 }
 
+/**
+ * True when another connection in `room` already publishes awareness as
+ * `clientId` (y-websocket records each connection's ids in `doc.conns`).
+ */
+function isClaimedElsewhere(
+    room: string,
+    conn: WebSocket,
+    clientId: number,
+): boolean {
+    const doc = (
+        docs as Map<string, { conns: Map<WebSocket, Set<number>> }>
+    ).get(room);
+    if (!doc) return false;
+    for (const [other, ids] of doc.conns) {
+        if (other !== conn && ids.has(clientId)) return true;
+    }
+    return false;
+}
+
 function rejectUpgrade(socket: Duplex, status: number, reason: string): void {
     // `end` flushes the response before closing; `destroy` could cut it off.
     socket.end(
@@ -38,11 +58,17 @@ function rejectUpgrade(socket: Duplex, status: number, reason: string): void {
 }
 
 /**
- * Drops document changes from a read-only client before y-websocket sees
- * them. Its own reads (sync step 1) and presence (awareness) still go through.
+ * Drops every incoming message `accept` refuses before y-websocket sees it.
  * Must run before `setupWSConnection`, which registers the message listener.
+ *
+ * Read-only clients keep their reads (sync step 1) and awareness but lose
+ * document changes (`isReadOnlyMessage`); in a presence room a connection
+ * may only publish its own client's presence (`createPresenceGuard`).
  */
-function dropDocumentWrites(conn: WebSocket): void {
+function filterIncoming(
+    conn: WebSocket,
+    accept: (message: Uint8Array) => boolean,
+): void {
     const on = conn.on.bind(conn) as (
         event: string,
         listener: (...args: unknown[]) => void,
@@ -51,9 +77,7 @@ function dropDocumentWrites(conn: WebSocket): void {
     conn.on = ((event: string, listener: (...args: unknown[]) => void) => {
         if (event !== "message") return on(event, listener);
         return on(event, (data: unknown, ...rest: unknown[]) => {
-            if (!isReadOnlyMessage(new Uint8Array(data as ArrayBuffer))) {
-                return;
-            }
+            if (!accept(new Uint8Array(data as ArrayBuffer))) return;
             listener(data, ...rest);
         });
     }) as WebSocket["on"];
@@ -102,7 +126,20 @@ export function initWebSocketService(server: HttpServer): WebSocketServer {
             grant: CollabGrant,
         ) => {
             try {
-                if (grant.readOnly) dropDocumentWrites(conn);
+                const checks: Array<(message: Uint8Array) => boolean> = [];
+                if (grant.readOnly) checks.push(isReadOnlyMessage);
+                if (room.startsWith("presence:")) {
+                    checks.push(
+                        createPresenceGuard(grant.userId, (clientId) =>
+                            isClaimedElsewhere(room, conn, clientId),
+                        ),
+                    );
+                }
+                if (checks.length > 0) {
+                    filterIncoming(conn, (message) =>
+                        checks.every((check) => check(message)),
+                    );
+                }
                 setupWSConnection(conn, req, { docName: room, gc: true });
             } catch (err) {
                 console.error("[Collab WS] Connection setup error:", err);

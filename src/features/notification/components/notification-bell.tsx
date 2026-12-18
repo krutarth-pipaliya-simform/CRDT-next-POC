@@ -28,7 +28,12 @@ const STREAM_STATUS = {
     offline: { label: "Live updates disconnected", dot: "bg-paddock-danger" },
 } as const;
 
-export function NotificationBell() {
+export interface NotificationBellProps {
+    /** Do not disturb: new notifications still arrive, without a toast. */
+    muted?: boolean;
+}
+
+export function NotificationBell({ muted = false }: NotificationBellProps) {
     const { open: isOpen, toggle, close } = useShellPanel("notifications");
     const dropdownRef = useRef<HTMLDivElement>(null);
     const params = useParams();
@@ -39,12 +44,16 @@ export function NotificationBell() {
 
     useOutsideClick(dropdownRef, close, isOpen);
 
-    const handleIncoming = useCallback((notification: NotificationPayload) => {
-        toast(notification.title, {
-            description: notification.body ?? undefined,
-            duration: 5000,
-        });
-    }, []);
+    const handleIncoming = useCallback(
+        (notification: NotificationPayload) => {
+            if (muted) return;
+            toast(notification.title, {
+                description: notification.body ?? undefined,
+                duration: 5000,
+            });
+        },
+        [muted],
+    );
 
     // The bell is in every header, so it owns the live stream; the store it
     // feeds is shared with the activity feed.

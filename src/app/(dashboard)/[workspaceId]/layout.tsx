@@ -3,8 +3,11 @@ import { notFound } from "next/navigation";
 
 import { SentryScope } from "@/components/layout/sentry-scope";
 import { WorkspaceNav } from "@/components/layout/workspace-nav";
+import { auth } from "@/features/auth/lib/auth";
+import { getCollabTicketAction } from "@/features/collab/actions/get-collab-ticket";
 import { verifyWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { getWorkspace } from "@/features/workspace/queries/get-workspace";
+import { db } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -25,7 +28,17 @@ export default async function WorkspaceLayout({
         "GUEST",
     ]);
 
-    const workspace = await getWorkspace(workspaceId);
+    const session = await auth();
+    const [workspace, me, presenceTicket] = await Promise.all([
+        getWorkspace(workspaceId),
+        session?.user?.id
+            ? db.user.findUnique({
+                  where: { id: session.user.id },
+                  select: { id: true, status: true, statusChangedAt: true },
+              })
+            : null,
+        getCollabTicketAction({ kind: "presence", workspaceId }),
+    ]);
 
     if (!workspace) {
         notFound();
@@ -42,6 +55,18 @@ export default async function WorkspaceLayout({
                     name: member.user.name || member.user.email || "Member",
                     image: member.user.image,
                 }))}
+                presence={
+                    me
+                        ? {
+                              currentUserId: me.id,
+                              status: me.status,
+                              statusAt: me.statusChangedAt.getTime(),
+                              ticket: presenceTicket.success
+                                  ? presenceTicket.data
+                                  : null,
+                          }
+                        : undefined
+                }
             />
             <div className="flex-1 min-w-0 w-full">{children}</div>
         </div>

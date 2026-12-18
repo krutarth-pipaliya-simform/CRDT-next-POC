@@ -19,7 +19,8 @@ export type GetCollabTicketResult =
  *
  * Admins and members may write. Guests, including signed-in visitors of a
  * public workspace, get read-only tickets: the collaboration server drops any
- * document update they send.
+ * document update they send. The presence room holds no document at all, so
+ * its tickets are read-only for everyone: only awareness gets through.
  */
 export async function getCollabTicketAction(
     input: unknown,
@@ -50,9 +51,14 @@ export async function getCollabTicketAction(
             return { success: false, error: "Document not found." };
         }
         room = collabRooms.document(target.workspaceId, target.documentId);
-    } else {
+    } else if (target.kind === "chat") {
         room = collabRooms.chat(target.workspaceId);
+    } else {
+        room = collabRooms.presence(target.workspaceId);
     }
+
+    const canWrite =
+        target.kind !== "presence" && (role === "ADMIN" || role === "MEMBER");
 
     try {
         return {
@@ -60,10 +66,7 @@ export async function getCollabTicketAction(
             data: signCollabTicket({
                 room,
                 userId: session.user.id,
-                access:
-                    role === "ADMIN" || role === "MEMBER"
-                        ? "read-write"
-                        : "read-only",
+                access: canWrite ? "read-write" : "read-only",
             }),
         };
     } catch (error) {

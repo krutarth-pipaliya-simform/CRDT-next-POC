@@ -106,6 +106,8 @@ const config = {
         "!src/features/notification/hooks/use-notification-stream.ts",
         // Same for the workspace activity stream (e2e/activity.spec.ts).
         "!src/features/activity/hooks/use-activity-stream.ts",
+        // WebSocket-backed presence room: covered by e2e/presence.spec.ts.
+        "!src/features/presence/hooks/use-workspace-presence.ts",
         // Static fixture data for the /design-system showcase, no behaviour.
         "!src/features/design-system/**",
         // Prisma client singleton: construction only.

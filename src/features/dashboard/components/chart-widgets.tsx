@@ -13,8 +13,10 @@ import type {
     StatusSlice,
 } from "../types";
 import {
+    CATEGORY_SLIDER_SPACE,
     SLIDER_SPACE,
     baseChartStyles,
+    categoryZoom,
     readChartPalette,
     timeSeriesZoom,
 } from "../lib/chart-theme";
@@ -473,7 +475,13 @@ export interface ContributorBarsProps {
     contributors: ContributorStat[];
 }
 
-/** Completed versus still-open tasks per assignee. */
+/** Rows the leaderboard shows at once; more scroll (zoom) into view. */
+const CONTRIBUTOR_ROWS = 5;
+
+/**
+ * Completed versus still-open tasks per assignee. Past five people the chart
+ * keeps the top five in view and zooms through the rest (FR-18).
+ */
 export function ContributorBars({ contributors }: ContributorBarsProps) {
     const { resolvedTheme } = useTheme();
 
@@ -487,6 +495,11 @@ export function ContributorBars({ contributors }: ContributorBarsProps) {
             1,
             ...contributors.map((contributor) => contributor.assigned),
         );
+        const zoom = categoryZoom(
+            palette,
+            contributors.length,
+            CONTRIBUTOR_ROWS,
+        );
 
         return {
             textStyle: base.textStyle,
@@ -495,10 +508,11 @@ export function ContributorBars({ contributors }: ContributorBarsProps) {
             grid: {
                 top: 4,
                 left: 4,
-                right: 44,
+                right: zoom.length > 0 ? 44 + CATEGORY_SLIDER_SPACE : 44,
                 bottom: 36,
                 containLabel: true,
             },
+            dataZoom: zoom,
             xAxis: {
                 type: "value",
                 max: most,
@@ -568,7 +582,10 @@ export function ContributorBars({ contributors }: ContributorBarsProps) {
     return (
         <EChart
             option={option}
-            height={Math.max(160, contributors.length * 40 + 56)}
+            height={Math.max(
+                160,
+                Math.min(contributors.length, CONTRIBUTOR_ROWS) * 40 + 56,
+            )}
             testId="chart-contributors"
             ariaLabel={`Contributor throughput — ${summary}`}
             exportable={{

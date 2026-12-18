@@ -2,10 +2,16 @@ import type { TaskPriority, TaskStatus } from "@prisma/client";
 
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
-import { RANGE_DAYS, type AnalyticsRangeValue } from "@/schemas/analytics";
+import {
+    RANGE_DAYS,
+    UNASSIGNED,
+    type AnalyticsFilters,
+    type AnalyticsRangeValue,
+} from "@/schemas/analytics";
 
 import type {
     ActivityPoint,
+    AssigneeOption,
     ContributorStat,
     MemberGrowthPoint,
     PrioritySlice,
@@ -39,8 +45,11 @@ const STATUS_ORDER: TaskStatus[] = [
 ];
 const PRIORITY_ORDER: TaskPriority[] = ["LOW", "MEDIUM", "HIGH", "URGENT"];
 
-/** How many contributors the leaderboard shows before it stops being readable. */
-const CONTRIBUTOR_LIMIT = 5;
+/**
+ * Contributors returned for the leaderboard. The chart shows five at a time
+ * and zooms (scrolls) through the rest.
+ */
+const CONTRIBUTOR_LIMIT = 30;
 
 /** UTC day key, so buckets do not drift with the server's timezone. */
 function dayKey(date: Date): string {
@@ -95,14 +104,21 @@ function increment(
  * Returns `null` when the caller is not a member, so the page cannot render
  * numbers for a workspace the viewer has no access to.
  *
- * Note: the board snapshot (status mix, priority mix, completion rate) always
- * reflects the whole workspace; only the activity series is scoped to `range`.
+ * Note: the board snapshot (status mix, priority mix, completion rate) covers
+ * the whole board rather than `range`; only the activity series is scoped to
+ * `range`.
+ *
+ * `filters` (FR-18) narrow every task metric (totals, gauge, status, priority,
+ * contributors and the task lines of the activity chart) to one assignee
+ * (or unassigned work) and/or one priority. Documents, messages and members
+ * have no assignee or priority, so they are never filtered.
  * "Completed" is derived from a DONE task's `updatedAt` — the schema has no
  * dedicated completion timestamp, so a later edit re-dates the completion.
  */
 export async function getWorkspaceAnalytics(
     workspaceId: string,
     range: AnalyticsRangeValue,
+    filters: AnalyticsFilters = {},
 ): Promise<WorkspaceAnalytics | null> {
     const role = await getWorkspaceRole(workspaceId);
     if (!role) {
@@ -122,9 +138,21 @@ export async function getWorkspaceAnalytics(
         documentCount,
         messageCount,
         members,
+        boardTasks,
     ] = await Promise.all([
         db.task.findMany({
-            where: { workspaceId },
+            where: {
+                workspaceId,
+                ...(filters.assignee
+                    ? {
+                          assigneeId:
+                              filters.assignee === UNASSIGNED
+                                  ? null
+                                  : filters.assignee,
+                      }
+                    : {}),
+                ...(filters.priority ? { priority: filters.priority } : {}),
+            },
             select: {
                 status: true,
                 priority: true,
@@ -152,6 +180,7 @@ export async function getWorkspaceAnalytics(
                 user: { select: { name: true, email: true } },
             },
         }),
+        db.task.count({ where: { workspaceId } }),
     ]);
 
     const buckets = buildBuckets(days);
@@ -263,10 +292,22 @@ export async function getWorkspaceAnalytics(
         .sort((a, b) => b.completed - a.completed || b.assigned - a.assigned)
         .slice(0, CONTRIBUTOR_LIMIT);
 
+    const assigneeOptions: AssigneeOption[] = members
+        .map((member) => ({
+            memberId: member.id,
+            name:
+                member.user.name ??
+                member.user.email?.split("@")[0] ??
+                "Member",
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+
     return {
         range,
+        assigneeOptions,
         totals: {
             tasks: tasks.length,
+            boardTasks,
             tasksDone,
             completionRate,
             tasksCreatedInRange,
