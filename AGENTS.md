@@ -285,6 +285,7 @@ All TypeScript/React source files MUST strictly follow these ordering and naming
 ### CI/CD & Docker (Binding)
 
 - **CI installs with `npm ci --legacy-peer-deps`**; the collab server (`server/`) uses plain `npm ci`. Workflows: `.github/workflows/ci.yml`, `cd.yml`; full reference in `docs/ci-cd.md`.
+- **CD Ships Only What CI Passed**: `cd.yml` runs on `workflow_run` of `CI` (push to `main`, conclusion `success`) and builds `workflow_run.head_sha`. Secrets never go into a remote command line (pipe them to `--password-stdin` or similar), and SSH never trusts an unpinned host key: `DEPLOY_KNOWN_HOSTS` is required to deploy.
 - **New required env vars go in three places**: the `env` block of `ci.yml`, the builder stage of `Dockerfile` (`src/lib/env.ts` has no skip switch, so build needs placeholders) and `docker-compose.yml`. Optional integrations (Stripe, OAuth, SMTP, Sentry) stay unconfigured in CI.
 - **CI contract with Jest**: `npm test` runs unit tests and `npm run test:coverage` writes `coverage/lcov.info`, which the Sonar job consumes (`sonar-project.properties`). Keep both.
 - **`NEXT_PUBLIC_*` are Docker build args** (inlined at build), never runtime env. `next.config.ts` keeps `output: "standalone"` for every build except Vercel's (`process.env.VERCEL`), whose adapter fails with standalone output.
