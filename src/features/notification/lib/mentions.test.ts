@@ -55,12 +55,95 @@ describe("resolveMentionedUserIds", () => {
         expect(resolveMentionedUserIds("mail x@bob", people)).toEqual(["bob"]);
     });
 
-    it("lets the first registered candidate win a handle clash", () => {
+    it("notifies nobody for an exact handle two members share", () => {
         const clash: MentionCandidate[] = [
             { userId: "first", name: "Sam", email: null },
-            { userId: "second", name: "Sam Smith", email: null },
+            { userId: "second", name: null, email: "sam@example.com" },
         ];
-        expect(resolveMentionedUserIds("@sam", clash)).toEqual(["first"]);
+        expect(resolveMentionedUserIds("@sam", clash)).toEqual([]);
+    });
+
+    it("does not count one person's name and email handle as a clash", () => {
+        const roster: MentionCandidate[] = [
+            { userId: "sam", name: "Sam", email: "sam@example.com" },
+        ];
+        expect(resolveMentionedUserIds("@sam", roster)).toEqual(["sam"]);
+    });
+
+    it("resolves names of three words and ignores the words after them", () => {
+        const roster: MentionCandidate[] = [
+            { userId: "smith", name: "Mary Ann Smith", email: null },
+            { userId: "jones", name: "Mary Ann Jones", email: null },
+        ];
+        expect(
+            resolveMentionedUserIds("ask @Mary Ann Smith about it", roster),
+        ).toEqual(["smith"]);
+        expect(resolveMentionedUserIds("@mary ann", roster)).toEqual([]);
+    });
+
+    it("prefers the longest exact name", () => {
+        const roster: MentionCandidate[] = [
+            { userId: "ada", name: "Ada", email: null },
+            { userId: "lovelace", name: "Ada Lovelace", email: null },
+        ];
+        expect(resolveMentionedUserIds("@Ada Lovelace hi", roster)).toEqual([
+            "lovelace",
+        ]);
+        expect(resolveMentionedUserIds("@ada hi", roster)).toEqual(["ada"]);
+    });
+
+    it("matches handles that end in a full stop as typed", () => {
+        const roster: MentionCandidate[] = [
+            { userId: "jr", name: "Sammy Jr.", email: "bob.@example.com" },
+        ];
+        expect(resolveMentionedUserIds("@Sammy Jr. hi", roster)).toEqual([
+            "jr",
+        ]);
+        expect(resolveMentionedUserIds("@bob.", roster)).toEqual(["jr"]);
+    });
+
+    it("collapses repeated whitespace in stored names", () => {
+        const roster: MentionCandidate[] = [
+            { userId: "ada", name: "Ada  Lovelace", email: null },
+        ];
+        expect(resolveMentionedUserIds("@Ada Lovelace", roster)).toEqual([
+            "ada",
+        ]);
+    });
+
+    it("prefers an exact name over another member's first-name alias", () => {
+        const roster: MentionCandidate[] = [
+            { userId: "smith", name: "Bob Smith", email: null },
+            { userId: "bob", name: "Bob", email: null },
+        ];
+        expect(resolveMentionedUserIds("@bob", roster)).toEqual(["bob"]);
+        expect(resolveMentionedUserIds("@Bob Smith", roster)).toEqual([
+            "smith",
+        ]);
+    });
+
+    it("prefers an email handle over another member's first-name alias", () => {
+        const roster: MentionCandidate[] = [
+            { userId: "smith", name: "Sam Smith", email: null },
+            { userId: "sam", name: null, email: "sam@example.com" },
+        ];
+        expect(resolveMentionedUserIds("@sam", roster)).toEqual(["sam"]);
+    });
+
+    it("notifies nobody for a first name two members share", () => {
+        const roster: MentionCandidate[] = [
+            { userId: "lovelace", name: "Ada Lovelace", email: null },
+            { userId: "king", name: "Ada King", email: null },
+        ];
+        expect(resolveMentionedUserIds("@ada", roster)).toEqual([]);
+        expect(resolveMentionedUserIds("@Ada King", roster)).toEqual(["king"]);
+    });
+
+    it("keeps underscores and hyphens as part of a handle", () => {
+        expect(resolveMentionedUserIds("@bob_ and @dee-", people)).toEqual([]);
+        expect(resolveMentionedUserIds("thanks @bob.", people)).toEqual([
+            "bob",
+        ]);
     });
 
     it("handles unicode names", () => {

@@ -82,11 +82,15 @@ async function notifyMentions(
 
     const mentionedUserIds = resolveMentionedUserIds(
         body,
-        members.map((member) => ({
-            userId: member.userId,
-            name: member.user.name,
-            email: member.user.email,
-        })),
+        // The author is never notified, and their own name must not make
+        // someone else's ambiguous.
+        members
+            .filter((member) => member.userId !== authorId)
+            .map((member) => ({
+                userId: member.userId,
+                name: member.user.name,
+                email: member.user.email,
+            })),
     );
 
     if (mentionedUserIds.length === 0) return;
