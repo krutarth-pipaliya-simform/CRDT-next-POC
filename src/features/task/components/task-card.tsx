@@ -4,7 +4,8 @@ import { useState, type CSSProperties, type MouseEvent } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 
-import { UserAvatar } from "@/components/ui/user-avatar";
+import { PaddockAvatar } from "@/components/paddock/paddock-avatar";
+import { paddockPresenceVar } from "@/components/paddock/paddock-presence";
 import { cn } from "@/lib/cn";
 
 import type { TaskWithAssignee } from "../types";
@@ -67,6 +68,17 @@ export function TaskCard({
           })
         : null;
 
+    const assignee = task.assignee?.user
+        ? {
+              id: task.assignee.user.id,
+              name:
+                  task.assignee.user.name ??
+                  task.assignee.user.email ??
+                  "Member",
+              image: task.assignee.user.image,
+          }
+        : null;
+
     const isPastDue =
         task.dueDate &&
         new Date(task.dueDate).getTime() < now &&
@@ -83,85 +95,94 @@ export function TaskCard({
             data-testid="task-card"
             tabIndex={0}
             onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                    if (
-                        e.target instanceof Element &&
-                        e.target.tagName !== "BUTTON" &&
-                        e.target.tagName !== "A"
-                    ) {
-                        e.preventDefault();
-                        onOpenDetail?.(task);
-                    }
+                // Keys on the priority button inside belong to it.
+                if (isDragging || e.target !== e.currentTarget) return;
+                // Enter opens the task. Space picks it up through the
+                // keyboard sensor; on a card that cannot move, it opens it.
+                if (e.key === "Enter" || (e.key === " " && !listeners)) {
+                    e.preventDefault();
+                    onOpenDetail?.(task);
+                    return;
                 }
+                listeners?.onKeyDown?.(e);
             }}
             className={cn(
-                "group relative bg-brand-surface border-2 border-brand-ink p-3.5 rounded-brand shadow-brand-subtle transition-all select-none",
+                // Flat at rest on a rule. Only the card genuinely floating
+                // under the cursor mid-drag is raised.
+                "group relative flex flex-col gap-1.5 overflow-hidden rounded-[10px] border border-paddock-rule bg-paddock-sheet py-3.5 pr-4 pl-5.5 select-none",
                 canEdit
-                    ? "cursor-grab active:cursor-grabbing hover:-translate-y-0.5 hover:shadow-brand-card"
-                    : "cursor-pointer",
+                    ? "paddock-lift cursor-grab active:cursor-grabbing"
+                    : "paddock-lift cursor-pointer",
                 isOverlay &&
-                    "rotate-2 shadow-brand-card ring-2 ring-brand-accent cursor-grabbing z-50",
-                "focus-visible:outline-2 focus-visible:outline-brand-accent focus-visible:outline-offset-2",
+                    "z-50 rotate-1 cursor-grabbing border-paddock-ink shadow-paddock-float",
             )}
         >
-            {/* Header: Title and Priority */}
-            <div className="flex items-start justify-between gap-2 mb-2">
-                <h3 className="font-brand-sans font-semibold text-sm text-brand-ink leading-snug line-clamp-2">
-                    {task.title}
-                </h3>
-                <div className="shrink-0 pt-0.5">
-                    <PriorityBadge
-                        taskId={task.id}
-                        priority={task.priority}
-                        canEdit={canEdit}
-                    />
-                </div>
-            </div>
+            {/* Whose task this is, readable before the title. An unassigned
+                card keeps a neutral rail rather than borrowing a hue. */}
+            <span
+                aria-hidden="true"
+                className={cn(
+                    "absolute inset-y-0 left-0 w-1.5",
+                    !assignee && "bg-paddock-rule",
+                )}
+                style={
+                    assignee
+                        ? { backgroundColor: paddockPresenceVar(assignee.id) }
+                        : undefined
+                }
+            />
 
-            {/* Description Snippet */}
+            <h3 className="m-0 line-clamp-2 text-[0.96875rem] leading-[1.35] font-bold decoration-[1.5px] underline-offset-[3px] group-hover:underline">
+                {task.title}
+            </h3>
+
             {task.description && (
-                <p className="font-brand-sans text-xs text-brand-subtle line-clamp-2 mb-3">
+                <p className="m-0 line-clamp-2 text-[0.84375rem] leading-[1.45] text-paddock-subtle">
                     {task.description}
                 </p>
             )}
 
-            {/* Footer: Due date and Assignee */}
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-brand-border/80 text-xs font-brand-mono text-brand-subtle">
-                <div className="flex items-center gap-1.5">
-                    {formattedDueDate ? (
-                        <span
-                            className={cn(
-                                "inline-flex items-center gap-1 px-1.5 py-0.5 rounded-brand border text-[11px]",
-                                isPastDue
-                                    ? "bg-brand-danger/10 text-brand-danger border-brand-danger font-semibold"
-                                    : "bg-brand-muted text-brand-subtle border-brand-border",
-                            )}
-                            title={isPastDue ? "Overdue" : "Due date"}
-                        >
-                            <span>📅</span>
-                            <span>{formattedDueDate}</span>
-                        </span>
-                    ) : (
-                        <span className="text-brand-subtle/50 text-[11px]">
-                            —
-                        </span>
-                    )}
-                </div>
-
-                {task.assignee?.user ? (
-                    <div
-                        className="flex items-center gap-1"
-                        title={`Assigned to ${task.assignee.user.name || task.assignee.user.email || "Member"}`}
-                    >
-                        <UserAvatar user={task.assignee.user} size="sm" />
-                    </div>
-                ) : (
-                    <span
-                        className="text-[10px] text-brand-subtle/60 uppercase tracking-wider"
-                        title="Unassigned"
-                    >
-                        Unassigned
+            {/* Who, then how urgent, then when — the order someone triaging a
+                board actually reads them in. */}
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[0.78125rem]">
+                <span className="flex min-w-0 items-center gap-1.5 font-semibold">
+                    {assignee ? (
+                        <PaddockAvatar person={assignee} size="xs" decorative />
+                    ) : null}
+                    <span className="max-w-[16ch] truncate">
+                        {assignee?.name ?? "Unassigned"}
                     </span>
+                </span>
+                <span aria-hidden="true" className="text-paddock-subtle">
+                    ·
+                </span>
+                <PriorityBadge
+                    taskId={task.id}
+                    priority={task.priority}
+                    canEdit={canEdit}
+                />
+                {formattedDueDate && (
+                    <>
+                        <span
+                            aria-hidden="true"
+                            className="text-paddock-subtle"
+                        >
+                            ·
+                        </span>
+                        <time
+                            suppressHydrationWarning
+                            className={cn(
+                                "paddock-mono text-xs",
+                                isPastDue
+                                    ? "font-semibold text-paddock-danger"
+                                    : "text-paddock-subtle",
+                            )}
+                            title={isPastDue ? "Overdue" : "Due"}
+                        >
+                            {isPastDue ? "Overdue " : "Due "}
+                            {formattedDueDate}
+                        </time>
+                    </>
                 )}
             </div>
         </article>

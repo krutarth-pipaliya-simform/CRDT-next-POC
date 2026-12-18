@@ -7,6 +7,8 @@ import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
 import { updateTaskSchema } from "@/schemas/task";
 
+import { isWorkspaceMember } from "../lib/assignee";
+import { notifyTaskChange } from "../lib/notify-task-change";
 import type { TaskWithAssignee } from "../types";
 
 export type UpdateTaskResult =
@@ -45,7 +47,12 @@ export async function updateTaskAction(
 
     const existing = await db.task.findUnique({
         where: { id: taskId },
-        select: { id: true, workspaceId: true },
+        select: {
+            id: true,
+            workspaceId: true,
+            status: true,
+            assignee: { select: { userId: true } },
+        },
     });
 
     if (!existing) {
@@ -57,6 +64,18 @@ export async function updateTaskAction(
         return {
             success: false,
             error: "You do not have permission to update tasks in this workspace",
+        };
+    }
+
+    const assignee =
+        assigneeId === undefined ? undefined : assigneeId?.trim() || null;
+    if (
+        assignee &&
+        !(await isWorkspaceMember(assignee, existing.workspaceId))
+    ) {
+        return {
+            success: false,
+            error: "The assignee is not a member of this workspace",
         };
     }
 
@@ -80,9 +99,7 @@ export async function updateTaskAction(
                     : {}),
                 ...(status !== undefined ? { status } : {}),
                 ...(priority !== undefined ? { priority } : {}),
-                ...(assigneeId !== undefined
-                    ? { assigneeId: assigneeId?.trim() || null }
-                    : {}),
+                ...(assignee !== undefined ? { assigneeId: assignee } : {}),
                 ...(parsedDueDate !== undefined
                     ? { dueDate: parsedDueDate }
                     : {}),
@@ -102,6 +119,13 @@ export async function updateTaskAction(
                     },
                 },
             },
+        });
+
+        await notifyTaskChange({
+            task,
+            previousStatus: existing.status,
+            previousAssigneeUserId: existing.assignee?.userId ?? null,
+            actorId: session.user.id,
         });
 
         revalidatePath(`/${existing.workspaceId}/tasks`);

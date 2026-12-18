@@ -83,29 +83,34 @@ test.describe("Task Management & Kanban Board", () => {
         await page.getByLabel("Email").fill(email);
         await page.getByLabel("Password").fill(testPassword);
         await page
-            .getByRole("button", { name: "Sign In", exact: true })
+            .getByRole("button", { name: "Sign in", exact: true })
             .click();
         await expect(
-            page.getByRole("heading", { name: "Your Workspaces" }),
+            page.getByRole("heading", { name: "Your workspaces" }),
         ).toBeVisible({ timeout: 15000 });
     }
 
-    test("should display Kanban board with three columns and empty state", async ({
+    test("should display Kanban board with five columns and empty state", async ({
         page,
     }) => {
         await loginAs(page, adminEmail);
         await page.goto(`/${workspaceId}/tasks`);
 
         await expect(
-            page.getByRole("heading", { name: "Task Board" }),
+            page.getByRole("heading", { name: "The Board", exact: true }),
         ).toBeVisible();
-        await expect(
-            page.getByRole("heading", { name: "To Do" }),
-        ).toBeVisible();
-        await expect(
-            page.getByRole("heading", { name: "In Progress" }),
-        ).toBeVisible();
-        await expect(page.getByRole("heading", { name: "Done" })).toBeVisible();
+        // FR-15: the five workflow columns, in order.
+        for (const column of [
+            "Backlog",
+            "To do",
+            "In progress",
+            "Review",
+            "Completed",
+        ]) {
+            await expect(
+                page.getByRole("heading", { name: column }),
+            ).toBeVisible();
+        }
         await expect(page.getByText("No tasks on the board yet")).toBeVisible();
     });
 
@@ -116,10 +121,10 @@ test.describe("Task Management & Kanban Board", () => {
         await page.goto(`/${workspaceId}/tasks`);
 
         // Click New Task
-        await page.getByRole("button", { name: "+ New Task" }).click();
+        await page.getByRole("button", { name: "New task" }).click();
         const dialog = page.locator("dialog[open]");
         await expect(
-            dialog.getByRole("heading", { name: "Create Task" }),
+            dialog.getByRole("heading", { name: "New task" }),
         ).toBeVisible();
 
         // Fill form
@@ -130,7 +135,7 @@ test.describe("Task Management & Kanban Board", () => {
 
         // Submit
         await dialog
-            .getByRole("button", { name: "Create Task", exact: true })
+            .getByRole("button", { name: "Create task", exact: true })
             .click();
         await expect(dialog).not.toBeVisible();
 
@@ -196,13 +201,13 @@ test.describe("Task Management & Kanban Board", () => {
         await page.goto(`/${workspaceId}/tasks`);
 
         // Create a second task
-        await page.getByRole("button", { name: "+ New Task" }).click();
+        await page.getByRole("button", { name: "New task" }).click();
         const createDialog = page.locator("dialog[open]");
         await createDialog
             .getByLabel("Task Title")
             .fill("Setup Database Backups");
         await createDialog
-            .getByRole("button", { name: "Create Task", exact: true })
+            .getByRole("button", { name: "Create task", exact: true })
             .click();
         await expect(createDialog).not.toBeVisible();
         await expect(page.getByText("Setup Database Backups")).toBeVisible();
@@ -289,7 +294,7 @@ test.describe("Task Management & Kanban Board", () => {
         ).toBeVisible();
 
         // Confirm Delete
-        await dialog.getByRole("button", { name: "Confirm Delete" }).click();
+        await dialog.getByRole("button", { name: "Delete task" }).click();
         await expect(dialog).not.toBeVisible();
 
         // Verify task removed from board
@@ -306,15 +311,15 @@ test.describe("Task Management & Kanban Board", () => {
 
         // Guest can see the board and headings
         await expect(
-            page.getByRole("heading", { name: "Task Board" }),
+            page.getByRole("heading", { name: "The Board", exact: true }),
         ).toBeVisible();
         await expect(
-            page.getByRole("heading", { name: "To Do" }),
+            page.getByRole("heading", { name: "To do" }),
         ).toBeVisible();
 
-        // Guest cannot see "+ New Task" button
+        // Guest cannot see "New task" button
         await expect(
-            page.getByRole("button", { name: "+ New Task" }),
+            page.getByRole("button", { name: "New task" }),
         ).not.toBeVisible();
 
         // If a task exists, clicking opens view-only dialog

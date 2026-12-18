@@ -5,10 +5,10 @@ import {
     SortableContext,
     verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-
 import type { TaskStatus } from "@prisma/client";
+import { Plus } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
+import { PaddockIconButton } from "@/components/paddock/paddock-button";
 import { cn } from "@/lib/cn";
 
 import type { TaskWithAssignee } from "../types";
@@ -19,32 +19,32 @@ export interface KanbanColumnProps {
     status: TaskStatus;
     tasks: TaskWithAssignee[];
     canEdit?: boolean;
+    /**
+     * The dragged card would land in this column. The board decides this,
+     * because over a column with cards the drop target is a card, not the
+     * column. Falls back to the column's own droppable state when omitted.
+     */
+    isDropTarget?: boolean;
     onOpenDetail?: (task: TaskWithAssignee) => void;
     onAddTask?: (status: TaskStatus) => void;
 }
 
-const columnBgStyles: Record<TaskStatus, string> = {
-    TODO: "bg-brand-column-todo",
-    IN_PROGRESS: "bg-brand-column-progress",
-    DONE: "bg-brand-column-done",
-};
-
-const columnAccentBar: Record<TaskStatus, string> = {
-    TODO: "bg-brand-subtle",
-    IN_PROGRESS: "bg-brand-accent",
-    DONE: "bg-brand-success",
-};
-
+/**
+ * A column is a faint ink well, told apart by its heading and its place on the
+ * board — never by a hue. Colour on the board belongs to whoever owns a card.
+ */
 export function KanbanColumn({
     status,
     tasks,
     canEdit = false,
+    isDropTarget,
     onOpenDetail,
     onAddTask,
 }: KanbanColumnProps) {
     const { setNodeRef, isOver } = useDroppable({
         id: status,
     });
+    const highlighted = isDropTarget ?? isOver;
 
     const taskIds = tasks.map((t) => t.id);
 
@@ -54,74 +54,66 @@ export function KanbanColumn({
             aria-label={TASK_STATUS_LABELS[status]}
             data-testid={`kanban-column-${status}`}
             className={cn(
-                "flex flex-col border-2 border-brand-ink rounded-brand shadow-brand-subtle min-h-[480px] transition-all",
-                columnBgStyles[status],
-                isOver && "ring-2 ring-brand-accent ring-offset-2",
+                "flex min-h-[32.5rem] flex-col gap-2.5 rounded-[14px] bg-paddock-ink/5 p-3.5 transition-shadow",
+                highlighted && "ring-[1.5px] ring-paddock-ink ring-inset",
             )}
         >
-            {/* Top Accent Stripe */}
-            <div className={cn("h-1.5 w-full", columnAccentBar[status])} />
-
-            {/* Column Header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b-2 border-brand-ink bg-brand-surface/70">
-                <div className="flex items-center gap-2">
-                    <h2
-                        id={`col-heading-${status}`}
-                        className="font-brand-sans font-bold text-sm text-brand-ink uppercase tracking-wider"
-                    >
+            <header className="flex items-center justify-between gap-3 px-1 pt-0.5 pb-1.5">
+                <h2
+                    id={`col-heading-${status}`}
+                    className="m-0 flex items-baseline gap-2.5"
+                >
+                    <span className="paddock-heavy text-[1.375rem] leading-none">
                         {TASK_STATUS_LABELS[status]}
-                    </h2>
-                    <Badge intent="muted" className="text-[11px] px-1.5 py-0.5">
+                    </span>
+                    <span className="paddock-mono text-[0.8125rem] text-paddock-subtle">
                         {tasks.length}
-                    </Badge>
-                </div>
+                    </span>
+                </h2>
 
                 {canEdit && onAddTask && (
-                    <button
-                        type="button"
+                    <PaddockIconButton
+                        label={`Add a task to ${TASK_STATUS_LABELS[status]}`}
+                        title="Add a task"
+                        size="sm"
+                        icon={<Plus className="size-5" strokeWidth={2.4} />}
                         onClick={() => onAddTask(status)}
-                        aria-label={`Add new task to ${TASK_STATUS_LABELS[status]}`}
-                        className="text-brand-subtle hover:text-brand-ink hover:bg-brand-muted p-1 rounded-brand text-xs font-brand-mono font-bold transition-colors cursor-pointer"
-                        title="Add task"
-                    >
-                        +
-                    </button>
+                        className="hover:bg-paddock-inverse hover:text-paddock-on-inverse"
+                    />
                 )}
-            </div>
+            </header>
 
-            {/* Task Cards List */}
-            <div className="flex-1 p-3 flex flex-col gap-3 overflow-y-auto">
-                <SortableContext
-                    items={taskIds}
-                    strategy={verticalListSortingStrategy}
+            {/* The id ties each card to its column for collision detection. */}
+            <SortableContext
+                id={status}
+                items={taskIds}
+                strategy={verticalListSortingStrategy}
+            >
+                {tasks.map((task) => (
+                    <TaskCard
+                        key={task.id}
+                        task={task}
+                        canEdit={canEdit}
+                        onOpenDetail={onOpenDetail}
+                    />
+                ))}
+            </SortableContext>
+
+            {tasks.length === 0 && (
+                <div
+                    className={cn(
+                        "rounded-[10px] border-[1.5px] border-dashed border-paddock-rule px-4 py-7 text-center transition-colors",
+                        highlighted && "border-paddock-ink",
+                    )}
                 >
-                    {tasks.map((task) => (
-                        <TaskCard
-                            key={task.id}
-                            task={task}
-                            canEdit={canEdit}
-                            onOpenDetail={onOpenDetail}
-                        />
-                    ))}
-                </SortableContext>
-
-                {tasks.length === 0 && (
-                    <div
-                        className={cn(
-                            "flex-1 flex flex-col items-center justify-center border-2 border-dashed border-brand-border rounded-brand p-6 text-center text-xs font-brand-mono text-brand-subtle/70 min-h-[140px]",
-                            isOver &&
-                                "border-brand-accent bg-brand-accent/5 text-brand-accent",
-                        )}
-                    >
-                        <span>No tasks</span>
-                        {canEdit && (
-                            <span className="text-[10px] mt-1 text-brand-subtle/50">
-                                Drag cards here
-                            </span>
-                        )}
-                    </div>
-                )}
-            </div>
+                    <p className="m-0 font-bold">Nothing here yet</p>
+                    {canEdit && (
+                        <p className="m-0 mt-1 text-[0.8125rem] text-paddock-subtle">
+                            Drop a card, or add one above
+                        </p>
+                    )}
+                </div>
+            )}
         </section>
     );
 }

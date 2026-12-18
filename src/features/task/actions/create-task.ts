@@ -3,10 +3,12 @@
 import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
+import { notify } from "@/features/notification/lib/notify";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
 import { createTaskSchema } from "@/schemas/task";
 
+import { isWorkspaceMember } from "../lib/assignee";
 import type { TaskWithAssignee } from "../types";
 
 export type CreateTaskResult =
@@ -50,6 +52,14 @@ export async function createTaskAction(
         };
     }
 
+    const assignee = assigneeId?.trim() || null;
+    if (assignee && !(await isWorkspaceMember(assignee, workspaceId))) {
+        return {
+            success: false,
+            error: "The assignee is not a member of this workspace",
+        };
+    }
+
     try {
         const lastTask = await db.task.findFirst({
             where: { workspaceId, status },
@@ -74,7 +84,7 @@ export async function createTaskAction(
                 priority,
                 position,
                 dueDate: parsedDueDate,
-                assigneeId: assigneeId?.trim() || null,
+                assigneeId: assignee,
                 workspaceId,
             },
             include: {
@@ -92,6 +102,18 @@ export async function createTaskAction(
                 },
             },
         });
+
+        if (task.assignee && task.assignee.userId !== session.user.id) {
+            await notify({
+                type: "TASK_ASSIGNED",
+                title: `You were assigned "${task.title}"`,
+                body: task.description,
+                href: `/${workspaceId}/tasks`,
+                workspaceId,
+                actorId: session.user.id,
+                recipientIds: [task.assignee.userId],
+            });
+        }
 
         revalidatePath(`/${workspaceId}/tasks`);
         return { success: true, data: task };
