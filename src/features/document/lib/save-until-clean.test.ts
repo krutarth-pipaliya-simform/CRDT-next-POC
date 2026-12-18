@@ -27,11 +27,20 @@ describe("saveUntilClean", () => {
         expect(save).toHaveBeenCalledTimes(2);
     });
 
-    it("propagates a failed save without retrying", async () => {
-        const save = jest.fn().mockRejectedValue(new Error("offline"));
-        await expect(saveUntilClean(save, () => true)).rejects.toThrow(
-            "offline",
-        );
-        expect(save).toHaveBeenCalledTimes(1);
+    it("retries a failed save once", async () => {
+        // performSave never rejects: a failure resolves and leaves the
+        // edits dirty.
+        let failures = 1;
+        let dirty = true;
+        const save = jest.fn().mockImplementation(async () => {
+            if (failures > 0) {
+                failures -= 1;
+                return;
+            }
+            dirty = false;
+        });
+        await saveUntilClean(save, () => dirty);
+        expect(save).toHaveBeenCalledTimes(2);
+        expect(dirty).toBe(false);
     });
 });
