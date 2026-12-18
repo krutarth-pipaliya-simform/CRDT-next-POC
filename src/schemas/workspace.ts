@@ -51,6 +51,26 @@ export function toWorkspaceRole(role: string): WorkspaceRole | null {
     }
 }
 
+const workspaceRoleSchema = z.enum(["ADMIN", "MEMBER", "GUEST"]);
+
+/** An admin changes another member's role. */
+export const updateMemberRoleSchema = z.object({
+    workspaceId: z.string().min(1, "Workspace ID is required"),
+    memberId: z.string().min(1, "Member ID is required"),
+    role: workspaceRoleSchema,
+});
+
+/**
+ * Roles an invite link can grant. Admin is not one: an admin is made by
+ * promoting someone already in the workspace.
+ */
+export const INVITABLE_ROLES = ["MEMBER", "GUEST"] as const;
+
+export const createInvitationSchema = z.object({
+    workspaceId: z.string().min(1, "Workspace ID is required"),
+    role: z.enum(INVITABLE_ROLES).default("MEMBER"),
+});
+
 export const leaveWorkspaceSchema = z.object({
     workspaceId: z.string().min(1, "Workspace ID is required"),
     transferToMemberId: z.string().optional(),

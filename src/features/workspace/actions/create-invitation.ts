@@ -3,16 +3,32 @@
 import { auth } from "@/features/auth/lib/auth";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
+import { createInvitationSchema } from "@/schemas/workspace";
 
-export async function createInvitationAction(workspaceId: string) {
+/**
+ * A single-use, 24-hour invite link. `role` is what whoever accepts it joins
+ * as: Member (the default) or Guest.
+ */
+export async function createInvitationAction(
+    workspaceId: string,
+    role: unknown = "MEMBER",
+) {
     try {
         const session = await auth();
         if (!session?.user?.id) {
             return { error: "Unauthorized" };
         }
 
-        const role = await getWorkspaceRole(workspaceId);
-        if (role !== "ADMIN") {
+        const validated = createInvitationSchema.safeParse({
+            workspaceId,
+            role,
+        });
+        if (!validated.success) {
+            return { error: "Invites can grant Member or Guest" };
+        }
+
+        const callerRole = await getWorkspaceRole(workspaceId);
+        if (callerRole !== "ADMIN") {
             return { error: "Forbidden: Only admins can invite members" };
         }
 
@@ -22,6 +38,7 @@ export async function createInvitationAction(workspaceId: string) {
             data: {
                 workspaceId,
                 createdById: session.user.id,
+                role: validated.data.role,
                 expiresAt,
             },
         });
@@ -30,6 +47,7 @@ export async function createInvitationAction(workspaceId: string) {
             success: true,
             data: {
                 token: invitation.token,
+                role: invitation.role,
             },
         };
     } catch {

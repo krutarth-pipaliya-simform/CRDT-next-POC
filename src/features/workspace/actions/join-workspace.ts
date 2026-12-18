@@ -42,20 +42,34 @@ export async function joinWorkspaceAction(token: string) {
         });
 
         if (!existingMember) {
-            // Join as MEMBER and mark invitation as used
-            await db.$transaction([
-                db.workspaceMember.create({
+            // Claim the link inside the transaction: the conditional update
+            // matches only while it is unused and unexpired, so of two people
+            // accepting the same link at once, exactly one gets it.
+            const userId = session.user.id;
+            const joined = await db.$transaction(async (tx) => {
+                const claimed = await tx.workspaceInvitation.updateMany({
+                    where: {
+                        id: invitation.id,
+                        usedAt: null,
+                        expiresAt: { gt: new Date() },
+                    },
+                    data: { usedAt: new Date() },
+                });
+                if (claimed.count !== 1) return false;
+
+                await tx.workspaceMember.create({
                     data: {
                         workspaceId,
-                        userId: session.user.id,
-                        role: "MEMBER",
+                        userId,
+                        role: invitation.role,
                     },
-                }),
-                db.workspaceInvitation.update({
-                    where: { id: invitation.id },
-                    data: { usedAt: new Date() },
-                }),
-            ]);
+                });
+                return true;
+            });
+
+            if (!joined) {
+                return { error: "This invitation link has already been used" };
+            }
 
             await notify({
                 type: "MEMBER_JOINED",

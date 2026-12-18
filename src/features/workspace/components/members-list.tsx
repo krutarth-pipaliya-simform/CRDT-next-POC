@@ -2,6 +2,7 @@ import { PaddockAvatar } from "@/components/paddock/paddock-avatar";
 import { RolePill } from "@/components/paddock/paddock-pills";
 import { paddockPillBase } from "@/components/paddock/paddock-styles";
 import { LeaveWorkspaceButton } from "@/features/workspace/components/leave-workspace-button";
+import { MemberRoleSelect } from "@/features/workspace/components/member-role-select";
 import { RemoveMemberButton } from "@/features/workspace/components/remove-member-button";
 import { cn } from "@/lib/cn";
 import { toWorkspaceRole } from "@/schemas/workspace";
@@ -46,6 +47,8 @@ export function MembersList({
                 const isYou = member.user.id === currentUserId;
                 const displayName = member.user.name || "Unnamed Member";
                 const knownRole = toWorkspaceRole(member.role);
+                const canChangeRole =
+                    currentUserRole === "ADMIN" && !isYou && knownRole;
 
                 return (
                     <li
@@ -84,7 +87,14 @@ export function MembersList({
                         {/* A fixed action slot keeps every role pill on one
                             vertical edge, whichever action the row offers. */}
                         <div className="ml-auto flex items-center gap-4">
-                            {knownRole ? (
+                            {canChangeRole ? (
+                                <MemberRoleSelect
+                                    workspaceId={workspaceId}
+                                    memberId={member.id}
+                                    memberName={displayName}
+                                    role={knownRole}
+                                />
+                            ) : knownRole ? (
                                 <RolePill role={knownRole} />
                             ) : (
                                 <span

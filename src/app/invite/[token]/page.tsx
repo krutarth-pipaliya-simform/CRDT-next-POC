@@ -12,6 +12,7 @@ import { auth } from "@/features/auth/lib/auth";
 import { JoinWorkspaceButton } from "@/features/workspace/components/join-workspace-button";
 import { getInvitationByToken } from "@/features/workspace/queries/get-invitation";
 import { cn } from "@/lib/cn";
+import { WORKSPACE_ROLE_LABELS } from "@/schemas/workspace";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -145,7 +146,11 @@ export default async function InvitePage({
                     <strong className="text-paddock-ink">
                         {invitation.workspace.name}
                     </strong>{" "}
-                    as a <strong className="text-paddock-ink">Member</strong>.
+                    as a{" "}
+                    <strong className="text-paddock-ink">
+                        {WORKSPACE_ROLE_LABELS[invitation.role]}
+                    </strong>
+                    .
                 </>
             }
         >
