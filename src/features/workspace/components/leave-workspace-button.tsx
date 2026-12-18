@@ -159,6 +159,9 @@ export function LeaveWorkspaceButton({
 
             if (res.error) {
                 setError(res.error);
+                // The member list may be stale (another admin just left):
+                // refresh it so reopening the dialog offers the right choice.
+                router.refresh();
             } else {
                 setOpen(false);
                 if (redirectOnLeave) {

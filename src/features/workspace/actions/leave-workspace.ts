@@ -52,34 +52,25 @@ export async function leaveWorkspaceAction(
             return { error: "You are not a member of this workspace" };
         }
 
-        // If the caller is not an ADMIN (e.g. MEMBER or GUEST), they can leave directly
-        if (currentMember.role !== Role.ADMIN) {
-            await db.workspaceMember.delete({
-                where: { id: currentMember.id },
-            });
-
-            revalidatePath(`/${workspaceId}`);
-            revalidatePath(`/${workspaceId}`, "layout");
-            revalidatePath(`/${workspaceId}/settings`);
-            revalidatePath(`/${workspaceId}/settings/members`);
-            revalidatePath("/dashboard");
-            revalidatePath("/dashboard", "layout");
-
-            return { success: true };
-        }
+        // Members and Guests leave directly. They still go through the
+        // admin re-count below: someone promoted to Admin after the read
+        // above may be the admin another admin just relied on when leaving.
+        const isAdmin = currentMember.role === Role.ADMIN;
 
         // Caller is an ADMIN: Retrieve other members to validate transfer
-        const otherMembers = await db.workspaceMember.findMany({
-            where: {
-                workspaceId,
-                userId: {
-                    not: session.user.id,
-                },
-            },
-        });
+        const otherMembers = isAdmin
+            ? await db.workspaceMember.findMany({
+                  where: {
+                      workspaceId,
+                      userId: {
+                          not: session.user.id,
+                      },
+                  },
+              })
+            : [];
 
         // Edge Case 1: Admin is the only member in the workspace
-        if (otherMembers.length === 0) {
+        if (isAdmin && otherMembers.length === 0) {
             return {
                 error: "You are the only member in this workspace. You cannot leave without appointing another admin. You can delete the workspace instead if you no longer need it.",
             };
@@ -87,14 +78,14 @@ export async function leaveWorkspaceAction(
 
         // Edge Case 2: No new admin specified, and no other admin to stay on
         const hasOtherAdmin = otherMembers.some((m) => m.role === Role.ADMIN);
-        if (!transferToMemberId && !hasOtherAdmin) {
+        if (isAdmin && !transferToMemberId && !hasOtherAdmin) {
             return {
                 error: "As an admin, you must transfer ownership to another member before leaving.",
             };
         }
 
         let targetMember: (typeof otherMembers)[number] | undefined;
-        if (transferToMemberId) {
+        if (isAdmin && transferToMemberId) {
             // Edge Case 3: Admin attempts to transfer to themselves
             if (
                 transferToMemberId === currentMember.id ||
