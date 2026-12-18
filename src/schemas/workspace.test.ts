@@ -2,6 +2,7 @@ import {
     createInvitationSchema,
     updateMemberRoleSchema,
     createWorkspaceSchema,
+    grantsMoreAccess,
     leaveWorkspaceSchema,
     toWorkspaceRole,
     transferOwnershipSchema,
@@ -116,5 +117,18 @@ describe("createInvitationSchema", () => {
                 role: "ADMIN",
             }).success,
         ).toBe(false);
+    });
+});
+
+describe("grantsMoreAccess", () => {
+    it.each([
+        ["MEMBER", "GUEST", true],
+        ["ADMIN", "MEMBER", true],
+        ["ADMIN", "GUEST", true],
+        ["MEMBER", "MEMBER", false],
+        ["GUEST", "MEMBER", false],
+        ["MEMBER", "ADMIN", false],
+    ] as const)("%s over %s -> %s", (next, current, expected) => {
+        expect(grantsMoreAccess(next, current)).toBe(expected);
     });
 });

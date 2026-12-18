@@ -7,6 +7,21 @@ import { auth } from "@/features/auth/lib/auth";
 import { recordActivity } from "@/features/activity/lib/record-activity";
 import { notify } from "@/features/notification/lib/notify";
 import { db } from "@/lib/db";
+import {
+    grantsMoreAccess,
+    INVITABLE_ROLES,
+    toWorkspaceRole,
+    WORKSPACE_ROLE_LABELS,
+} from "@/schemas/workspace";
+
+/** Thrown to roll back the link claim when the role changed under us. */
+class RoleChangedError extends Error {}
+
+function isInvitableRole(
+    role: string,
+): role is (typeof INVITABLE_ROLES)[number] {
+    return (INVITABLE_ROLES as readonly string[]).includes(role);
+}
 
 export async function joinWorkspaceAction(token: string) {
     const session = await auth();
@@ -32,6 +47,12 @@ export async function joinWorkspaceAction(token: string) {
             return { error: "This invitation link has expired" };
         }
 
+        // Links only ever grant Member or Guest. An Admin link (hand-made or
+        // from before that rule) would otherwise promote existing members.
+        if (!isInvitableRole(invitation.role)) {
+            return { error: "Invalid invitation link" };
+        }
+
         workspaceId = invitation.workspaceId;
 
         // Check if user is already a member
@@ -41,6 +62,68 @@ export async function joinWorkspaceAction(token: string) {
                 userId: session.user.id,
             },
         });
+
+        const currentRole = existingMember
+            ? toWorkspaceRole(existingMember.role)
+            : null;
+        const invitedRole = toWorkspaceRole(invitation.role);
+
+        if (existingMember && currentRole && invitedRole) {
+            if (grantsMoreAccess(invitedRole, currentRole)) {
+                // A Guest accepting a Member link is promoted, and the link
+                // is used up exactly as a first join would use it.
+                // The role update is conditional on the role read above, so a
+                // stale link can never overwrite a change made meanwhile (for
+                // example an Admin promotion); that rolls the claim back too.
+                let promoted: boolean;
+                try {
+                    promoted = await db.$transaction(async (tx) => {
+                        const claimed = await tx.workspaceInvitation.updateMany(
+                            {
+                                where: {
+                                    id: invitation.id,
+                                    usedAt: null,
+                                    expiresAt: { gt: new Date() },
+                                },
+                                data: { usedAt: new Date() },
+                            },
+                        );
+                        if (claimed.count !== 1) return false;
+
+                        const changed = await tx.workspaceMember.updateMany({
+                            where: {
+                                id: existingMember.id,
+                                role: existingMember.role,
+                            },
+                            data: { role: invitation.role },
+                        });
+                        if (changed.count !== 1) throw new RoleChangedError();
+                        return true;
+                    });
+                } catch (error) {
+                    if (error instanceof RoleChangedError) {
+                        return {
+                            error: "Your role in this workspace changed while you were joining. Nothing changed and the link is still unused; open it again to retry.",
+                        };
+                    }
+                    throw error;
+                }
+                if (!promoted) {
+                    return {
+                        error: "This invitation link has already been used",
+                    };
+                }
+                revalidatePath(`/${workspaceId}`, "layout");
+                revalidatePath("/dashboard", "layout");
+            } else if (invitedRole !== currentRole) {
+                // Never demote through a link: tell the person, and leave the
+                // link unused for whoever it was meant for.
+                const article = currentRole === "ADMIN" ? "an" : "a";
+                return {
+                    error: `You are already ${article} ${WORKSPACE_ROLE_LABELS[currentRole]} of this workspace. This link gives ${WORKSPACE_ROLE_LABELS[invitedRole]} access, so nothing changed and the link is still unused.`,
+                };
+            }
+        }
 
         if (!existingMember) {
             // Claim the link inside the transaction: the conditional update

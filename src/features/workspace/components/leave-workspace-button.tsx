@@ -85,7 +85,12 @@ export function LeaveWorkspaceButton({
     const isAdmin = userRole === "ADMIN";
     const isSoleAdmin =
         isAdmin && !isLoadingCandidates && candidates.length === 0;
-    const isTransfer = isAdmin && candidates.length > 0;
+    // Another admin stays on, so no one needs to be appointed.
+    const otherAdmin = isAdmin
+        ? candidates.find((candidate) => candidate.role === "ADMIN")
+        : undefined;
+    const isTransfer = isAdmin && candidates.length > 0 && !otherAdmin;
+    const leavesDirectly = !isAdmin || Boolean(otherAdmin);
 
     const loadCandidates = useCallback(async () => {
         if (!isAdmin) return;
@@ -138,7 +143,7 @@ export function LeaveWorkspaceButton({
     const handleLeave = () => {
         setError(null);
 
-        if (isAdmin && candidates.length > 0 && !selectedMemberId) {
+        if (isTransfer && !selectedMemberId) {
             setError(
                 "Please select an eligible member to appoint as the new admin.",
             );
@@ -146,7 +151,7 @@ export function LeaveWorkspaceButton({
         }
 
         startTransition(async () => {
-            const targetTransferId = isAdmin ? selectedMemberId : undefined;
+            const targetTransferId = isTransfer ? selectedMemberId : undefined;
             const res = await leaveWorkspaceAction(
                 workspaceId,
                 targetTransferId,
@@ -154,6 +159,9 @@ export function LeaveWorkspaceButton({
 
             if (res.error) {
                 setError(res.error);
+                // The member list may be stale (another admin just left):
+                // refresh it so reopening the dialog offers the right choice.
+                router.refresh();
             } else {
                 setOpen(false);
                 if (redirectOnLeave) {
@@ -206,23 +214,22 @@ export function LeaveWorkspaceButton({
                             </PaddockButton>
 
                             {/* Only show leave action if not sole admin member */}
-                            {(!isAdmin || isTransfer) && (
+                            {(leavesDirectly || isTransfer) && (
                                 <PaddockButton
                                     variant="danger"
                                     voice="display"
                                     onClick={handleLeave}
                                     disabled={
                                         isPending ||
-                                        (isAdmin &&
-                                            (!selectedMemberId ||
-                                                isLoadingCandidates))
+                                        (isAdmin && isLoadingCandidates) ||
+                                        (isTransfer && !selectedMemberId)
                                     }
                                 >
                                     {isPending
-                                        ? isAdmin
+                                        ? isTransfer
                                             ? "Transferring & Leaving..."
                                             : "Leaving..."
-                                        : isAdmin
+                                        : isTransfer
                                           ? "Transfer & Leave"
                                           : "Leave Workspace"}
                                 </PaddockButton>
@@ -233,15 +240,29 @@ export function LeaveWorkspaceButton({
             >
                 {open ? (
                     <div className="flex flex-col gap-4.5">
-                        {/* Member case: Standard confirmation */}
-                        {!isAdmin && (
-                            <p className="m-0 text-[0.90625rem] leading-relaxed text-paddock-subtle">
-                                Are you sure you want to leave{" "}
+                        {/* Member, or admin with another admin staying: plain confirmation */}
+                        {leavesDirectly &&
+                            !(isAdmin && isLoadingCandidates) && (
+                                <p className="m-0 text-[0.90625rem] leading-relaxed text-paddock-subtle">
+                                    Are you sure you want to leave{" "}
+                                    <span className="font-semibold text-paddock-ink">
+                                        {workspaceName}
+                                    </span>
+                                    ? You will immediately lose access to all
+                                    documents, tasks, and data in this
+                                    workspace.
+                                </p>
+                            )}
+
+                        {otherAdmin && !isLoadingCandidates && (
+                            <p className="m-0 text-[0.8125rem] text-paddock-subtle">
                                 <span className="font-semibold text-paddock-ink">
-                                    {workspaceName}
-                                </span>
-                                ? You will immediately lose access to all
-                                documents, tasks, and data in this workspace.
+                                    {otherAdmin.user.name ||
+                                        otherAdmin.user.email ||
+                                        "Another admin"}
+                                </span>{" "}
+                                is also an admin, so the workspace keeps an
+                                admin after you leave.
                             </p>
                         )}
 
@@ -277,120 +298,113 @@ export function LeaveWorkspaceButton({
                         )}
 
                         {/* Admin case: Transfer ownership to another member */}
-                        {isAdmin &&
-                            !isLoadingCandidates &&
-                            candidates.length > 0 && (
-                                <div className="flex flex-col gap-4">
-                                    <p className="m-0 text-[0.90625rem] leading-relaxed text-paddock-subtle">
-                                        As the workspace admin, you must
-                                        transfer ownership by appointing another
-                                        member as the new admin before leaving.
-                                    </p>
+                        {isTransfer && !isLoadingCandidates && (
+                            <div className="flex flex-col gap-4">
+                                <p className="m-0 text-[0.90625rem] leading-relaxed text-paddock-subtle">
+                                    As the workspace admin, you must transfer
+                                    ownership by appointing another member as
+                                    the new admin before leaving.
+                                </p>
 
-                                    <div
-                                        role="group"
-                                        aria-labelledby={candidatesLabelId}
-                                        className="flex flex-col gap-2"
+                                <div
+                                    role="group"
+                                    aria-labelledby={candidatesLabelId}
+                                    className="flex flex-col gap-2"
+                                >
+                                    <p
+                                        id={candidatesLabelId}
+                                        className="m-0 mb-1 text-sm font-semibold text-paddock-ink"
                                     >
-                                        <p
-                                            id={candidatesLabelId}
-                                            className="m-0 mb-1 text-sm font-semibold text-paddock-ink"
-                                        >
-                                            Select New Workspace Admin
-                                        </p>
-                                        <div className="flex max-h-60 flex-col gap-2 overflow-y-auto overscroll-contain p-0.5">
-                                            {candidates.map((candidate) => {
-                                                const isSelected =
-                                                    selectedMemberId ===
-                                                    candidate.id;
-                                                const role = toWorkspaceRole(
-                                                    candidate.role,
-                                                );
-                                                const name =
-                                                    candidate.user.name ||
-                                                    "Unnamed Member";
-                                                return (
-                                                    <button
-                                                        type="button"
-                                                        key={candidate.id}
-                                                        onClick={() =>
-                                                            setSelectedMemberId(
-                                                                candidate.id,
-                                                            )
-                                                        }
-                                                        aria-pressed={
-                                                            isSelected
-                                                        }
+                                        Select New Workspace Admin
+                                    </p>
+                                    <div className="flex max-h-60 flex-col gap-2 overflow-y-auto overscroll-contain p-0.5">
+                                        {candidates.map((candidate) => {
+                                            const isSelected =
+                                                selectedMemberId ===
+                                                candidate.id;
+                                            const role = toWorkspaceRole(
+                                                candidate.role,
+                                            );
+                                            const name =
+                                                candidate.user.name ||
+                                                "Unnamed Member";
+                                            return (
+                                                <button
+                                                    type="button"
+                                                    key={candidate.id}
+                                                    onClick={() =>
+                                                        setSelectedMemberId(
+                                                            candidate.id,
+                                                        )
+                                                    }
+                                                    aria-pressed={isSelected}
+                                                    className={cn(
+                                                        "flex min-h-14 w-full cursor-pointer items-center gap-3 rounded-paddock border-[1.5px] px-3 py-2.5 text-left text-paddock-ink",
+                                                        isSelected
+                                                            ? "border-paddock-ink bg-paddock-sheet"
+                                                            : "border-paddock-rule bg-transparent hover:bg-paddock-ink/5",
+                                                    )}
+                                                >
+                                                    <PaddockAvatar
+                                                        person={{
+                                                            id: candidate.user
+                                                                .id,
+                                                            name:
+                                                                candidate.user
+                                                                    .name ||
+                                                                candidate.user
+                                                                    .email ||
+                                                                "Member",
+                                                            image: candidate
+                                                                .user.image,
+                                                        }}
+                                                        size="md"
+                                                        decorative
+                                                    />
+                                                    <span className="flex min-w-0 flex-1 flex-col">
+                                                        <span className="truncate text-[0.90625rem] font-semibold">
+                                                            {name}
+                                                        </span>
+                                                        <span className="paddock-mono truncate text-xs text-paddock-subtle">
+                                                            {
+                                                                candidate.user
+                                                                    .email
+                                                            }
+                                                        </span>
+                                                    </span>
+                                                    {role ? (
+                                                        <RolePill
+                                                            role={role}
+                                                            className="shrink-0"
+                                                        />
+                                                    ) : null}
+                                                    <span
+                                                        aria-hidden="true"
                                                         className={cn(
-                                                            "flex min-h-14 w-full cursor-pointer items-center gap-3 rounded-paddock border-[1.5px] px-3 py-2.5 text-left text-paddock-ink",
+                                                            "flex size-6 shrink-0 items-center justify-center rounded-full border-[1.5px]",
                                                             isSelected
-                                                                ? "border-paddock-ink bg-paddock-sheet"
-                                                                : "border-paddock-rule bg-transparent hover:bg-paddock-ink/5",
+                                                                ? "border-paddock-lime bg-paddock-lime text-paddock-on-fill"
+                                                                : "border-paddock-rule text-transparent",
                                                         )}
                                                     >
-                                                        <PaddockAvatar
-                                                            person={{
-                                                                id: candidate
-                                                                    .user.id,
-                                                                name:
-                                                                    candidate
-                                                                        .user
-                                                                        .name ||
-                                                                    candidate
-                                                                        .user
-                                                                        .email ||
-                                                                    "Member",
-                                                                image: candidate
-                                                                    .user.image,
-                                                            }}
-                                                            size="md"
-                                                            decorative
+                                                        <Check
+                                                            className="size-3.5"
+                                                            strokeWidth={3}
                                                         />
-                                                        <span className="flex min-w-0 flex-1 flex-col">
-                                                            <span className="truncate text-[0.90625rem] font-semibold">
-                                                                {name}
-                                                            </span>
-                                                            <span className="paddock-mono truncate text-xs text-paddock-subtle">
-                                                                {
-                                                                    candidate
-                                                                        .user
-                                                                        .email
-                                                                }
-                                                            </span>
-                                                        </span>
-                                                        {role ? (
-                                                            <RolePill
-                                                                role={role}
-                                                                className="shrink-0"
-                                                            />
-                                                        ) : null}
-                                                        <span
-                                                            aria-hidden="true"
-                                                            className={cn(
-                                                                "flex size-6 shrink-0 items-center justify-center rounded-full border-[1.5px]",
-                                                                isSelected
-                                                                    ? "border-paddock-lime bg-paddock-lime text-paddock-on-fill"
-                                                                    : "border-paddock-rule text-transparent",
-                                                            )}
-                                                        >
-                                                            <Check
-                                                                className="size-3.5"
-                                                                strokeWidth={3}
-                                                            />
-                                                        </span>
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
+                                                    </span>
+                                                </button>
+                                            );
+                                        })}
                                     </div>
-
-                                    <p className="m-0 text-[0.8125rem] text-paddock-subtle">
-                                        Once confirmed, the selected member will
-                                        receive Admin privileges, and your
-                                        membership will be removed immediately.
-                                    </p>
                                 </div>
-                            )}
+
+                                <p className="m-0 text-[0.8125rem] text-paddock-subtle">
+                                    Once confirmed, the selected member will
+                                    receive Admin privileges, and your
+                                    membership will be removed immediately.
+                                </p>
+                            </div>
+                        )}
 
                         {/* Loading candidates state */}
                         {isAdmin && isLoadingCandidates && (
