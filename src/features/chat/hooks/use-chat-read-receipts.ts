@@ -87,6 +87,14 @@ export function useChatReadReceipts({
     });
     // Bumped to re-run the request effect after a failed receipt.
     const [retryToken, setRetryToken] = useState(0);
+    const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(
+        () => () => {
+            if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+        },
+        [],
+    );
 
     // Live receipts from other clients
     useEffect(() => {
@@ -128,7 +136,10 @@ export function useChatReadReceipts({
                     failures.messageId === messageId ? failures.count + 1 : 1;
                 failuresRef.current = { messageId, count };
                 if (count <= MAX_RETRIES) {
-                    setTimeout(
+                    if (retryTimerRef.current) {
+                        clearTimeout(retryTimerRef.current);
+                    }
+                    retryTimerRef.current = setTimeout(
                         () => setRetryToken((token) => token + 1),
                         RETRY_BASE_MS * count,
                     );
