@@ -53,7 +53,7 @@ Every page of the product is built in Paddock: off-white paper, olive ink, one a
 2. **Authentication Flow (Frontend & Backend)**
     - Custom `login` and `register` pages carrying the "Presence First" design language.
     - Robust Next.js 16 Server Actions (`loginAction`, `registerAction`) for handling credentials securely.
-    - Full email verification flow using Nodemailer, generating secure 24-hour verification tokens. Users cannot log in until their email is verified. The development quick link (`devOnlyLink`, `src/features/auth/lib/dev-link.ts`) is never returned in production, with or without SMTP; production without `EMAIL_SERVER_HOST` refuses to send rather than using the Ethereal test inbox.
+    - Full email verification flow using Nodemailer, generating secure 24-hour verification tokens. Users cannot log in until their email is verified. The development quick link (`devOnlyLink`, `src/features/auth/lib/dev-link.ts`) is never returned in production, with or without SMTP; production without `EMAIL_SERVER_HOST` refuses to send rather than using the Ethereal test inbox. That includes Vercel previews (they run with `NODE_ENV=production`): without SMTP variables, sign-up there reports that the confirmation email could not be sent, and the reset form gives its usual generic answer while no email goes out.
     - Route protection established via `proxy.ts` (Next.js 16 middleware replacement).
     - Zod validation at both the client layer and server boundaries.
     - Password hashing with `bcryptjs`.

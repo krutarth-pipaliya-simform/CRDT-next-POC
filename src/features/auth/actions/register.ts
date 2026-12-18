@@ -50,11 +50,20 @@ export async function registerAction(state: unknown, formData: FormData) {
         const appUrl = await getAppUrl();
         const verifyUrl = `${appUrl}/verify-email?token=${verificationToken.token}`;
 
-        await sendVerificationEmail(
-            verificationToken.identifier,
-            verificationToken.token,
-            appUrl,
-        );
+        try {
+            await sendVerificationEmail(
+                verificationToken.identifier,
+                verificationToken.token,
+                appUrl,
+            );
+        } catch (error) {
+            // The account exists now; signing up again would say "Email
+            // already in use", so point at the resend instead.
+            reportError("Register: verification email error:", error);
+            return {
+                error: "Your account was created, but we could not send the confirmation email. Log in to resend it.",
+            };
+        }
 
         return {
             success: true,

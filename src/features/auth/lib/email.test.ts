@@ -61,6 +61,18 @@ describe("production without SMTP", () => {
         expect(mockNodemailer.createTestAccount).not.toHaveBeenCalled();
         expect(sendMail).not.toHaveBeenCalled();
     });
+
+    it("refuses password-reset mail too", async () => {
+        jest.replaceProperty(process, "env", {
+            ...process.env,
+            NODE_ENV: "production",
+        });
+
+        await expect(
+            sendPasswordResetEmail("a@b.co", "https://app.example.com/r"),
+        ).rejects.toThrow("EMAIL_SERVER_HOST must be set in production");
+        expect(sendMail).not.toHaveBeenCalled();
+    });
 });
 
 describe("sendVerificationEmail", () => {

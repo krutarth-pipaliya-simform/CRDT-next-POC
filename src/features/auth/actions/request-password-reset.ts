@@ -60,10 +60,10 @@ export async function requestPasswordResetAction(
             resetUrl: devOnlyLink(resetUrl),
         };
     } catch (error) {
+        // Same answer as an unknown address: an error here only happens for
+        // a real account (the send failed), so anything else would tell a
+        // stranger which addresses are registered.
         reportError("Request password reset error:", error);
-        return {
-            success: false,
-            error: "We could not send the reset email. Try again in a minute.",
-        };
+        return { success: true, message: GENERIC_MESSAGE };
     }
 }

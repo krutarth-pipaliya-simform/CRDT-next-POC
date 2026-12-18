@@ -1,5 +1,9 @@
 import { devOnlyLink } from "./dev-link";
 
+afterEach(() => {
+    jest.restoreAllMocks();
+});
+
 describe("devOnlyLink", () => {
     it("returns the link outside production", () => {
         jest.replaceProperty(process, "env", {
