@@ -95,8 +95,5 @@ export function useActivityStream(
         [initialEvents, streamed],
     );
 
-    return {
-        events,
-        status: typeof EventSource === "undefined" ? "offline" : status,
-    };
+    return { events, status };
 }

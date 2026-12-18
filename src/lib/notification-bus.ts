@@ -15,12 +15,12 @@ class NotificationBus extends KeyedBus<NotificationPayload> {
     }
 }
 
-// Survive Next.js dev-server hot reloads so open SSE connections keep their subscription
+// One hub per process: survives dev-server hot reloads, so open SSE connections keep their subscription
 export const notificationBus: NotificationBus =
     globalThis.notificationBus ?? new NotificationBus();
 
-if (process.env.NODE_ENV !== "production") {
-    globalThis.notificationBus = notificationBus;
-}
+// Also in production: every module copy that imports this (server actions,
+// route handlers) must publish to and read from the same hub.
+globalThis.notificationBus = notificationBus;
 
 export type { NotificationBus };

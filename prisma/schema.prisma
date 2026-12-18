@@ -249,12 +249,15 @@ model ActivityEvent {
   /// Extra detail, such as the assignee's name for TASK_ASSIGNED.
   detail      String?
   href        String?
+  /// The task or document id, so deleting it can delete its events (and title).
+  targetId    String?
   createdAt   DateTime     @default(now())
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   actor     User?     @relation(fields: [actorId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, createdAt])
+  @@index([workspaceId, targetId])
 }
 
 model Notification {

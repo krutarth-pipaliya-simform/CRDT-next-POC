@@ -15,6 +15,8 @@ export interface RecordActivityInput {
     subject?: string | null;
     detail?: string | null;
     href?: string | null;
+    /** The task or document the event is about; see `forgetActivity`. */
+    targetId?: string | null;
 }
 
 /**
@@ -34,6 +36,7 @@ export async function recordActivity(
                 subject: input.subject ?? null,
                 detail: input.detail ?? null,
                 href: input.href ?? null,
+                targetId: input.targetId ?? null,
             },
             select: ACTIVITY_SELECT,
         });
@@ -43,4 +46,13 @@ export async function recordActivity(
             workspaceId: input.workspaceId,
         });
     }
+}
+
+/**
+ * The query that deletes every event about a task or document. Run it in the
+ * same transaction as the delete, so a deleted title never outlives its
+ * subject in the feed.
+ */
+export function forgetActivity(workspaceId: string, targetId: string) {
+    return db.activityEvent.deleteMany({ where: { workspaceId, targetId } });
 }

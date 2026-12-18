@@ -122,6 +122,7 @@ export async function createTaskAction(
             actorId: session.user.id,
             subject: task.title,
             href: `/${workspaceId}/tasks`,
+            targetId: task.id,
         });
         if (task.assignee) {
             await recordActivity({
@@ -132,6 +133,7 @@ export async function createTaskAction(
                 detail:
                     task.assignee.user.name || task.assignee.user.email || null,
                 href: `/${workspaceId}/tasks`,
+                targetId: task.id,
             });
         }
 

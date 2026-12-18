@@ -14,12 +14,12 @@ class ActivityBus extends KeyedBus<ActivityPayload> {
     }
 }
 
-// Survive Next.js dev-server hot reloads so open SSE connections keep their subscription
+// One hub per process: survives dev-server hot reloads, so open SSE connections keep their subscription
 export const activityBus: ActivityBus =
     globalThis.activityBus ?? new ActivityBus();
 
-if (process.env.NODE_ENV !== "production") {
-    globalThis.activityBus = activityBus;
-}
+// Also in production: every module copy that imports this (server actions,
+// route handlers) must publish to and read from the same hub.
+globalThis.activityBus = activityBus;
 
 export type { ActivityBus };

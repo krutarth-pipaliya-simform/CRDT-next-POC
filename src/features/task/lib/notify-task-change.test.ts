@@ -145,6 +145,7 @@ describe("notifyTaskChange activity", () => {
             subject: "Write docs",
             detail: "N",
             href: "/w1/tasks",
+            targetId: "t1",
         });
     });
 

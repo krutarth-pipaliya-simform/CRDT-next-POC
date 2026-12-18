@@ -1,6 +1,7 @@
 import type { Transporter } from "nodemailer";
 import type Stripe from "stripe";
 
+import type { ActivityBus } from "@/lib/activity-bus";
 import type { AppPrismaClient } from "@/lib/db";
 import type { NotificationBus } from "@/lib/notification-bus";
 

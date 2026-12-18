@@ -2,7 +2,7 @@ import { activityBus } from "@/lib/activity-bus";
 import { reportError } from "@/lib/report-error";
 import { db, resetDb } from "@/test/mock-db";
 
-import { recordActivity } from "./record-activity";
+import { forgetActivity, recordActivity } from "./record-activity";
 
 jest.mock("@/lib/db", () => jest.requireActual("@/test/mock-db"));
 jest.mock("@/lib/report-error", () => ({ reportError: jest.fn() }));
@@ -34,6 +34,7 @@ describe("recordActivity", () => {
             actorId: "u1",
             subject: "Plan",
             href: "/w1/documents/d1",
+            targetId: "d1",
         });
         unsubscribe();
 
@@ -46,6 +47,7 @@ describe("recordActivity", () => {
                     subject: "Plan",
                     detail: null,
                     href: "/w1/documents/d1",
+                    targetId: "d1",
                 },
             }),
         );
@@ -64,5 +66,14 @@ describe("recordActivity", () => {
             recordActivity({ workspaceId: "w1", kind: "MEMBER_JOINED" }),
         ).resolves.toBeUndefined();
         expect(reportError).toHaveBeenCalled();
+    });
+});
+
+describe("forgetActivity", () => {
+    it("deletes every event about one target in its workspace", () => {
+        void forgetActivity("w1", "t1");
+        expect(db.activityEvent.deleteMany).toHaveBeenCalledWith({
+            where: { workspaceId: "w1", targetId: "t1" },
+        });
     });
 });

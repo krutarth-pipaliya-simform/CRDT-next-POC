@@ -73,6 +73,7 @@ export async function createDocumentAction(
             actorId: session.user.id,
             subject: document.title,
             href: `/${workspaceId}/documents/${document.id}`,
+            targetId: document.id,
         });
 
         revalidatePath(`/${workspaceId}/documents`);

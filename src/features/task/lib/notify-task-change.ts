@@ -35,6 +35,7 @@ export async function notifyTaskChange({
             kind: "TASK_ASSIGNED",
             actorId,
             subject: task.title,
+            targetId: task.id,
             detail:
                 task.assignee?.user.name || task.assignee?.user.email || null,
             href,
@@ -64,6 +65,7 @@ export async function notifyTaskChange({
             kind: "TASK_COMPLETED",
             actorId,
             subject: task.title,
+            targetId: task.id,
             href,
         });
         await notify({
