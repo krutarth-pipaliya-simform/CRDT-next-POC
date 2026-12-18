@@ -145,6 +145,7 @@ All TypeScript/React source files MUST strictly follow these ordering and naming
 - **Session Takeover Protocol**: Read-only sessions display `<ReadOnlyBanner>` allowing the user to click "Take Over Editing", which updates awareness timestamps, promoting that session to active editor and cleanly demoting earlier sessions to read-only.
 - **Autosave Suppression**: Secondary/read-only sessions must NEVER trigger autosaves or write to the database to prevent stale overwrites.
 - **Arbitration Is A Pure Function**: Which tab edits, and the read-only reason, come from `resolveEditingSession` (`src/features/document/lib/editing-session.ts`). `taken_over` means the editing tab took over after this tab opened; a tab that opens while another is editing is `another_session`. Change the rules there, with a unit test, not inline in the hook.
+- **Seed Hook State With Constants**: Never seed `useState` from the WebSocket provider (null on the server, set in the browser); it breaks hydration.
 
 ### Kanban Drag-and-Drop Conventions (Binding)
 

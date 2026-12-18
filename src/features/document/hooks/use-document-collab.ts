@@ -135,9 +135,11 @@ export function useDocumentCollab({
         }
     });
 
-    const [saveState, setSaveState] = useState<SaveState>(() =>
-        !provider ? "offline" : "idle",
-    );
+    // Seeded to constants, not from `provider`: it is null while rendering
+    // on the server and set in the browser, so seeding from it made the
+    // hydrating render differ from the server HTML. The provider's status
+    // events update both (as in `useWorkspaceChat`).
+    const [saveState, setSaveState] = useState<SaveState>("idle");
 
     const [collaborators, setCollaborators] = useState<PresenceUser[]>(() => [
         {
@@ -149,14 +151,8 @@ export function useDocumentCollab({
         },
     ]);
 
-    const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(
-        () => {
-            if (!provider) return "disconnected";
-            if (provider.synced) return "synced";
-            if (provider.wsconnected) return "connected";
-            return "connecting";
-        },
-    );
+    const [connectionStatus, setConnectionStatus] =
+        useState<ConnectionStatus>("connecting");
 
     useEffect(() => {
         titleRef.current = title;
