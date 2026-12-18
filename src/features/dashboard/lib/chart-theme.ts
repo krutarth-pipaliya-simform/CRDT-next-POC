@@ -245,9 +245,13 @@ export function categoryZoom(
             yAxisIndex: 0,
             ...window,
             zoomLock: true,
+            // Wheel and touch scroll the page, not the leaderboard: ECharts
+            // would swallow them even at the end of the list. Drag still pans
+            // and the slider covers the rest.
             zoomOnMouseWheel: false,
-            moveOnMouseWheel: true,
+            moveOnMouseWheel: false,
             moveOnMouseMove: true,
+            preventDefaultMouseMove: false,
         },
         {
             type: "slider",

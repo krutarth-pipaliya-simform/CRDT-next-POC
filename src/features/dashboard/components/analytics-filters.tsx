@@ -1,7 +1,9 @@
 "use client";
 
+import { useOptimistic, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
+import { PaddockButton } from "@/components/paddock/paddock-button";
 import { PaddockSelect } from "@/components/paddock/paddock-field";
 import {
     ANALYTICS_PRIORITIES,
@@ -41,18 +43,25 @@ export function AnalyticsFilters({
     assigneeOptions,
 }: AnalyticsFiltersProps) {
     const router = useRouter();
-    const active = Boolean(current.assignee || current.priority);
+    const [, startTransition] = useTransition();
+    // The selects show what was picked while the server renders it, and a
+    // second change merges with the first instead of the stale URL.
+    const [shown, setShown] = useOptimistic(current);
+    const active = Boolean(shown.assignee || shown.priority);
 
     function apply(next: Partial<AnalyticsSearchParams>) {
-        const merged = { ...current, ...next };
-        router.push(
-            analyticsHref(workspaceId, {
-                range: merged.range,
-                assignee: merged.assignee || undefined,
-                priority: merged.priority || undefined,
-            }),
-            { scroll: false },
-        );
+        const merged = { ...shown, ...next };
+        startTransition(() => {
+            setShown(merged);
+            router.push(
+                analyticsHref(workspaceId, {
+                    range: merged.range,
+                    assignee: merged.assignee || undefined,
+                    priority: merged.priority || undefined,
+                }),
+                { scroll: false },
+            );
+        });
     }
 
     return (
@@ -74,12 +83,12 @@ export function AnalyticsFilters({
                 });
             }}
         >
-            <input type="hidden" name="range" value={current.range} />
+            <input type="hidden" name="range" value={shown.range} />
             <PaddockSelect
                 id="analytics-assignee"
                 name="assignee"
                 label="Assignee"
-                value={current.assignee ?? ALL}
+                value={shown.assignee ?? ALL}
                 onChange={(event) =>
                     apply({ assignee: event.target.value || undefined })
                 }
@@ -92,13 +101,22 @@ export function AnalyticsFilters({
                         value: option.memberId,
                         label: option.name,
                     })),
+                    // An id from an old link (say, a removed member): name it
+                    // rather than let the select read "Everyone" over no data.
+                    ...(shown.assignee &&
+                    shown.assignee !== UNASSIGNED &&
+                    !assigneeOptions.some(
+                        (option) => option.memberId === shown.assignee,
+                    )
+                        ? [{ value: shown.assignee, label: "Former member" }]
+                        : []),
                 ]}
             />
             <PaddockSelect
                 id="analytics-priority"
                 name="priority"
                 label="Priority"
-                value={current.priority ?? ALL}
+                value={shown.priority ?? ALL}
                 onChange={(event) =>
                     apply({
                         priority:
@@ -117,18 +135,20 @@ export function AnalyticsFilters({
                 ]}
             />
             <noscript>
-                <button type="submit">Apply</button>
+                <PaddockButton type="submit" variant="outline" size="sm">
+                    Apply
+                </PaddockButton>
             </noscript>
             {active ? (
-                <button
-                    type="button"
+                <PaddockButton
+                    variant="outline"
+                    size="sm"
                     onClick={() =>
                         apply({ assignee: undefined, priority: undefined })
                     }
-                    className="paddock-press h-11 cursor-pointer rounded-full border-[1.5px] border-paddock-ink bg-transparent px-4.5 text-sm font-semibold text-paddock-ink"
                 >
                     Clear filters
-                </button>
+                </PaddockButton>
             ) : null}
         </form>
     );

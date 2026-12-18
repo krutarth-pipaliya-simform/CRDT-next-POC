@@ -1,12 +1,12 @@
 import type { TaskPriority, TaskStatus } from "@prisma/client";
 
-import type {
-    AnalyticsFilters,
-    AnalyticsRangeValue,
-} from "@/schemas/analytics";
+import type { AnalyticsRangeValue } from "@/schemas/analytics";
 
 export interface AnalyticsTotals {
+    /** Tasks matching the filters (all tasks when none are set). */
     tasks: number;
+    /** Every task on the board, ignoring filters: "is there anything to chart". */
+    boardTasks: number;
     tasksDone: number;
     /** Share of all tasks in the DONE column, 0-100, rounded to one decimal. */
     completionRate: number;
@@ -64,8 +64,6 @@ export interface AssigneeOption {
 
 export interface WorkspaceAnalytics {
     range: AnalyticsRangeValue;
-    /** The task filters these numbers were computed with (FR-18). */
-    filters: AnalyticsFilters;
     /** Everyone on the workspace, for the assignee filter. */
     assigneeOptions: AssigneeOption[];
     totals: AnalyticsTotals;

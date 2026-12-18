@@ -75,7 +75,10 @@ export default async function AnalyticsPage({
     }
 
     const { totals } = analytics;
-    const hasTasks = totals.tasks > 0;
+    // Charts appear once the board has any task; a filter that matches none
+    // hides only the task charts, never activity or member growth.
+    const hasTasks = totals.boardTasks > 0;
+    const hasMatches = totals.tasks > 0;
     const rangeLabel = RANGE_LABELS[range].toLowerCase();
 
     return (
@@ -177,6 +180,27 @@ export default async function AnalyticsPage({
                 </div>
             </section>
 
+            {hasTasks && !hasMatches ? (
+                <div
+                    className={`${PAGE_CONTAINER} pb-10`}
+                    data-testid="analytics-no-matches"
+                >
+                    <NotchedCard bodyClassName="flex flex-col gap-3 px-7 pt-8">
+                        <DisplayHeading
+                            as="h2"
+                            size="md"
+                            serif="No tasks match"
+                            heavy="these filters"
+                        />
+                        <p className="m-0 max-w-[56ch] text-paddock-subtle">
+                            Pick another assignee or priority, or clear the
+                            filters to see the whole board. Activity and member
+                            growth below are never filtered.
+                        </p>
+                    </NotchedCard>
+                </div>
+            ) : null}
+
             {hasTasks ? (
                 <section
                     aria-labelledby="analytics-charts-heading"
@@ -197,17 +221,19 @@ export default async function AnalyticsPage({
                         </h2>
 
                         <div className="flex flex-wrap gap-4">
-                            <ChartCard
-                                title="Task completion rate"
-                                description="Share of the board that reached Completed"
-                                className="flex-[1_1_20rem]"
-                            >
-                                <CompletionGauge
-                                    completionRate={totals.completionRate}
-                                    tasksDone={totals.tasksDone}
-                                    tasksTotal={totals.tasks}
-                                />
-                            </ChartCard>
+                            {hasMatches ? (
+                                <ChartCard
+                                    title="Task completion rate"
+                                    description="Share of the board that reached Completed"
+                                    className="flex-[1_1_20rem]"
+                                >
+                                    <CompletionGauge
+                                        completionRate={totals.completionRate}
+                                        tasksDone={totals.tasksDone}
+                                        tasksTotal={totals.tasks}
+                                    />
+                                </ChartCard>
+                            ) : null}
 
                             <ChartCard
                                 title="Workspace activity"
@@ -227,41 +253,51 @@ export default async function AnalyticsPage({
                                 />
                             </ChartCard>
 
-                            <ChartCard
-                                title="Status distribution"
-                                description="Where work currently sits"
-                                className="flex-[1_1_20rem]"
-                            >
-                                <StatusDonut
-                                    slices={analytics.statusBreakdown}
-                                />
-                            </ChartCard>
-
-                            <ChartCard
-                                title="Priority mix"
-                                description="How the board is weighted"
-                                className="flex-[1_1_20rem]"
-                            >
-                                <PriorityBars
-                                    slices={analytics.priorityBreakdown}
-                                />
-                            </ChartCard>
-
-                            <ChartCard
-                                title="Contributors"
-                                description="Completed vs open per assignee"
-                                className="flex-[1_1_20rem]"
-                            >
-                                {analytics.contributors.length > 0 ? (
-                                    <ContributorBars
-                                        contributors={analytics.contributors}
+                            {hasMatches ? (
+                                <ChartCard
+                                    title="Status distribution"
+                                    description="Where work currently sits"
+                                    className="flex-[1_1_20rem]"
+                                >
+                                    <StatusDonut
+                                        slices={analytics.statusBreakdown}
                                     />
-                                ) : (
-                                    <p className="m-0 py-10 text-center text-sm text-paddock-night-subtle">
-                                        No tasks are assigned yet.
-                                    </p>
-                                )}
-                            </ChartCard>
+                                </ChartCard>
+                            ) : null}
+
+                            {hasMatches ? (
+                                <ChartCard
+                                    title="Priority mix"
+                                    description="How the board is weighted"
+                                    className="flex-[1_1_20rem]"
+                                >
+                                    <PriorityBars
+                                        slices={analytics.priorityBreakdown}
+                                    />
+                                </ChartCard>
+                            ) : null}
+
+                            {hasMatches ? (
+                                <ChartCard
+                                    title="Contributors"
+                                    description="Completed vs open per assignee"
+                                    className="flex-[1_1_20rem]"
+                                >
+                                    {analytics.contributors.length > 0 ? (
+                                        <ContributorBars
+                                            contributors={
+                                                analytics.contributors
+                                            }
+                                        />
+                                    ) : (
+                                        <p className="m-0 py-10 text-center text-sm text-paddock-night-subtle">
+                                            {filtered
+                                                ? "None of the matching tasks are assigned."
+                                                : "No tasks are assigned yet."}
+                                        </p>
+                                    )}
+                                </ChartCard>
+                            ) : null}
                         </div>
                     </div>
                 </section>
@@ -271,15 +307,12 @@ export default async function AnalyticsPage({
                         <DisplayHeading
                             as="h2"
                             size="md"
-                            serif={
-                                filtered ? "No tasks match" : "Nothing to chart"
-                            }
-                            heavy={filtered ? "these filters" : "yet"}
+                            serif="Nothing to chart"
+                            heavy="yet"
                         />
                         <p className="m-0 max-w-[56ch] text-paddock-subtle">
-                            {filtered
-                                ? "Pick another assignee or priority, or clear the filters to see the whole board."
-                                : `Create tasks, documents or messages in ${workspace.name} and the metrics will appear here.`}
+                            Create tasks, documents or messages in{" "}
+                            {workspace.name} and the metrics will appear here.
                         </p>
                     </NotchedCard>
                 </div>

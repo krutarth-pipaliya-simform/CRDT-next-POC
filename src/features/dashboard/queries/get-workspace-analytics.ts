@@ -104,8 +104,9 @@ function increment(
  * Returns `null` when the caller is not a member, so the page cannot render
  * numbers for a workspace the viewer has no access to.
  *
- * Note: the board snapshot (status mix, priority mix, completion rate) always
- * reflects the whole workspace; only the activity series is scoped to `range`.
+ * Note: the board snapshot (status mix, priority mix, completion rate) covers
+ * the whole board rather than `range`; only the activity series is scoped to
+ * `range`.
  *
  * `filters` (FR-18) narrow every task metric (totals, gauge, status, priority,
  * contributors and the task lines of the activity chart) to one assignee
@@ -137,6 +138,7 @@ export async function getWorkspaceAnalytics(
         documentCount,
         messageCount,
         members,
+        boardTasks,
     ] = await Promise.all([
         db.task.findMany({
             where: {
@@ -178,6 +180,7 @@ export async function getWorkspaceAnalytics(
                 user: { select: { name: true, email: true } },
             },
         }),
+        db.task.count({ where: { workspaceId } }),
     ]);
 
     const buckets = buildBuckets(days);
@@ -301,10 +304,10 @@ export async function getWorkspaceAnalytics(
 
     return {
         range,
-        filters,
         assigneeOptions,
         totals: {
             tasks: tasks.length,
+            boardTasks,
             tasksDone,
             completionRate,
             tasksCreatedInRange,

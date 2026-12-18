@@ -423,8 +423,12 @@ test.describe("Billing & Analytics Dashboard", () => {
         await expect(page).toHaveURL(
             `/${freeWorkspaceId}/analytics?range=7d&assignee=none&priority=HIGH`,
         );
+        await expect(page.getByTestId("analytics-no-matches")).toContainText(
+            "No tasks match",
+        );
+        // Charts that are never filtered stay on the page
         await expect(
-            page.getByRole("heading", { name: /No tasks match/ }),
+            page.getByRole("heading", { name: "Member growth" }),
         ).toBeVisible();
 
         // Unassigned alone: the one Urgent to-do, 0% done
@@ -436,7 +440,7 @@ test.describe("Billing & Analytics Dashboard", () => {
             "1 on the board",
         );
         await expect(page.getByTestId("stat-completion-rate")).toContainText(
-            "0%",
+            "0 of 1 tasks done",
         );
 
         await page.getByRole("button", { name: "Clear filters" }).click();
