@@ -54,6 +54,9 @@ export default defineConfig({
                     : `npx concurrently -k "next dev --port ${PORT}" "tsx server/src/index.ts"`,
             url: BASE_URL,
             reuseExistingServer: !process.env.CI,
+            // A cold `next dev` on a CI runner compiles the first route for
+            // longer than the 60 s default.
+            timeout: 180_000,
             // Point the app at the fixture CMS below (it only reads these).
             env: {
                 CMS_API_URL: `http://localhost:${CMS_PORT}`,

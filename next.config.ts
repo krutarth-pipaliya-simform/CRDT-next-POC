@@ -2,6 +2,12 @@ import type { NextConfig } from "next";
 import { withSentryConfig } from "@sentry/nextjs/config";
 
 const nextConfig: NextConfig = {
+    // Self-contained server bundle (.next/standalone) for the Docker image.
+    // Not on Vercel (which sets VERCEL=1 at build time): Vercel packages the
+    // build through its own adapter (`onBuildComplete`), which Next does not
+    // support together with standalone output, and the deployment fails
+    // looking for `.next/next-server.js.nft.json`.
+    output: process.env.VERCEL ? undefined : "standalone",
     images: {
         remotePatterns: [
             {
