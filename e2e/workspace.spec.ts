@@ -368,12 +368,11 @@ test.describe("Workspace Management", () => {
         });
         await expect(roleSelect).toHaveValue("MEMBER");
         // An admin cannot change their own role.
-        await expect(
-            page
-                .locator("li")
-                .filter({ hasText: "Workspace Admin" })
-                .getByRole("combobox"),
-        ).toHaveCount(0);
+        const adminRow = page
+            .locator("li")
+            .filter({ hasText: "Workspace Admin" });
+        await expect(adminRow).toBeVisible();
+        await expect(adminRow.getByRole("combobox")).toHaveCount(0);
 
         await roleSelect.selectOption("GUEST");
         await expect

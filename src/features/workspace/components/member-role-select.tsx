@@ -38,14 +38,19 @@ export function MemberRoleSelect({
         setValue(next);
         setError(null);
         startTransition(async () => {
-            const result = await updateMemberRoleAction({
-                workspaceId,
-                memberId,
-                role: next,
-            });
-            if (!result.success) {
+            try {
+                const result = await updateMemberRoleAction({
+                    workspaceId,
+                    memberId,
+                    role: next,
+                });
+                if (!result.success) {
+                    setValue(previous);
+                    setError(result.error);
+                }
+            } catch {
                 setValue(previous);
-                setError(result.error);
+                setError("Could not reach the server. Try again.");
             }
         });
     };

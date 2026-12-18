@@ -68,19 +68,38 @@ export async function joinWorkspaceAction(token: string) {
             });
 
             if (!joined) {
-                return { error: "This invitation link has already been used" };
+                // Lost the claim. Say why; a double submit by this same
+                // person (the other request joined them) is a success.
+                const [current, membership] = await Promise.all([
+                    db.workspaceInvitation.findUnique({
+                        where: { id: invitation.id },
+                        select: { expiresAt: true },
+                    }),
+                    db.workspaceMember.findFirst({
+                        where: { workspaceId, userId },
+                        select: { id: true },
+                    }),
+                ]);
+                if (!membership) {
+                    return {
+                        error:
+                            current && current.expiresAt < new Date()
+                                ? "This invitation link has expired"
+                                : "This invitation link has already been used",
+                    };
+                }
+            } else {
+                await notify({
+                    type: "MEMBER_JOINED",
+                    title: `${session.user.name || session.user.email || "Someone"} joined the workspace`,
+                    body: null,
+                    // Overview, not settings/members — that page is Admin-only
+                    href: `/${workspaceId}`,
+                    workspaceId,
+                    actorId: session.user.id,
+                    excludeUserIds: [session.user.id],
+                });
             }
-
-            await notify({
-                type: "MEMBER_JOINED",
-                title: `${session.user.name || session.user.email || "Someone"} joined the workspace`,
-                body: null,
-                // Overview, not settings/members — that page is Admin-only
-                href: `/${workspaceId}`,
-                workspaceId,
-                actorId: session.user.id,
-                excludeUserIds: [session.user.id],
-            });
         }
 
         revalidatePath(`/${workspaceId}`);

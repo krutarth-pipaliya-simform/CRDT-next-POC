@@ -89,6 +89,9 @@ export function MembersList({
                         <div className="ml-auto flex items-center gap-4">
                             {canChangeRole ? (
                                 <MemberRoleSelect
+                                    // A new role from the server (another
+                                    // admin changed it) remounts the select.
+                                    key={knownRole}
                                     workspaceId={workspaceId}
                                     memberId={member.id}
                                     memberName={displayName}
