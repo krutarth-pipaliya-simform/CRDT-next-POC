@@ -1,14 +1,28 @@
 "use client";
 
-import { useRef, type KeyboardEvent } from "react";
+import {
+    useOptimistic,
+    useRef,
+    useTransition,
+    type KeyboardEvent,
+} from "react";
 import { LogOut, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { toast } from "sonner";
 
 import { PaddockAvatar } from "@/components/paddock/paddock-avatar";
 import { logoutAction } from "@/features/auth/actions/logout";
+import { updateUserStatusAction } from "@/features/presence/actions/update-user-status";
+import { StatusBadge } from "@/features/presence/components/status-badge";
 import { profileHref } from "@/features/profile/lib/profile-href";
 import { useOutsideClick } from "@/hooks/use-outside-click";
+import { cn } from "@/lib/cn";
+import {
+    USER_STATUSES,
+    USER_STATUS_LABELS,
+    type UserStatusValue,
+} from "@/schemas/presence";
 import { useShellPanel } from "@/stores/shell-ui-store";
 
 export interface AccountMenuProps {
@@ -18,6 +32,8 @@ export interface AccountMenuProps {
         email: string | null;
         image: string | null;
     };
+    /** The saved status (FR-12); without it the menu has no status picker. */
+    status?: UserStatusValue;
 }
 
 const itemClasses =
@@ -25,13 +41,30 @@ const itemClasses =
 
 /**
  * The caller's own face in the header. It opens a small menu with who is
- * signed in, their profile and logging out, so leaving never depends on
- * finding the full-screen menu.
+ * signed in, their status, their profile and logging out, so leaving never
+ * depends on finding the full-screen menu.
  */
-export function AccountMenu({ user }: AccountMenuProps) {
+export function AccountMenu({ user, status }: AccountMenuProps) {
     const { open, toggle, close } = useShellPanel("account");
     const pathname = usePathname();
     const containerRef = useRef<HTMLDivElement>(null);
+    // The status being saved, shown until the re-rendered header brings it
+    // (the action revalidates the layout within the same transition)
+    const [shownStatus, setShownStatus] = useOptimistic(status);
+    const [, startTransition] = useTransition();
+
+    function chooseStatus(next: UserStatusValue) {
+        if (next === shownStatus) return;
+        startTransition(async () => {
+            setShownStatus(next);
+            try {
+                const result = await updateUserStatusAction({ status: next });
+                if (!result.success) toast.error(result.error);
+            } catch {
+                toast.error("Could not save your status.");
+            }
+        });
+    }
 
     useOutsideClick(containerRef, close, open);
 
@@ -53,10 +86,20 @@ export function AccountMenu({ user }: AccountMenuProps) {
                 onClick={toggle}
                 aria-expanded={open}
                 aria-haspopup="true"
-                aria-label={`Account menu, ${user.name}`}
-                className="paddock-press flex cursor-pointer rounded-full border-0 bg-transparent p-0"
+                aria-label={
+                    shownStatus
+                        ? `Account menu, ${user.name}, ${USER_STATUS_LABELS[shownStatus]}`
+                        : `Account menu, ${user.name}`
+                }
+                className="paddock-press relative flex cursor-pointer rounded-full border-0 bg-transparent p-0"
             >
                 <PaddockAvatar person={user} size="xl" decorative />
+                {shownStatus ? (
+                    <StatusBadge
+                        status={shownStatus}
+                        className="right-0 bottom-0 size-3"
+                    />
+                ) : null}
             </button>
 
             {open ? (
@@ -69,6 +112,38 @@ export function AccountMenu({ user }: AccountMenuProps) {
                             </p>
                         ) : null}
                     </div>
+                    {shownStatus ? (
+                        <div
+                            role="radiogroup"
+                            aria-label="Your status"
+                            className="border-b border-paddock-rule py-1.5"
+                        >
+                            {USER_STATUSES.map((option) => (
+                                <button
+                                    key={option}
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={option === shownStatus}
+                                    onClick={() => chooseStatus(option)}
+                                    className={cn(
+                                        itemClasses,
+                                        "py-2",
+                                        option === shownStatus
+                                            ? "font-bold"
+                                            : "font-medium",
+                                    )}
+                                >
+                                    <span className="flex size-4 items-center justify-center">
+                                        <StatusBadge
+                                            status={option}
+                                            placement="inline"
+                                        />
+                                    </span>
+                                    {USER_STATUS_LABELS[option]}
+                                </button>
+                            ))}
+                        </div>
+                    ) : null}
                     <Link
                         href={profileHref(pathname)}
                         onClick={close}
