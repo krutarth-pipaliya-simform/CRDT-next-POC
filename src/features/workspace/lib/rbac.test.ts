@@ -1,6 +1,7 @@
 import { requireUserId } from "@/features/auth/lib/session";
 import {
     getWorkspaceRole,
+    getWorkspaceRoleForUser,
     verifyWorkspaceRole,
 } from "@/features/workspace/lib/rbac";
 import { auth, signInAs, signOutSession } from "@/test/mock-auth";
@@ -98,5 +99,31 @@ describe("verifyWorkspaceRole", () => {
         await expect(
             verifyWorkspaceRole("w6", ["ADMIN", "MEMBER"]),
         ).rejects.toThrow("REDIRECT:/w6/unauthorized");
+    });
+});
+
+describe("getWorkspaceRoleForUser", () => {
+    it("reads the role for the given user without a session", async () => {
+        db.workspaceMember.findFirst.mockResolvedValue({ role: "MEMBER" });
+        db.workspace.findUnique.mockResolvedValue({ visibility: "PRIVATE" });
+
+        await expect(getWorkspaceRoleForUser("u9", "w1")).resolves.toBe(
+            "MEMBER",
+        );
+        expect(db.workspaceMember.findFirst).toHaveBeenCalledWith({
+            where: { workspaceId: "w1", userId: "u9" },
+        });
+        expect(auth).not.toHaveBeenCalled();
+    });
+
+    it("is GUEST for a public workspace and null for a private one", async () => {
+        db.workspaceMember.findFirst.mockResolvedValue(null);
+        db.workspace.findUnique.mockResolvedValue({ visibility: "PUBLIC" });
+        await expect(getWorkspaceRoleForUser("u9", "w1")).resolves.toBe(
+            "GUEST",
+        );
+
+        db.workspace.findUnique.mockResolvedValue({ visibility: "PRIVATE" });
+        await expect(getWorkspaceRoleForUser("u9", "w1")).resolves.toBeNull();
     });
 });

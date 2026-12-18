@@ -28,6 +28,7 @@ export const db = {
     workspace: model(),
     workspaceMember: model(),
     notification: model(),
+    activityEvent: model(),
     subscription: model(),
     $transaction: jest.fn(),
 };

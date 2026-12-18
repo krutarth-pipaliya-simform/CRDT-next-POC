@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
+import { recordActivity } from "@/features/activity/lib/record-activity";
 import { notify } from "@/features/notification/lib/notify";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
@@ -64,6 +65,14 @@ export async function createDocumentAction(
             workspaceId,
             actorId: session.user.id,
             excludeUserIds: [session.user.id],
+        });
+
+        await recordActivity({
+            workspaceId,
+            kind: "DOCUMENT_CREATED",
+            actorId: session.user.id,
+            subject: document.title,
+            href: `/${workspaceId}/documents/${document.id}`,
         });
 
         revalidatePath(`/${workspaceId}/documents`);

@@ -8,6 +8,7 @@ declare global {
     var prisma: AppPrismaClient | undefined;
     var nodemailerTransporter: Transporter | undefined;
     var notificationBus: NotificationBus | undefined;
+    var activityBus: ActivityBus | undefined;
     var stripeClient: Stripe | undefined;
 }
 
