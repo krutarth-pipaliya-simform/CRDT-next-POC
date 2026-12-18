@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { toNotificationPayload } from "../lib/serialize";
 import { getNotifications } from "../queries/get-notifications";
+import { NOTIFICATION_BELL_LIMIT } from "../types";
 import { NotificationStoreProvider } from "../stores/notification-store-provider";
 
 export interface NotificationInboxProviderProps {
@@ -17,7 +18,10 @@ export interface NotificationInboxProviderProps {
 export async function NotificationInboxProvider({
     children,
 }: NotificationInboxProviderProps) {
-    const inbox = await getNotifications();
+    // Taken before the read: a row created while it runs is newer than this,
+    // so the client keeps it even though this inbox may lack it.
+    const asOf = new Date().toISOString();
+    const inbox = await getNotifications(NOTIFICATION_BELL_LIMIT);
 
     return (
         <NotificationStoreProvider
@@ -25,6 +29,8 @@ export async function NotificationInboxProvider({
                 toNotificationPayload,
             )}
             initialUnreadCount={inbox.unreadCount}
+            inboxAsOf={asOf}
+            inboxComplete={inbox.notifications.length < NOTIFICATION_BELL_LIMIT}
         >
             {children}
         </NotificationStoreProvider>
