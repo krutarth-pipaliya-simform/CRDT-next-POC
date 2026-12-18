@@ -7,8 +7,14 @@ import { ACTIVITY_FEED_LIMIT, type NotificationPayload } from "../types";
 
 export type StreamStatus = "connecting" | "live" | "offline";
 
-/** Maximum notifications the store retains; the largest list any view shows. */
-export const NOTIFICATION_STORE_LIMIT = ACTIVITY_FEED_LIMIT;
+/**
+ * Maximum notifications the store retains. The store is shared by every
+ * workspace's activity page for as long as the shell stays mounted, so it
+ * holds several feeds' worth: capped at one feed, one workspace's rows would
+ * push another's out, and a row shown on a page but missing here could not be
+ * marked read.
+ */
+export const NOTIFICATION_STORE_LIMIT = ACTIVITY_FEED_LIMIT * 10;
 
 export interface NotificationState {
     /** Newest first. Seeded from the server, then fed by the SSE stream. */
@@ -136,13 +142,17 @@ export function createNotificationStore(seed: NotificationSeed) {
 
                     if (target && target.readAt !== null) return;
 
-                    set(
-                        (s) => ({
-                            unreadCount: Math.max(0, s.unreadCount - 1),
-                        }),
-                        undefined,
-                        "markRead/count",
-                    );
+                    // A row the store does not hold may already be read, so
+                    // only the server's answer below may lower the count.
+                    if (target) {
+                        set(
+                            (s) => ({
+                                unreadCount: Math.max(0, s.unreadCount - 1),
+                            }),
+                            undefined,
+                            "markRead/count",
+                        );
+                    }
 
                     const result = await markNotificationReadAction({
                         notificationId,

@@ -43,11 +43,11 @@ const config = {
 
     // WHAT THE 80% MEASURES: the unit-testable logic of the app, not every
     // file. Included: shared libs, Zod schemas, hooks, stores, each feature's
-    // lib/stores/hooks/schemas, the Paddock/layout modules and presentational
-    // primitives. Server Actions (`actions/`), DB queries (`queries/`), route
-    // files (`src/app/**`) and feature components are not globbed in at all:
-    // they need a real Postgres / Next runtime and are exercised end to end by
-    // Playwright (e2e/). Each exclusion below says why.
+    // lib/stores/hooks/schemas and the Paddock/layout modules. Server Actions
+    // (`actions/`), DB queries (`queries/`), route files (`src/app/**`),
+    // feature components and `src/components/ui` are not globbed in at all:
+    // they need a real Postgres / Next runtime, and Playwright (e2e/) covers
+    // many of them but not all. Each exclusion below says why.
     collectCoverageFrom: [
         "src/lib/**/*.{ts,tsx}",
         "src/schemas/**/*.ts",

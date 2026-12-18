@@ -13,6 +13,7 @@ function withHeaders(values: Record<string, string>) {
 describe("getAppUrl", () => {
     afterEach(() => {
         delete process.env.APP_URL;
+        delete process.env.VERCEL_URL;
     });
 
     it("prefers APP_URL and strips trailing slashes", async () => {
@@ -44,5 +45,42 @@ describe("getAppUrl", () => {
     it("defaults to localhost:3000 without a host header", async () => {
         withHeaders({});
         await expect(getAppUrl()).resolves.toBe("http://localhost:3000");
+    });
+
+    describe("in production", () => {
+        let restoreEnv: () => void;
+
+        beforeEach(() => {
+            restoreEnv = jest.replaceProperty(process, "env", {
+                ...process.env,
+                NODE_ENV: "production",
+            }).restore;
+        });
+
+        afterEach(() => restoreEnv());
+
+        it("uses VERCEL_URL when APP_URL is unset", async () => {
+            process.env.VERCEL_URL = "crdt-abc.vercel.app";
+            withHeaders({ host: "evil.example" });
+
+            await expect(getAppUrl()).resolves.toBe(
+                "https://crdt-abc.vercel.app",
+            );
+            expect(mockHeaders).not.toHaveBeenCalled();
+        });
+
+        it("prefers APP_URL over VERCEL_URL", async () => {
+            process.env.APP_URL = "https://app.example.com/";
+            process.env.VERCEL_URL = "crdt-abc.vercel.app";
+
+            await expect(getAppUrl()).resolves.toBe("https://app.example.com");
+        });
+
+        it("refuses to build a link from the Host header", async () => {
+            withHeaders({ host: "evil.example" });
+
+            await expect(getAppUrl()).rejects.toThrow("APP_URL must be set");
+            expect(mockHeaders).not.toHaveBeenCalled();
+        });
     });
 });

@@ -8,6 +8,7 @@ import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
 import { createTaskSchema } from "@/schemas/task";
 
+import { isWorkspaceMember } from "../lib/assignee";
 import type { TaskWithAssignee } from "../types";
 
 export type CreateTaskResult =
@@ -51,6 +52,14 @@ export async function createTaskAction(
         };
     }
 
+    const assignee = assigneeId?.trim() || null;
+    if (assignee && !(await isWorkspaceMember(assignee, workspaceId))) {
+        return {
+            success: false,
+            error: "The assignee is not a member of this workspace",
+        };
+    }
+
     try {
         const lastTask = await db.task.findFirst({
             where: { workspaceId, status },
@@ -75,7 +84,7 @@ export async function createTaskAction(
                 priority,
                 position,
                 dueDate: parsedDueDate,
-                assigneeId: assigneeId?.trim() || null,
+                assigneeId: assignee,
                 workspaceId,
             },
             include: {
