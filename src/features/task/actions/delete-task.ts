@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
+import { forgetActivity } from "@/features/activity/lib/record-activity";
 import { auth } from "@/features/auth/lib/auth";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
@@ -49,9 +50,10 @@ export async function deleteTaskAction(
     }
 
     try {
-        await db.task.delete({
-            where: { id: taskId },
-        });
+        await db.$transaction([
+            forgetActivity(task.workspaceId, taskId),
+            db.task.delete({ where: { id: taskId } }),
+        ]);
 
         revalidatePath(`/${task.workspaceId}/tasks`);
         return { success: true };

@@ -104,6 +104,8 @@ const config = {
         "!src/features/document/hooks/use-document-collab.ts",
         // EventSource-backed hook: covered by the notification e2e flow.
         "!src/features/notification/hooks/use-notification-stream.ts",
+        // Same for the workspace activity stream (e2e/activity.spec.ts).
+        "!src/features/activity/hooks/use-activity-stream.ts",
         // Static fixture data for the /design-system showcase, no behaviour.
         "!src/features/design-system/**",
         // Prisma client singleton: construction only.

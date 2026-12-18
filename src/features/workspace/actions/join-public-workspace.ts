@@ -4,6 +4,7 @@ import { Role } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
+import { recordActivity } from "@/features/activity/lib/record-activity";
 import { notify } from "@/features/notification/lib/notify";
 import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
@@ -57,6 +58,13 @@ export async function joinPublicWorkspaceAction(workspaceId: string) {
                 workspaceId,
                 actorId: userId,
                 excludeUserIds: [userId],
+            });
+
+            await recordActivity({
+                workspaceId,
+                kind: "MEMBER_JOINED",
+                actorId: userId,
+                href: `/${workspaceId}`,
             });
         }
 
