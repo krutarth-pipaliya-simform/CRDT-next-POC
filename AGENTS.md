@@ -201,7 +201,7 @@ All TypeScript/React source files MUST strictly follow these ordering and naming
 
 - **Reset Tokens Are Hashed and Namespaced**: password reset tokens live in `VerificationToken` with identifier `password-reset:<email>` and the SHA-256 of the emailed token; only `src/features/auth/lib/password-reset-tokens.ts` reads or writes them. Redemption claims the token with a conditional delete in the same transaction that sets the password.
 - **No Account Enumeration**: the forgot-password action answers the same way for unknown addresses, during the cooldown, and on success.
-- **Email Links Come From `APP_URL`**: `getAppUrl()` prefers `APP_URL` over the `Host` header. Set it in every deployed environment.
+- **Email Links Come From `APP_URL`**: `getAppUrl()` prefers `APP_URL` over the `Host` header, and in production it never reads the `Host` header (falls back to `VERCEL_URL`, else throws). Set it in every deployed environment.
 - **Task Assignees Must Belong To The Workspace**: `Task.assigneeId` points at a `WorkspaceMember` row, and the foreign key accepts any workspace's member. Every action that writes an assignee checks it with `isWorkspaceMember()` (`src/features/task/lib/assignee.ts`) first.
 - **Dev-Only Links Stay Dev-Only**: a reset link is returned to the browser only when `NODE_ENV !== "production"`, regardless of SMTP configuration.
 
