@@ -310,7 +310,9 @@ test.describe("Workspace Management", () => {
         await page.goto(`/${ws.id}/settings/members`);
 
         // Member should be in the list
-        await expect(page.getByText("Invitee To Remove")).toBeVisible();
+        await expect(
+            page.getByText("Invitee To Remove", { exact: true }),
+        ).toBeVisible();
 
         // Click Remove button next to the member
         await page
@@ -335,6 +337,126 @@ test.describe("Workspace Management", () => {
         await db.user.deleteMany({
             where: { id: inviteeUser.id },
         });
+    });
+
+    test("FR-4: Admin changes a member's role, and it holds after reload", async ({
+        page,
+    }) => {
+        const member = await db.user.create({
+            data: {
+                name: "Role Change Member",
+                email: `rolechange_${Date.now()}@example.com`,
+                password: await bcrypt.hash("password123", 10),
+                emailVerified: new Date(),
+            },
+        });
+        const ws = await db.workspace.create({
+            data: {
+                name: `Role Change Workspace ${Date.now()}`,
+                members: {
+                    create: [
+                        { userId: testUserId, role: "ADMIN" },
+                        { userId: member.id, role: "MEMBER" },
+                    ],
+                },
+            },
+        });
+
+        await loginAsTestUser(page);
+        await page.goto(`/${ws.id}/settings/members`);
+
+        const roleSelect = page.getByRole("combobox", {
+            name: "Role for Role Change Member",
+        });
+        await expect(roleSelect).toHaveValue("MEMBER");
+        // An admin cannot change their own role.
+        const adminRow = page
+            .locator("li")
+            .filter({ hasText: "Workspace Admin" });
+        await expect(adminRow).toBeVisible();
+        await expect(adminRow.getByRole("combobox")).toHaveCount(0);
+
+        await roleSelect.selectOption("GUEST");
+        await expect
+            .poll(async () => {
+                const row = await db.workspaceMember.findFirst({
+                    where: { workspaceId: ws.id, userId: member.id },
+                    select: { role: true },
+                });
+                return row?.role;
+            })
+            .toBe("GUEST");
+
+        await page.reload();
+        await expect(roleSelect).toHaveValue("GUEST");
+
+        await db.workspace.deleteMany({ where: { id: ws.id } });
+        await db.user.deleteMany({ where: { id: member.id } });
+    });
+
+    test("FR-4: An invite link made for a Guest joins as a Guest", async ({
+        page,
+    }) => {
+        const ws = await db.workspace.create({
+            data: {
+                name: `Guest Invite Workspace ${Date.now()}`,
+                members: { create: { userId: testUserId, role: "ADMIN" } },
+            },
+        });
+        const inviteeEmail = `guestinvite_${Date.now()}@example.com`;
+        const invitee = await db.user.create({
+            data: {
+                name: "Guest Invitee",
+                email: inviteeEmail,
+                password: await bcrypt.hash("password123", 10),
+                emailVerified: new Date(),
+            },
+        });
+
+        await loginAsTestUser(page);
+        await page.goto(`/${ws.id}/settings/members`);
+        await page.getByRole("button", { name: "Guest", exact: true }).click();
+        await expect(
+            page.getByRole("button", { name: "Guest", exact: true }),
+        ).toHaveAttribute("aria-pressed", "true");
+        await page
+            .getByRole("button", { name: "Generate Invite Link" })
+            .click();
+        const shareableInput = page.getByRole("textbox", {
+            name: "Shareable Link",
+        });
+        await expect(shareableInput).toBeVisible();
+        await expect(page.getByText(/Guest · valid for 24 h/)).toBeVisible();
+        const inviteUrl = await shareableInput.inputValue();
+
+        const inviteeContext = await page.context().browser()!.newContext();
+        const inviteePage = await inviteeContext.newPage();
+        await inviteePage.goto("/login");
+        await inviteePage.getByLabel("Email").fill(inviteeEmail);
+        await inviteePage.getByLabel("Password").fill("password123");
+        await inviteePage
+            .getByRole("button", { name: "Sign in", exact: true })
+            .click();
+        await expect(
+            inviteePage.getByRole("heading", { name: "Your workspaces" }),
+        ).toBeVisible({ timeout: 15000 });
+
+        await inviteePage.goto(inviteUrl);
+        await expect(inviteePage.getByText(/as a\s+Guest/)).toBeVisible();
+        await inviteePage
+            .getByRole("button", { name: "Accept Invitation" })
+            .click();
+        await expect(inviteePage).toHaveURL(`/${ws.id}`, { timeout: 15000 });
+
+        const membership = await db.workspaceMember.findFirst({
+            where: { workspaceId: ws.id, userId: invitee.id },
+            select: { role: true },
+        });
+        expect(membership?.role).toBe("GUEST");
+
+        await inviteeContext.close();
+        await db.workspace.deleteMany({ where: { id: ws.id } });
+        await db.user.deleteMany({ where: { id: invitee.id } });
     });
 
     test("FR-6: Member row maintains stable layout without shift when toggling remove confirmation", async ({
@@ -375,7 +497,10 @@ test.describe("Workspace Management", () => {
         await expect(memberItem).toBeVisible();
         await expect(adminItem).toBeVisible();
 
-        const badge = memberItem.getByText("Member", { exact: true });
+        // An admin sees another member's role as a select, their own as a pill.
+        const badge = memberItem.getByRole("combobox", {
+            name: "Role for Layout Stability Member",
+        });
         const adminBadge = adminItem.getByText("Admin", { exact: true });
         // The row's own name, not the copy inside the open remove dialog.
         const nameSpan = memberItem
@@ -392,7 +517,7 @@ test.describe("Workspace Management", () => {
         expect(initialNameBox).not.toBeNull();
         expect(initialRowBox).not.toBeNull();
 
-        // Both ADMIN and MEMBER tags are aligned at the end of the line (right edge)
+        // The admin's pill and the member's role select end on the same edge
         expect(Math.round(initialBadgeBox!.x + initialBadgeBox!.width)).toBe(
             Math.round(adminBadgeBox!.x + adminBadgeBox!.width),
         );

@@ -76,6 +76,21 @@ describe("PaddockTextarea", () => {
 });
 
 describe("PaddockSelect", () => {
+    it("can keep its label for screen readers only", () => {
+        render(
+            <PaddockSelect
+                id="role"
+                label="Role for Ada"
+                hideLabel
+                options={[{ value: "MEMBER", label: "Member" }]}
+            />,
+        );
+        expect(screen.getByLabelText("Role for Ada")).toBeInTheDocument();
+        expect(screen.getByText("Role for Ada").closest("label")).toHaveClass(
+            "sr-only",
+        );
+    });
+
     it("renders the options and reports the choice", async () => {
         const onChange = jest.fn();
         render(

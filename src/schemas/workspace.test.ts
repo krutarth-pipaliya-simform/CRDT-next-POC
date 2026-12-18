@@ -1,4 +1,6 @@
 import {
+    createInvitationSchema,
+    updateMemberRoleSchema,
     createWorkspaceSchema,
     leaveWorkspaceSchema,
     toWorkspaceRole,
@@ -62,5 +64,57 @@ describe("toWorkspaceRole", () => {
             MEMBER: "Member",
             GUEST: "Guest",
         });
+    });
+});
+
+describe("updateMemberRoleSchema", () => {
+    it("accepts every workspace role", () => {
+        for (const role of ["ADMIN", "MEMBER", "GUEST"]) {
+            expect(
+                updateMemberRoleSchema.safeParse({
+                    workspaceId: "ws1",
+                    memberId: "m1",
+                    role,
+                }).success,
+            ).toBe(true);
+        }
+    });
+
+    it("rejects an unknown role or a missing member", () => {
+        expect(
+            updateMemberRoleSchema.safeParse({
+                workspaceId: "ws1",
+                memberId: "m1",
+                role: "OWNER",
+            }).success,
+        ).toBe(false);
+        expect(
+            updateMemberRoleSchema.safeParse({
+                workspaceId: "ws1",
+                memberId: "",
+                role: "GUEST",
+            }).success,
+        ).toBe(false);
+    });
+});
+
+describe("createInvitationSchema", () => {
+    it("defaults to Member and allows Guest", () => {
+        expect(createInvitationSchema.parse({ workspaceId: "ws1" }).role).toBe(
+            "MEMBER",
+        );
+        expect(
+            createInvitationSchema.parse({ workspaceId: "ws1", role: "GUEST" })
+                .role,
+        ).toBe("GUEST");
+    });
+
+    it("never grants Admin through a link", () => {
+        expect(
+            createInvitationSchema.safeParse({
+                workspaceId: "ws1",
+                role: "ADMIN",
+            }).success,
+        ).toBe(false);
     });
 });
