@@ -45,6 +45,8 @@ services:
       target: runner
       args:
         NEXT_PUBLIC_COLLAB_WS_URL: ${NEXT_PUBLIC_COLLAB_WS_URL:-ws://localhost:1234}
+        # Empty = browser monitoring off (see Dockerfile).
+        NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
     restart: unless-stopped
     ports:
       - "${APP_PORT:-3000}:3000"

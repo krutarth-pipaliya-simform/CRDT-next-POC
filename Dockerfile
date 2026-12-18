@@ -11,6 +11,9 @@ ARG NODE_VERSION=24
 # ---- deps: install with the lockfile ---------------------------------------
 FROM node:${NODE_VERSION}-alpine AS deps
 WORKDIR /app
+# Prisma's schema engine (used by `prisma db push` in the tools image) links
+# against OpenSSL, which Alpine does not ship by default.
+RUN apk add --no-cache openssl
 # The repo requires --legacy-peer-deps (Tiptap's strict @tiptap/core peer range).
 # `postinstall` runs `prisma generate`, so the schema and config must be here.
 COPY package.json package-lock.json prisma.config.ts ./
@@ -24,6 +27,11 @@ FROM deps AS builder
 # must be build args; changing them at `docker run` has no effect on the browser.
 ARG NEXT_PUBLIC_COLLAB_WS_URL=""
 ENV NEXT_PUBLIC_COLLAB_WS_URL=${NEXT_PUBLIC_COLLAB_WS_URL}
+# Browser monitoring: without the DSN at build time the client SDK is never
+# initialised and the `/monitoring` tunnel route is not created. A DSN is
+# public by design (it ships in every page), so a build arg is fine.
+ARG NEXT_PUBLIC_SENTRY_DSN=""
+ENV NEXT_PUBLIC_SENTRY_DSN=${NEXT_PUBLIC_SENTRY_DSN}
 # src/lib/env.ts parses process.env at import time (no SKIP_ENV_VALIDATION
 # switch), so `next build` needs syntactically valid placeholders. They exist in
 # this stage only and never reach the runner image. Real values are runtime env.
@@ -47,7 +55,9 @@ RUN --mount=type=cache,target=/app/.next/cache \
     npm run build
 
 # ---- tools: schema management (prisma db push) ------------------------------
-FROM builder AS tools
+# From deps, not builder: it needs the prisma CLI, schema and config, not a
+# Next build, and its own build must not run `next build` a second time.
+FROM deps AS tools
 ENV NODE_ENV=production
 CMD ["npx", "prisma", "db", "push"]
 

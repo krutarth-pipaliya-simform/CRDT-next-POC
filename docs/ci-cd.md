@@ -39,6 +39,7 @@ to be green; unset items skip the corresponding step.
 | `SONAR_PROJECT_KEY` | variable | ci `sonar` | optional | Defaults to the repository name |
 | `SONAR_ORGANIZATION` | variable | ci `sonar` | SonarQube Cloud only | Organization key |
 | `NEXT_PUBLIC_COLLAB_WS_URL` | variable | cd `images` | recommended | Public `ws(s)://` URL of the collab server. Inlined into the client bundle at build time |
+| `NEXT_PUBLIC_SENTRY_DSN` | variable | cd `images` | optional | Browser monitoring. Inlined at build time; unset = browser Sentry and the `/monitoring` tunnel are off in the image (server Sentry still reads `SENTRY_DSN` at runtime). A DSN is public, so a variable, not a secret |
 | `SENTRY_AUTH_TOKEN` | secret | cd `images` | optional | Source-map upload (passed as a BuildKit secret) |
 | `SENTRY_ORG`, `SENTRY_PROJECT` | variables | cd `images` | optional | Sentry upload target |
 | `DEPLOY_HOST` | secret | cd `deploy` | for deploy | SSH host |
@@ -77,8 +78,11 @@ It covers code smells, security hotspots/vulnerabilities and coverage.
   `runner` is `output: "standalone"`, non-root (`node`), has a HEALTHCHECK
   (`GET /login`) and `VOLUME /app/storage`.
 - `server/Dockerfile`: collab server (`tsc` build, prod deps only, HEALTHCHECK `/health`).
-- `NEXT_PUBLIC_COLLAB_WS_URL` is a **build arg** (inlined into the browser
-  bundle). It must be the address the browser uses, not the compose service name.
+- `NEXT_PUBLIC_COLLAB_WS_URL` and `NEXT_PUBLIC_SENTRY_DSN` are **build args**
+  (inlined into the browser bundle). The collab URL must be the address the
+  browser uses, not the compose service name.
+- `tools` is built from `deps` (prisma CLI, schema, config), not from
+  `builder`, so it never runs `next build`.
 - `src/lib/env.ts` has no skip switch, so the builder stage sets placeholder
   `DATABASE_URL` / `AUTH_SECRET`. They do not reach the runner image.
 - **Uploads**: avatars are written to `./storage/uploads` at runtime. Mount a

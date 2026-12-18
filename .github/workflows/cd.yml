@@ -61,6 +61,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=app
           build-args: |
             NEXT_PUBLIC_COLLAB_WS_URL=${{ vars.NEXT_PUBLIC_COLLAB_WS_URL }}
+            NEXT_PUBLIC_SENTRY_DSN=${{ vars.NEXT_PUBLIC_SENTRY_DSN }}
             SENTRY_ORG=${{ vars.SENTRY_ORG }}
             SENTRY_PROJECT=${{ vars.SENTRY_PROJECT }}
           # OPTIONAL: Sentry source-map upload token (empty/unset = no upload).
@@ -78,8 +79,6 @@ jobs:
             ${{ steps.names.outputs.app }}-tools:${{ github.sha }}
             ${{ steps.names.outputs.app }}-tools:latest
           cache-from: type=gha,scope=app
-          build-args: |
-            NEXT_PUBLIC_COLLAB_WS_URL=${{ vars.NEXT_PUBLIC_COLLAB_WS_URL }}
 
       - name: Build and push collab server image
         uses: docker/build-push-action@v6
