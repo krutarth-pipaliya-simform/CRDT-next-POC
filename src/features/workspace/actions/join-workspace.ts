@@ -42,31 +42,64 @@ export async function joinWorkspaceAction(token: string) {
         });
 
         if (!existingMember) {
-            // Join as MEMBER and mark invitation as used
-            await db.$transaction([
-                db.workspaceMember.create({
+            // Claim the link inside the transaction: the conditional update
+            // matches only while it is unused and unexpired, so of two people
+            // accepting the same link at once, exactly one gets it.
+            const userId = session.user.id;
+            const joined = await db.$transaction(async (tx) => {
+                const claimed = await tx.workspaceInvitation.updateMany({
+                    where: {
+                        id: invitation.id,
+                        usedAt: null,
+                        expiresAt: { gt: new Date() },
+                    },
+                    data: { usedAt: new Date() },
+                });
+                if (claimed.count !== 1) return false;
+
+                await tx.workspaceMember.create({
                     data: {
                         workspaceId,
-                        userId: session.user.id,
-                        role: "MEMBER",
+                        userId,
+                        role: invitation.role,
                     },
-                }),
-                db.workspaceInvitation.update({
-                    where: { id: invitation.id },
-                    data: { usedAt: new Date() },
-                }),
-            ]);
-
-            await notify({
-                type: "MEMBER_JOINED",
-                title: `${session.user.name || session.user.email || "Someone"} joined the workspace`,
-                body: null,
-                // Overview, not settings/members — that page is Admin-only
-                href: `/${workspaceId}`,
-                workspaceId,
-                actorId: session.user.id,
-                excludeUserIds: [session.user.id],
+                });
+                return true;
             });
+
+            if (!joined) {
+                // Lost the claim. Say why; a double submit by this same
+                // person (the other request joined them) is a success.
+                const [current, membership] = await Promise.all([
+                    db.workspaceInvitation.findUnique({
+                        where: { id: invitation.id },
+                        select: { expiresAt: true },
+                    }),
+                    db.workspaceMember.findFirst({
+                        where: { workspaceId, userId },
+                        select: { id: true },
+                    }),
+                ]);
+                if (!membership) {
+                    return {
+                        error:
+                            current && current.expiresAt < new Date()
+                                ? "This invitation link has expired"
+                                : "This invitation link has already been used",
+                    };
+                }
+            } else {
+                await notify({
+                    type: "MEMBER_JOINED",
+                    title: `${session.user.name || session.user.email || "Someone"} joined the workspace`,
+                    body: null,
+                    // Overview, not settings/members — that page is Admin-only
+                    href: `/${workspaceId}`,
+                    workspaceId,
+                    actorId: session.user.id,
+                    excludeUserIds: [session.user.id],
+                });
+            }
         }
 
         revalidatePath(`/${workspaceId}`);

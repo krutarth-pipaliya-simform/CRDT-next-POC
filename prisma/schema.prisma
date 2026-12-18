@@ -139,6 +139,8 @@ model WorkspaceInvitation {
   id          String    @id @default(cuid())
   workspaceId String
   token       String    @unique @default(cuid())
+  /// The role whoever accepts the link joins with (MEMBER or GUEST).
+  role        Role      @default(MEMBER)
   createdById String
   expiresAt   DateTime
   usedAt      DateTime?

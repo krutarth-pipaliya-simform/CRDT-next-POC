@@ -7,6 +7,14 @@ import { PaddockButton } from "@/components/paddock/paddock-button";
 import { Tag } from "@/components/paddock/tag";
 import { createInvitationAction } from "@/features/workspace/actions/create-invitation";
 import { cn } from "@/lib/cn";
+import { INVITABLE_ROLES, WORKSPACE_ROLE_LABELS } from "@/schemas/workspace";
+
+type InvitableRole = (typeof INVITABLE_ROLES)[number];
+
+const ROLE_HINTS: Record<InvitableRole, string> = {
+    MEMBER: "creates documents and tasks and joins the chat",
+    GUEST: "reads documents, tasks and chat without changing them",
+};
 
 export interface InviteSectionProps {
     workspaceId: string;
@@ -21,6 +29,8 @@ export function InviteSection({ workspaceId, className }: InviteSectionProps) {
     const [link, setLink] = useState<string | null>(null);
     const [copied, setCopied] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [role, setRole] = useState<InvitableRole>("MEMBER");
+    const [linkRole, setLinkRole] = useState<InvitableRole>("MEMBER");
     const [isPending, startTransition] = useTransition();
 
     const handleGenerate = () => {
@@ -28,10 +38,11 @@ export function InviteSection({ workspaceId, className }: InviteSectionProps) {
         setError(null);
         setCopied(false);
         startTransition(async () => {
-            const result = await createInvitationAction(workspaceId);
+            const result = await createInvitationAction(workspaceId, role);
             if (result.error) {
                 setError(result.error);
             } else if (result.data) {
+                setLinkRole(role);
                 const origin =
                     typeof window !== "undefined" ? window.location.origin : "";
                 setLink(`${origin}/invite/${result.data.token}`);
@@ -67,8 +78,27 @@ export function InviteSection({ workspaceId, className }: InviteSectionProps) {
                 </h2>
                 <p className="m-0 text-paddock-night-subtle">
                     Each link works once and expires after 24 hours. Whoever
-                    opens it joins as a member.
+                    opens it joins with the role you pick:{" "}
+                    {WORKSPACE_ROLE_LABELS[role].toLowerCase()}{" "}
+                    {ROLE_HINTS[role]}.
                 </p>
+                <fieldset className="m-0 flex flex-wrap items-center gap-2.5 border-0 p-0">
+                    <legend className="sr-only">Invite as</legend>
+                    {INVITABLE_ROLES.map((option) => (
+                        <PaddockButton
+                            key={option}
+                            variant={role === option ? "primary" : "outline"}
+                            voice="plain"
+                            surface="night"
+                            size="sm"
+                            aria-pressed={role === option}
+                            onClick={() => setRole(option)}
+                            disabled={isPending}
+                        >
+                            {WORKSPACE_ROLE_LABELS[option]}
+                        </PaddockButton>
+                    ))}
+                </fieldset>
                 <PaddockButton
                     surface="night"
                     className="self-start"
@@ -124,7 +154,8 @@ export function InviteSection({ workspaceId, className }: InviteSectionProps) {
                                 {copied ? "Copied" : "Copy link"}
                             </PaddockButton>
                             <span className="paddock-mono text-xs text-paddock-night-subtle">
-                                valid for 24 h
+                                {WORKSPACE_ROLE_LABELS[linkRole]} · valid for 24
+                                h
                             </span>
                             <span role="status" className="sr-only">
                                 {copied ? "Link copied to the clipboard" : ""}

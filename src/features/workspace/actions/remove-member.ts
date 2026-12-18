@@ -1,9 +1,14 @@
 "use server";
 
+import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
+import {
+    CONFLICT_ERROR,
+    isSerializationConflict,
+} from "@/features/workspace/lib/serialization-conflict";
 import { db } from "@/lib/db";
 
 export async function removeMemberAction(
@@ -21,25 +26,46 @@ export async function removeMemberAction(
             return { error: "Forbidden: Only admins can remove members" };
         }
 
-        // Find target member
-        const member = await db.workspaceMember.findUnique({
-            where: { id: targetMemberId },
-        });
+        // Serializable with the caller's admin row re-read inside, like
+        // updateMemberRoleAction: an admin removing another admin while that
+        // admin demotes them must not leave the workspace without one.
+        const callerId = session.user.id;
+        const outcome = await db.$transaction(
+            async (tx) => {
+                const caller = await tx.workspaceMember.findFirst({
+                    where: { workspaceId, userId: callerId, role: "ADMIN" },
+                    select: { id: true },
+                });
+                if (!caller) return "forbidden" as const;
 
-        if (!member || member.workspaceId !== workspaceId) {
+                const member = await tx.workspaceMember.findUnique({
+                    where: { id: targetMemberId },
+                });
+                if (!member || member.workspaceId !== workspaceId) {
+                    return "not-found" as const;
+                }
+                // Prevent admin from removing themselves
+                if (member.userId === callerId) return "self" as const;
+
+                await tx.workspaceMember.delete({
+                    where: { id: targetMemberId },
+                });
+                return "ok" as const;
+            },
+            { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+        );
+
+        if (outcome === "forbidden") {
+            return { error: "Forbidden: Only admins can remove members" };
+        }
+        if (outcome === "not-found") {
             return { error: "Member not found in this workspace" };
         }
-
-        // Prevent admin from removing themselves
-        if (member.userId === session.user.id) {
+        if (outcome === "self") {
             return {
                 error: "Cannot remove yourself. Transfer admin role or delete workspace instead.",
             };
         }
-
-        await db.workspaceMember.delete({
-            where: { id: targetMemberId },
-        });
 
         revalidatePath(`/${workspaceId}/settings/members`);
         revalidatePath(`/${workspaceId}/settings`);
@@ -47,7 +73,10 @@ export async function removeMemberAction(
         revalidatePath("/dashboard", "layout");
 
         return { success: true };
-    } catch {
+    } catch (error) {
+        if (isSerializationConflict(error)) {
+            return { error: CONFLICT_ERROR };
+        }
         return { error: "Failed to remove member" };
     }
 }
