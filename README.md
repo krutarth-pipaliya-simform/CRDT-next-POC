@@ -242,7 +242,7 @@ Every page of the product is built in Paddock: off-white paper, olive ink, one a
 
 6. **Monitoring (Sentry, optional)**
 
-    Set `NEXT_PUBLIC_SENTRY_DSN` (see `.env.example` for the rest). To verify in development, open `/sentry-test` (404 in production) and press the buttons: a client error, a render error and a server route error each appear as an issue in your Sentry project within a minute, and page loads appear under Performance when traced. `NEXT_PUBLIC_*` values are inlined at build time, so rebuild after changing them. With `tunnelRoute` active, browser events go through `/monitoring` on this origin, which `proxy.ts` excludes from the login redirect.
+    Set `NEXT_PUBLIC_SENTRY_DSN` (see `.env.example` for the rest). To verify in development, open `/sentry-test` (404 in production) and press the buttons: a client error, a render error and a server route error each appear as an issue in your Sentry project within a minute, and page loads appear under Performance when traced. `NEXT_PUBLIC_*` values are inlined at build time, so rebuild after changing them. With `tunnelRoute` active, browser events go through `/monitoring` on this origin, which `proxy.ts` excludes from the login redirect. The Sentry plugin routes that path to `src/app/sentry-tunnel/route.ts`, which forwards only the envelope body (never the session cookie) and only for this app's DSNs.
 
 Open [http://localhost:3000](http://localhost:3000) with your browser. You will be automatically redirected to the `/login` screen due to the `proxy.ts` auth guard.
 

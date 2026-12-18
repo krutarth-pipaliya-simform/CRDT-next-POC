@@ -208,6 +208,7 @@ All TypeScript/React source files MUST strictly follow these ordering and naming
 - **No PII.** Sentry 11 has no `sendDefaultPii`; use `dataCollection` (`SENTRY_DATA_COLLECTION`). The user is the id only (`SentryScope`); never send an email or name. Do not add request bodies, headers or cookies to events.
 - **Config Is Read Through `src/lib/sentry-config.ts`.** `NEXT_PUBLIC_*` values must be spelled out literally in the client file so they are inlined; the parser never throws. `withSentryConfig` is imported from `@sentry/nextjs/config` in this major version.
 - **Scrub Before Send.** `SENTRY_SCRUB_HOOKS` (`src/lib/sentry-scrub.ts`) is spread into every `init` and redacts invite paths, `token`/`code` query values and email addresses in every string. A new secret that can appear in a URL (path segment or query) must be added to its patterns.
+- **The Tunnel Uses A Route Handler, Never A Plain Rewrite.** `src/app/sentry-tunnel/route.ts` must stay: without it the plugin falls back to a rewrite that forwards the session cookie to Sentry and relays to any Sentry project.
 - **The Tunnel Path Is Excluded From `proxy.ts`.** If `tunnelRoute` changes, change the matcher too. `/sentry-test` and `/api/sentry-test` are development-only and 404 in production.
 
 ### Server & Monorepo Build Isolation Convention (Binding)

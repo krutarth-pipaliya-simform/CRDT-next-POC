@@ -34,6 +34,8 @@ export default withSentryConfig(nextConfig, {
     sourcemaps: { disable: !process.env.SENTRY_AUTH_TOKEN },
     widenClientFileUpload: true,
     // Sends browser events through our own origin so ad blockers do not drop
-    // them. `src/proxy.ts` excludes this path from its login redirect.
+    // them. `src/proxy.ts` excludes this path from its login redirect. Because
+    // `src/app/sentry-tunnel/route.ts` exists, the plugin routes this path to
+    // that handler, which forwards the envelope without the request's cookies.
     tunnelRoute: sentryDsn ? "/monitoring" : undefined,
 });
