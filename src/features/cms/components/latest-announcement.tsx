@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 
 import { Tag } from "@/components/paddock/tag";
@@ -13,10 +14,19 @@ export interface LatestAnnouncementProps {
  * A one-line strip with the newest product announcement. Renders nothing when
  * the CMS is unconfigured, down or empty: a missing strip is not an error on
  * a page whose job is something else.
+ *
+ * Streamed behind its own Suspense boundary: a slow or hanging CMS delays only
+ * this strip, never the landing page or dashboard it sits on.
  */
-export async function LatestAnnouncement({
-    className,
-}: LatestAnnouncementProps) {
+export function LatestAnnouncement(props: LatestAnnouncementProps) {
+    return (
+        <Suspense fallback={null}>
+            <LatestAnnouncementStrip {...props} />
+        </Suspense>
+    );
+}
+
+async function LatestAnnouncementStrip({ className }: LatestAnnouncementProps) {
     const result = await getAnnouncements(1, 1);
     if (!result.success) return null;
     const latest = result.data.items[0];

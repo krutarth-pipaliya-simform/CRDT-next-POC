@@ -22,6 +22,11 @@ describe("safeLinkUrl", () => {
         "data:text/html,<script>alert(1)</script>",
         "vbscript:x",
         "//evil.example/path",
+        "/\\evil.example",
+        "/\\/evil.example",
+        "/\t/evil.example",
+        "/\n/evil.example",
+        "\\\\evil.example",
         "ftp://example.com",
         "not a url",
         "",
@@ -57,4 +62,18 @@ describe("safeImageUrl", () => {
     ])("blocks %j", (url) => {
         expect(safeImageUrl(url, base)).toBeNull();
     });
+});
+
+describe("safeImageUrl with protocol-relative tricks", () => {
+    it.each([
+        "//evil.example/a.png",
+        "/\\evil.example/a.png",
+        "/\t/evil.example/a.png",
+    ])("never resolves %j off the CMS", (url) => {
+        expect(safeImageUrl(url, "https://cms.example")).toBeNull();
+    });
+});
+
+it("does not treat a bare fragment as a CMS image", () => {
+    expect(safeImageUrl("#frag", "https://cms.example")).toBeNull();
 });
