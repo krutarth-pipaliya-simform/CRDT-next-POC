@@ -3,6 +3,7 @@ import path from "path";
 
 import {
     deleteUpload,
+    deleteUploadFolder,
     readUpload,
     resolveUploadPath,
     saveUpload,
@@ -101,5 +102,37 @@ describe("deleteUpload", () => {
         ).resolves.toBeUndefined();
         expect(spy).toHaveBeenCalled();
         spy.mockRestore();
+    });
+});
+
+describe("deleteUploadFolder", () => {
+    it("removes the folder and everything in it", async () => {
+        mockFs.rm.mockResolvedValue(undefined);
+
+        await deleteUploadFolder(["chat", "w1"]);
+
+        expect(mockFs.rm).toHaveBeenCalledWith(path.join(ROOT, "chat", "w1"), {
+            recursive: true,
+            force: true,
+        });
+    });
+
+    it("refuses an unsafe or empty path", async () => {
+        await deleteUploadFolder(["chat", ".."]);
+        await deleteUploadFolder([]);
+
+        expect(mockFs.rm).not.toHaveBeenCalled();
+    });
+
+    it("logs, but does not throw, when removal fails", async () => {
+        mockFs.rm.mockRejectedValue(new Error("EACCES"));
+        const error = jest.spyOn(console, "error").mockImplementation(() => {});
+
+        await expect(
+            deleteUploadFolder(["chat", "w1"]),
+        ).resolves.toBeUndefined();
+        expect(error).toHaveBeenCalled();
+
+        error.mockRestore();
     });
 });

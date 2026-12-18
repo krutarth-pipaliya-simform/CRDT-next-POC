@@ -15,6 +15,13 @@ import {
 } from "../types";
 
 const RECEIPTS_KEY = "receipts";
+/** A failed receipt is retried after this, times the failures so far. */
+const RETRY_BASE_MS = 5_000;
+/**
+ * Timed retries for one message. After that it is asked for again only when
+ * the tab regains focus or a newer message arrives.
+ */
+const MAX_RETRIES = 3;
 
 export interface UseChatReadReceiptsOptions {
     ydoc: Y.Doc;
@@ -74,6 +81,20 @@ export function useChatReadReceipts({
         ),
     );
     const lastRequestedRef = useRef<string | null>(null);
+    const failuresRef = useRef<{ messageId: string | null; count: number }>({
+        messageId: null,
+        count: 0,
+    });
+    // Bumped to re-run the request effect after a failed receipt.
+    const [retryToken, setRetryToken] = useState(0);
+    const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(
+        () => () => {
+            if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+        },
+        [],
+    );
 
     // Live receipts from other clients
     useEffect(() => {
@@ -97,12 +118,36 @@ export function useChatReadReceipts({
 
     const markRead = useCallback(
         async (messageId: string) => {
-            const result = await markChatReadAction({ workspaceId, messageId });
+            const result = await markChatReadAction({
+                workspaceId,
+                messageId,
+            }).catch((error: unknown) => ({
+                success: false as const,
+                error: error instanceof Error ? error.message : String(error),
+            }));
             if (!result.success) {
                 console.warn("[Chat] Read receipt not recorded:", result.error);
+                // Let the request effect ask again for this message.
+                if (lastRequestedRef.current === messageId) {
+                    lastRequestedRef.current = null;
+                }
+                const failures = failuresRef.current;
+                const count =
+                    failures.messageId === messageId ? failures.count + 1 : 1;
+                failuresRef.current = { messageId, count };
+                if (count <= MAX_RETRIES) {
+                    if (retryTimerRef.current) {
+                        clearTimeout(retryTimerRef.current);
+                    }
+                    retryTimerRef.current = setTimeout(
+                        () => setRetryToken((token) => token + 1),
+                        RETRY_BASE_MS * count,
+                    );
+                }
                 return;
             }
 
+            failuresRef.current = { messageId: null, count: 0 };
             setReceipts((previous) => mergeReceipt(previous, result.data));
             ydoc.getMap<unknown>(RECEIPTS_KEY).set(
                 result.data.user.id,
@@ -143,7 +188,14 @@ export function useChatReadReceipts({
         attempt();
         document.addEventListener("visibilitychange", attempt);
         return () => document.removeEventListener("visibilitychange", attempt);
-    }, [canWrite, latest, isViewingLatest, ownReadAt, debouncedMarkRead]);
+    }, [
+        canWrite,
+        latest,
+        isViewingLatest,
+        ownReadAt,
+        debouncedMarkRead,
+        retryToken,
+    ]);
 
     return useMemo(() => {
         const sent = messages.filter(

@@ -1,5 +1,7 @@
 "use server";
 
+import { Prisma } from "@prisma/client";
+
 import { auth } from "@/features/auth/lib/auth";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
@@ -62,21 +64,38 @@ export async function markChatReadAction(
         }
 
         // Forward-only: an older message arriving late never rewinds the cursor
-        const advanced = await db.chatReadCursor.updateMany({
-            where: {
-                workspaceId,
-                userId,
-                lastReadAt: { lt: message.createdAt },
-            },
-            data: { lastReadAt: message.createdAt },
-        });
-
-        if (advanced.count === 0) {
-            await db.chatReadCursor.upsert({
-                where: { workspaceId_userId: { workspaceId, userId } },
-                create: { workspaceId, userId, lastReadAt: message.createdAt },
-                update: {},
+        const advance = () =>
+            db.chatReadCursor.updateMany({
+                where: {
+                    workspaceId,
+                    userId,
+                    lastReadAt: { lt: message.createdAt },
+                },
+                data: { lastReadAt: message.createdAt },
             });
+
+        const advanced = await advance();
+        if (advanced.count === 0) {
+            try {
+                await db.chatReadCursor.create({
+                    data: {
+                        workspaceId,
+                        userId,
+                        lastReadAt: message.createdAt,
+                    },
+                });
+            } catch (error) {
+                // The cursor exists: it is already ahead, or a concurrent
+                // first read (perhaps of an older message) created it after
+                // the update above found nothing. Advance it if it is behind.
+                if (
+                    !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+                    error.code !== "P2002"
+                ) {
+                    throw error;
+                }
+                await advance();
+            }
         }
 
         const cursor = await db.chatReadCursor.findUniqueOrThrow({
