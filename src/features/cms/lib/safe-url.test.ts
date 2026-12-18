@@ -73,3 +73,7 @@ describe("safeImageUrl with protocol-relative tricks", () => {
         expect(safeImageUrl(url, "https://cms.example")).toBeNull();
     });
 });
+
+it("does not treat a bare fragment as a CMS image", () => {
+    expect(safeImageUrl("#frag", "https://cms.example")).toBeNull();
+});

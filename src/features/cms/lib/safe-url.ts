@@ -45,9 +45,11 @@ export function safeLinkUrl(url: string): string | null {
  */
 export function safeImageUrl(url: string, cmsBaseUrl: string): string | null {
     const trimmed = url.trim();
-    const absolute = isSiteRelative(trimmed)
-        ? `${cmsBaseUrl}${trimmed}`
-        : trimmed;
+    // Only a path is an upload; a bare `#fragment` is not an image.
+    const absolute =
+        trimmed.startsWith("/") && isSiteRelative(trimmed)
+            ? `${cmsBaseUrl}${trimmed}`
+            : trimmed;
     const protocol = protocolOf(absolute);
     return protocol && IMAGE_PROTOCOLS.has(protocol) ? absolute : null;
 }
