@@ -1,12 +1,18 @@
 import { collabTargetSchema } from "./schemas";
 
 describe("collabTargetSchema", () => {
-    it("accepts a document or a chat room", () => {
+    it("accepts a document, chat or presence room", () => {
         expect(
             collabTargetSchema.safeParse({
                 kind: "document",
                 workspaceId: "ws1",
                 documentId: "d1",
+            }).success,
+        ).toBe(true);
+        expect(
+            collabTargetSchema.safeParse({
+                kind: "presence",
+                workspaceId: "ws1",
             }).success,
         ).toBe(true);
         expect(

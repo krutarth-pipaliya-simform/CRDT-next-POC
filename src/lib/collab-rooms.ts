@@ -6,6 +6,8 @@ export const collabRooms = {
     document: (workspaceId: string, documentId: string) =>
         `${workspaceId}:${documentId}`,
     chat: (workspaceId: string) => `chat:${workspaceId}`,
+    /** Awareness only: who is online in the workspace, and their status. */
+    presence: (workspaceId: string) => `presence:${workspaceId}`,
 };
 
 /**
