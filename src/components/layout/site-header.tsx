@@ -28,7 +28,13 @@ export async function SiteHeader() {
     const user = userId
         ? await db.user.findUnique({
               where: { id: userId },
-              select: { id: true, name: true, email: true, image: true },
+              select: {
+                  id: true,
+                  name: true,
+                  email: true,
+                  image: true,
+                  status: true,
+              },
           })
         : null;
 
@@ -91,7 +97,9 @@ export async function SiteHeader() {
                 </Link>
                 <WorkspaceSwitcher workspaces={workspaces} />
                 <div className="flex shrink-0 items-center gap-2.5">
-                    <NotificationBell />
+                    <NotificationBell
+                        muted={user.status === "DO_NOT_DISTURB"}
+                    />
                     <AccountMenu
                         user={{
                             id: user.id,
@@ -99,6 +107,7 @@ export async function SiteHeader() {
                             email: user.email,
                             image: user.image,
                         }}
+                        status={user.status}
                     />
                     <AppMenu
                         workspaces={workspaces}
