@@ -158,7 +158,7 @@ All TypeScript/React source files MUST strictly follow these ordering and naming
 
 - **Debounce Through `src/hooks/`.** Use `useDebouncedValue` / `useDebouncedCallback` (with `flushOnUnmount` for writes the user expects to land). A control that repeats a write (the priority badge) updates its label per click and saves the final target value once.
 - **The Editor Re-Renders on Selected State Only.** `useEditor` runs with `shouldRerenderOnTransaction: false`; anything that shows editor state reads it through `useEditorState` with a selector (toolbar and bubble menu share `selectFormatState`).
-- **Autosave Is Single-Flight.** `performSave` joins an in-flight save, clears the dirty flag only if no edit arrived during it, and flushes on unmount and on page hide.
+- **Autosave Is Single-Flight.** `performSave` joins an in-flight save, clears the dirty flag only if no edit arrived during it, and flushes on unmount and on page hide. On unmount it uses `saveUntilClean` (`src/features/document/lib/save-until-clean.ts`): joining an in-flight save alone would drop edits typed during it, since no interval runs after unmount.
 - **`SiteHeader` Needs The Inbox Provider.** A layout that renders `SiteHeader` must wrap it in `NotificationInboxProvider` (`src/features/notification/components/notification-inbox-provider.tsx`); a signed-in header renders the bell, which throws without the store.
 - **One Refresher per Page.** The header bell owns the notification stream (`useNotificationStream`) and refreshes the router (debounced); the activity feed reads the shared notification store and opens no stream of its own.
 

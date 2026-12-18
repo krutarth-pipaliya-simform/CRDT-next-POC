@@ -10,6 +10,7 @@ import { collabRooms, type CollabTicket } from "@/lib/collab-rooms";
 import { getUserColor } from "@/lib/presence";
 
 import { saveDocumentAction } from "../actions/save-document";
+import { saveUntilClean } from "../lib/save-until-clean";
 import type {
     ConnectionStatus,
     PresenceUser,
@@ -503,7 +504,12 @@ export function useDocumentCollab({
                 handleVisibilityChange,
             );
             window.removeEventListener("pagehide", flush);
-            flush();
+            // Leaving the editor: a save already in flight would be joined
+            // and the edits typed during it dropped, so save until clean.
+            void saveUntilClean(
+                performSave,
+                () => isDirtyRef.current && !isReadOnlyRef.current,
+            );
         };
     }, [performSave]);
 
