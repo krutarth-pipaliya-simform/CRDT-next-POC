@@ -18,6 +18,15 @@ async function getTransporter() {
         return globalThis.nodemailerTransporter;
     }
 
+    // Ethereal is a throwaway test inbox: mail sent there never reaches the
+    // user. In production that would leave every new account unverifiable
+    // with no sign of why, so a missing SMTP host is an error instead.
+    if (process.env.NODE_ENV === "production") {
+        throw new Error(
+            "EMAIL_SERVER_HOST must be set in production: verification and password-reset emails cannot be delivered without SMTP.",
+        );
+    }
+
     // Fallback to Ethereal for testing
     if (!testAccount) {
         testAccount = await nodemailer.createTestAccount();

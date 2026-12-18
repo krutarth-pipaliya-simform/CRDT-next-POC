@@ -48,6 +48,33 @@ afterEach(() => {
     delete process.env.EMAIL_SERVER_HOST;
 });
 
+describe("production without SMTP", () => {
+    it("refuses to send instead of using the Ethereal test inbox", async () => {
+        jest.replaceProperty(process, "env", {
+            ...process.env,
+            NODE_ENV: "production",
+        });
+
+        await expect(
+            sendVerificationEmail("a@b.co", "tok", "https://app.example.com"),
+        ).rejects.toThrow("EMAIL_SERVER_HOST must be set in production");
+        expect(mockNodemailer.createTestAccount).not.toHaveBeenCalled();
+        expect(sendMail).not.toHaveBeenCalled();
+    });
+
+    it("refuses password-reset mail too", async () => {
+        jest.replaceProperty(process, "env", {
+            ...process.env,
+            NODE_ENV: "production",
+        });
+
+        await expect(
+            sendPasswordResetEmail("a@b.co", "https://app.example.com/r"),
+        ).rejects.toThrow("EMAIL_SERVER_HOST must be set in production");
+        expect(sendMail).not.toHaveBeenCalled();
+    });
+});
+
 describe("sendVerificationEmail", () => {
     it("sends a link built from the app URL and token", async () => {
         await sendVerificationEmail("a@b.co", "tok", "https://app.example.com");

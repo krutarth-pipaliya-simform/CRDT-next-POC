@@ -4,9 +4,11 @@ import { Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { AuthError } from "next-auth";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
+import { devOnlyLink } from "@/features/auth/lib/dev-link";
 import { sendVerificationEmail } from "@/features/auth/lib/email";
 import { generateVerificationToken } from "@/features/auth/lib/tokens";
 import { db } from "@/lib/db";
+import { reportError } from "@/lib/report-error";
 import { getAppUrl } from "@/lib/url";
 import { registerSchema } from "@/schemas/auth";
 
@@ -48,20 +50,25 @@ export async function registerAction(state: unknown, formData: FormData) {
         const appUrl = await getAppUrl();
         const verifyUrl = `${appUrl}/verify-email?token=${verificationToken.token}`;
 
-        await sendVerificationEmail(
-            verificationToken.identifier,
-            verificationToken.token,
-            appUrl,
-        );
+        try {
+            await sendVerificationEmail(
+                verificationToken.identifier,
+                verificationToken.token,
+                appUrl,
+            );
+        } catch (error) {
+            // The account exists now; signing up again would say "Email
+            // already in use", so point at the resend instead.
+            reportError("Register: verification email error:", error);
+            return {
+                error: "Your account was created, but we could not send the confirmation email. Log in to resend it.",
+            };
+        }
 
         return {
             success: true,
             message: "Confirmation email sent! Please check your inbox.",
-            verifyUrl:
-                process.env.NODE_ENV !== "production" ||
-                !process.env.EMAIL_SERVER_HOST
-                    ? verifyUrl
-                    : undefined,
+            verifyUrl: devOnlyLink(verifyUrl),
         };
     } catch (error) {
         if (isRedirectError(error)) {
@@ -74,6 +81,7 @@ export async function registerAction(state: unknown, formData: FormData) {
             };
         }
 
+        reportError("Register error:", error);
         return { error: "An unexpected error occurred" };
     }
 }
