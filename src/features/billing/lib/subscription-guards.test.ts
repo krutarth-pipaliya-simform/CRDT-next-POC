@@ -125,7 +125,7 @@ describe("isLiveStripeStatus", () => {
         ["incomplete", true],
         ["incomplete_expired", false],
         ["canceled", false],
-        ["paused", false],
+        ["paused", true],
     ] as const)("%s -> %s", (status, expected) => {
         expect(isLiveStripeStatus(status)).toBe(expected);
     });

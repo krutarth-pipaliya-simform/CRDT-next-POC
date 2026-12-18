@@ -112,7 +112,10 @@ export async function createCheckoutSessionAction(
                 };
             }
             // Only the newest checkout may be paid: one left open in another
-            // tab would start a second subscription.
+            // tab would start a second subscription. Two clicks at the same
+            // moment can still both stay open (each lists before the other
+            // exists); if both are paid, the webhook keeps the first and
+            // reports the second for a refund.
             await Promise.all(
                 openCheckouts.data.map((open) =>
                     stripe.checkout.sessions.expire(open.id),

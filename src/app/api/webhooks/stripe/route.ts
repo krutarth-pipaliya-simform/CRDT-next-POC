@@ -8,6 +8,7 @@ import {
 } from "@/features/billing/lib/subscription-guards";
 import {
     downgradeWorkspaceToFree,
+    markSubscriptionGone,
     syncSubscriptionIfCurrent,
 } from "@/features/billing/lib/sync-subscription";
 import { db } from "@/lib/db";
@@ -92,12 +93,17 @@ async function handleCheckoutCompleted(
     // duplicate for a refund rather than silently replacing the live one.
     // Fetch the subscription rather than trusting the session snapshot: it
     // carries the authoritative status, price and billing period.
+    const subscription = await retrieveSubscription(stripe, subscriptionId);
+    if (!subscription) {
+        console.warn(
+            "[stripe-webhook] checkout for a subscription Stripe no longer has",
+        );
+        return;
+    }
+
     const accepted =
         (await settleStoredSubscription(stripe, workspaceId, subscriptionId)) &&
-        (await syncSubscriptionIfCurrent(
-            workspaceId,
-            await stripe.subscriptions.retrieve(subscriptionId),
-        ));
+        (await syncSubscriptionIfCurrent(workspaceId, subscription));
 
     if (!accepted) {
         reportError(
@@ -140,7 +146,11 @@ async function settleStoredSubscription(
     const storedId = stored?.stripeSubscriptionId;
     if (!storedId) return true;
     const previous = await retrieveSubscription(stripe, storedId);
-    if (!previous || !hasEnded(previous.status)) return false;
+    if (!previous) {
+        await markSubscriptionGone(workspaceId, storedId);
+        return true;
+    }
+    if (!hasEnded(previous.status)) return false;
 
     await downgradeWorkspaceToFree(workspaceId, previous);
     return true;
@@ -169,10 +179,13 @@ async function handleSubscriptionChanged(
         return;
     }
 
-    // A subscription Stripe no longer has (deleted test data) can only be
-    // described by the event itself.
-    const current =
-        (await retrieveSubscription(stripe, subscription.id)) ?? subscription;
+    // A subscription Stripe no longer has (deleted test data) has ended,
+    // whatever the event's snapshot says.
+    const current = await retrieveSubscription(stripe, subscription.id);
+    if (!current) {
+        await markSubscriptionGone(workspaceId, subscription.id);
+        return;
+    }
 
     if (hasEnded(current.status)) {
         // Downgrades only if this is the stored subscription.

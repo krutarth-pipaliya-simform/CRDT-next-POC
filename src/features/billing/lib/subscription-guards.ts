@@ -58,8 +58,9 @@ export function hasEnded(status: Stripe.Subscription.Status): boolean {
 }
 
 /**
- * Stripe statuses of a subscription that bills, or may still bill once its
- * first payment settles. A customer with one of these must not start another.
+ * Stripe statuses of a subscription that bills, or may bill again (its first
+ * payment settling, or a paused one resuming). A customer with one of these
+ * must not start another.
  */
 export function isLiveStripeStatus(
     status: Stripe.Subscription.Status,
@@ -69,7 +70,8 @@ export function isLiveStripeStatus(
         status === "trialing" ||
         status === "past_due" ||
         status === "unpaid" ||
-        status === "incomplete"
+        status === "incomplete" ||
+        status === "paused"
     );
 }
 

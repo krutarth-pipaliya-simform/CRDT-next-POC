@@ -114,32 +114,52 @@ export async function syncSubscriptionIfCurrent(
 ): Promise<boolean> {
     const data = subscriptionData(subscription);
 
-    const updated = await db.subscription.updateMany({
-        where: {
-            workspaceId,
-            OR: [
-                { stripeSubscriptionId: subscription.id },
-                { stripeSubscriptionId: null },
-                { status: "CANCELED" },
-            ],
-        },
-        data,
-    });
-    if (updated.count > 0) return true;
+    const updateIfCurrent = async () =>
+        (
+            await db.subscription.updateMany({
+                where: {
+                    workspaceId,
+                    OR: [
+                        { stripeSubscriptionId: subscription.id },
+                        { stripeSubscriptionId: null },
+                        { status: "CANCELED" },
+                    ],
+                },
+                data,
+            })
+        ).count > 0;
+
+    if (await updateIfCurrent()) return true;
 
     try {
         await db.subscription.create({ data: { workspaceId, ...data } });
         return true;
     } catch (error) {
-        // The row exists and belongs to another live subscription.
         if (
-            error instanceof Prisma.PrismaClientKnownRequestError &&
-            error.code === "P2002"
+            !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+            error.code !== "P2002"
         ) {
-            return false;
+            throw error;
         }
-        throw error;
+        // The row exists: another live subscription owns it, or a
+        // concurrent event about this same subscription created it first.
+        return updateIfCurrent();
     }
+}
+
+/**
+ * Drop a workspace back to Free because Stripe no longer has its
+ * subscription at all (deleted test data), so there is no object to read a
+ * period end from. Only the row of that subscription is touched.
+ */
+export async function markSubscriptionGone(
+    workspaceId: string,
+    subscriptionId: string,
+): Promise<void> {
+    await db.subscription.updateMany({
+        where: { workspaceId, stripeSubscriptionId: subscriptionId },
+        data: { plan: "FREE", status: "CANCELED", cancelAtPeriodEnd: false },
+    });
 }
 
 /**

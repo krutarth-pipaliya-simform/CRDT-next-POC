@@ -3,6 +3,7 @@ import type Stripe from "stripe";
 
 import {
     downgradeWorkspaceToFree,
+    markSubscriptionGone,
     syncSubscriptionIfCurrent,
     syncSubscriptionToWorkspace,
 } from "@/features/billing/lib/sync-subscription";
@@ -227,6 +228,23 @@ describe("syncSubscriptionIfCurrent", () => {
         ).resolves.toBe(false);
     });
 
+    it("updates after all when a concurrent event created the row first", async () => {
+        db.subscription.updateMany
+            .mockResolvedValueOnce({ count: 0 })
+            .mockResolvedValueOnce({ count: 1 });
+        db.subscription.create.mockRejectedValue(
+            new Prisma.PrismaClientKnownRequestError("unique", {
+                code: "P2002",
+                clientVersion: "test",
+            }),
+        );
+
+        await expect(
+            syncSubscriptionIfCurrent("w1", subscription()),
+        ).resolves.toBe(true);
+        expect(db.subscription.updateMany).toHaveBeenCalledTimes(2);
+    });
+
     it("rethrows other database errors", async () => {
         db.subscription.updateMany.mockResolvedValue({ count: 0 });
         db.subscription.create.mockRejectedValue(new Error("down"));
@@ -234,5 +252,20 @@ describe("syncSubscriptionIfCurrent", () => {
         await expect(
             syncSubscriptionIfCurrent("w1", subscription()),
         ).rejects.toThrow("down");
+    });
+});
+
+describe("markSubscriptionGone", () => {
+    it("downgrades only the row of the missing subscription", async () => {
+        await markSubscriptionGone("w1", "sub_gone");
+
+        expect(db.subscription.updateMany).toHaveBeenCalledWith({
+            where: { workspaceId: "w1", stripeSubscriptionId: "sub_gone" },
+            data: {
+                plan: "FREE",
+                status: "CANCELED",
+                cancelAtPeriodEnd: false,
+            },
+        });
     });
 });
