@@ -1,6 +1,13 @@
 import type { AnalyticsRangeValue } from "@/schemas/analytics";
 import type { PaidPlanValue, SubscriptionPlanValue } from "@/schemas/billing";
 
+/**
+ * Paid features beyond the analytics window. Every perk a plan advertises in
+ * `features` must be listed here and enforced on the server with `planHasPerk`.
+ */
+export type PlanPerk =
+    "contributorLeaderboard" | "priorityMix" | "invoiceHistory";
+
 export interface PlanDefinition {
     id: SubscriptionPlanValue;
     name: string;
@@ -11,6 +18,8 @@ export interface PlanDefinition {
     features: string[];
     /** Analytics history windows this plan may select. */
     analyticsRanges: AnalyticsRangeValue[];
+    /** Perks this plan unlocks; checked server-side with `planHasPerk`. */
+    perks: PlanPerk[];
 }
 
 export const PLANS: Record<SubscriptionPlanValue, PlanDefinition> = {
@@ -27,6 +36,7 @@ export const PLANS: Record<SubscriptionPlanValue, PlanDefinition> = {
             "7-day analytics history",
         ],
         analyticsRanges: ["7d"],
+        perks: [],
     },
     PRO: {
         id: "PRO",
@@ -41,6 +51,7 @@ export const PLANS: Record<SubscriptionPlanValue, PlanDefinition> = {
             "Stripe-managed billing portal",
         ],
         analyticsRanges: ["7d", "30d", "90d"],
+        perks: ["contributorLeaderboard", "priorityMix"],
     },
     ENTERPRISE: {
         id: "ENTERPRISE",
@@ -56,6 +67,7 @@ export const PLANS: Record<SubscriptionPlanValue, PlanDefinition> = {
             "Switch plans with prorated billing",
         ],
         analyticsRanges: ["7d", "30d", "90d", "365d"],
+        perks: ["contributorLeaderboard", "priorityMix", "invoiceHistory"],
     },
 };
 
@@ -92,4 +104,17 @@ export function planAllowsRange(
     range: AnalyticsRangeValue,
 ): boolean {
     return PLANS[plan].analyticsRanges.includes(range);
+}
+
+/** Whether a plan includes a paid perk. */
+export function planHasPerk(
+    plan: SubscriptionPlanValue,
+    perk: PlanPerk,
+): boolean {
+    return PLANS[plan].perks.includes(perk);
+}
+
+/** The cheapest plan that includes a perk, for "locked" labels. */
+export function cheapestPlanWithPerk(perk: PlanPerk): SubscriptionPlanValue {
+    return PLAN_ORDER.find((plan) => planHasPerk(plan, perk)) ?? "ENTERPRISE";
 }

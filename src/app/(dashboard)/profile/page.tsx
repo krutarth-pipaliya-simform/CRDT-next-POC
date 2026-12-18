@@ -10,6 +10,11 @@ import { resolveProfileBackLink } from "@/features/profile/lib/resolve-profile-b
 import { profileSearchParamsSchema } from "@/features/profile/schemas";
 import { db } from "@/lib/db";
 
+const PROVIDER_NAMES: Record<string, string> = {
+    google: "Google",
+    github: "GitHub",
+};
+
 export interface ProfilePageProps {
     searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
@@ -22,6 +27,16 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
 
     const user = await db.user.findUnique({
         where: { id: session.user.id },
+        // Only what the page shows; the password hash is read to learn
+        // whether one exists and is never passed on.
+        select: {
+            id: true,
+            name: true,
+            email: true,
+            image: true,
+            password: true,
+            accounts: { select: { provider: true } },
+        },
     });
 
     if (!user) {
@@ -42,6 +57,18 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
               .substring(0, 2)
               .toUpperCase()
         : user.email?.substring(0, 2).toUpperCase() || "U";
+
+    // Google/GitHub accounts have no password until they set one; the hash
+    // itself never leaves the server, only whether it exists.
+    const hasPassword = Boolean(user.password);
+    const providers = [
+        ...new Set(
+            user.accounts.map(
+                (account) =>
+                    PROVIDER_NAMES[account.provider] ?? account.provider,
+            ),
+        ),
+    ];
 
     const identity = [user.name, user.email].filter(Boolean).join(" · ");
 
@@ -69,7 +96,7 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
 
                 <ProfileForm initialName={user.name || ""} />
 
-                <PasswordForm />
+                <PasswordForm hasPassword={hasPassword} providers={providers} />
             </div>
         </main>
     );

@@ -4,6 +4,8 @@ import { useActionState, useEffect, useId, useRef } from "react";
 
 import { PaddockButton } from "@/components/paddock/paddock-button";
 import { paddockFieldClasses } from "@/components/paddock/paddock-styles";
+import { DevVerifyQuickLink } from "@/features/auth/components/dev-verify-quick-link";
+import { sendSetPasswordLinkAction } from "@/features/profile/actions/send-set-password-link";
 import { updatePassword } from "@/features/profile/actions/update-password";
 import { cn } from "@/lib/cn";
 
@@ -50,7 +52,87 @@ function NightPasswordField({
     );
 }
 
-export function PasswordForm() {
+export interface PasswordFormProps {
+    /**
+     * False for accounts created through Google or GitHub: there is no current
+     * password to confirm, so the section offers to email a link that sets one.
+     * Defaults to true so existing callers keep the change form.
+     */
+    hasPassword?: boolean;
+    /** Display names of the sign-in providers linked to the account. */
+    providers?: string[];
+}
+
+export function PasswordForm({
+    hasPassword = true,
+    providers = [],
+}: PasswordFormProps) {
+    if (!hasPassword) {
+        return <SetPasswordSection providers={providers} />;
+    }
+    return <ChangePasswordForm />;
+}
+
+function joinNames(names: string[]): string {
+    if (names.length <= 1) {
+        return names[0] ?? "";
+    }
+    return `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`;
+}
+
+interface SetPasswordSectionProps {
+    providers: string[];
+}
+
+function SetPasswordSection({ providers }: SetPasswordSectionProps) {
+    const [state, action, isPending] = useActionState(
+        sendSetPasswordLinkAction,
+        null,
+    );
+    const via =
+        providers.length > 0 ? joinNames(providers) : "a linked account";
+
+    return (
+        <ProfileSection
+            tone="night"
+            serif="Set a"
+            heavy="password"
+            description={`You sign in with ${via}, so this account has no password yet. Set one to also sign in with your email address.`}
+        >
+            <form
+                action={action}
+                className="flex flex-col gap-4"
+                data-testid="set-password-section"
+            >
+                {state?.success && (
+                    <ProfileNotice intent="success">
+                        {state.message}
+                    </ProfileNotice>
+                )}
+                {state?.success && state.resetUrl ? (
+                    <DevVerifyQuickLink
+                        verifyUrl={state.resetUrl}
+                        label="Set password now"
+                    />
+                ) : null}
+                {state?.success === false && (
+                    <ProfileNotice intent="danger">{state.error}</ProfileNotice>
+                )}
+                <div>
+                    <PaddockButton
+                        type="submit"
+                        surface="night"
+                        disabled={isPending}
+                    >
+                        {isPending ? "Sending..." : "Email me a link"}
+                    </PaddockButton>
+                </div>
+            </form>
+        </ProfileSection>
+    );
+}
+
+function ChangePasswordForm() {
     const [state, action, isPending] = useActionState(updatePassword, null);
     const formRef = useRef<HTMLFormElement>(null);
     const idBase = useId();

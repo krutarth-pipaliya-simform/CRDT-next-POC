@@ -1,4 +1,5 @@
 import {
+    billingSearchParamsSchema,
     changeSubscriptionPlanSchema,
     createCheckoutSessionSchema,
     createPortalSessionSchema,
@@ -77,5 +78,26 @@ describe("billing schemas", () => {
         expect(
             stripeMetadataSchema.safeParse({ workspaceId: "w1" }).success,
         ).toBe(true);
+    });
+});
+
+describe("billingSearchParamsSchema", () => {
+    it("reads the checkout outcome and the plan bought", () => {
+        expect(
+            billingSearchParamsSchema.parse({
+                checkout: "success",
+                plan: "ENTERPRISE",
+            }),
+        ).toEqual({ checkout: "success", plan: "ENTERPRISE" });
+    });
+
+    it("treats unknown or repeated values as absent", () => {
+        expect(
+            billingSearchParamsSchema.parse({
+                checkout: "hacked",
+                plan: ["PRO", "ENTERPRISE"],
+            }),
+        ).toEqual({});
+        expect(billingSearchParamsSchema.parse({ plan: "FREE" })).toEqual({});
     });
 });

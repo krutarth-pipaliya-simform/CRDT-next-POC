@@ -138,6 +138,21 @@ test.describe("Billing & Analytics Dashboard", () => {
         });
         proWorkspaceId = proWorkspace.id;
 
+        // One assigned task, so Pro's reporting charts have something to draw.
+        const proAdmin = await db.workspaceMember.findFirstOrThrow({
+            where: { workspaceId: proWorkspaceId, userId: adminId },
+        });
+        await db.task.create({
+            data: {
+                title: "Pro analytics seed task",
+                status: "IN_PROGRESS",
+                priority: "HIGH",
+                position: 1024,
+                workspaceId: proWorkspaceId,
+                assigneeId: proAdmin.id,
+            },
+        });
+
         await db.task.create({
             data: {
                 title: "Pro workspace task",
@@ -232,17 +247,16 @@ test.describe("Billing & Analytics Dashboard", () => {
         await expect(page.getByTestId("manage-billing-button")).toHaveCount(0);
         await expect(page.getByTestId("cancel-plan-button")).toHaveCount(0);
 
-        // FR-21: the history section is there, empty until the first payment.
+        // FR-21: the history section is there; in-app history is an
+        // Enterprise perk, so a Free workspace sees what unlocks it.
         await expect(
             page.getByRole("heading", { name: "Billing history" }),
         ).toBeVisible();
         if (stripeConfigured) {
-            await expect(page.getByTestId("invoice-history")).toContainText(
-                "No invoices yet",
-            );
-            await expect(page.getByTestId("payment-history")).toContainText(
-                "No payments yet",
-            );
+            await expect(
+                page.getByTestId("billing-history-locked"),
+            ).toContainText("Enterprise");
+            await expect(page.getByTestId("invoice-history")).toHaveCount(0);
         } else {
             // Every billing read needs Stripe (`getManagedSubscription`), so
             // without it the section says so instead of showing empty tables.
@@ -331,8 +345,6 @@ test.describe("Billing & Analytics Dashboard", () => {
             "chart-activity",
             "chart-member-growth",
             "chart-status",
-            "chart-priority",
-            "chart-contributors",
         ]) {
             await expect(page.getByTestId(chart)).toHaveAttribute(
                 "data-chart-ready",
@@ -340,6 +352,32 @@ test.describe("Billing & Analytics Dashboard", () => {
                 { timeout: 15000 },
             );
         }
+
+        // The priority mix and contributor leaderboard are Pro perks
+        for (const locked of [
+            "chart-priority-locked",
+            "chart-contributors-locked",
+        ]) {
+            await expect(page.getByTestId(locked)).toContainText("part of Pro");
+        }
+        await expect(page.getByTestId("chart-priority")).toHaveCount(0);
+        await expect(page.getByTestId("chart-contributors")).toHaveCount(0);
+    });
+
+    test("draws the Pro reporting charts on Pro", async ({ page }) => {
+        await loginAs(page, adminEmail);
+        await page.goto(`/${proWorkspaceId}/analytics`);
+
+        for (const chart of ["chart-priority", "chart-contributors"]) {
+            await expect(page.getByTestId(chart)).toHaveAttribute(
+                "data-chart-ready",
+                "true",
+                { timeout: 15000 },
+            );
+        }
+        await expect(page.getByTestId("chart-contributors-locked")).toHaveCount(
+            0,
+        );
     });
 
     test("exports chart data as CSV and the chart as PNG (FR-18)", async ({

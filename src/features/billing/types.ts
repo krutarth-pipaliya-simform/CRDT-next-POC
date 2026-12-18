@@ -48,4 +48,6 @@ export interface PaymentRecord {
 
 export type BillingHistory =
     | { status: "ok"; invoices: InvoiceRecord[]; payments: PaymentRecord[] }
-    | { status: "unavailable"; reason: string };
+    | { status: "unavailable"; reason: string }
+    /** The workspace's plan does not include in-app history. */
+    | { status: "locked"; requiredPlan: SubscriptionPlanValue };

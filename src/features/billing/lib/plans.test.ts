@@ -1,9 +1,11 @@
 import {
+    cheapestPlanWithPerk,
     cheapestPlanWithRange,
     isUpgrade,
     PAID_PLANS,
     PLAN_ORDER,
     planAllowsRange,
+    planHasPerk,
     PLANS,
 } from "@/features/billing/lib/plans";
 
@@ -46,5 +48,33 @@ describe("cheapestPlanWithRange", () => {
         expect(cheapestPlanWithRange("7d")).toBe("FREE");
         expect(cheapestPlanWithRange("30d")).toBe("PRO");
         expect(cheapestPlanWithRange("365d")).toBe("ENTERPRISE");
+    });
+});
+
+describe("plan perks", () => {
+    it("gives Free no paid perks", () => {
+        expect(PLANS.FREE.perks).toEqual([]);
+        expect(planHasPerk("FREE", "contributorLeaderboard")).toBe(false);
+        expect(planHasPerk("FREE", "invoiceHistory")).toBe(false);
+    });
+
+    it("unlocks reporting on Pro and invoice history only on Enterprise", () => {
+        expect(planHasPerk("PRO", "contributorLeaderboard")).toBe(true);
+        expect(planHasPerk("PRO", "priorityMix")).toBe(true);
+        expect(planHasPerk("PRO", "invoiceHistory")).toBe(false);
+        expect(planHasPerk("ENTERPRISE", "invoiceHistory")).toBe(true);
+    });
+
+    it("keeps every perk of a lower tier in the tiers above it", () => {
+        for (let i = 1; i < PLAN_ORDER.length; i += 1) {
+            for (const perk of PLANS[PLAN_ORDER[i - 1]].perks) {
+                expect(PLANS[PLAN_ORDER[i]].perks).toContain(perk);
+            }
+        }
+    });
+
+    it("names the cheapest plan with a perk", () => {
+        expect(cheapestPlanWithPerk("contributorLeaderboard")).toBe("PRO");
+        expect(cheapestPlanWithPerk("invoiceHistory")).toBe("ENTERPRISE");
     });
 });

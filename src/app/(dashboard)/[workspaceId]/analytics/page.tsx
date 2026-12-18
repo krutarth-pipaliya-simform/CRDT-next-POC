@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { PAGE_CONTAINER } from "@/components/layout/layout-styles";
@@ -8,7 +7,14 @@ import { DisplayHeading } from "@/components/paddock/display-heading";
 import { NotchedCard } from "@/components/paddock/notched-card";
 import { PaddockStatTile } from "@/components/paddock/paddock-stat-tile";
 import { PlanBadge } from "@/features/billing/components/plan-badge";
-import { planAllowsRange } from "@/features/billing/lib/plans";
+import { PlanUpsell } from "@/features/billing/components/plan-upsell";
+import {
+    cheapestPlanWithPerk,
+    cheapestPlanWithRange,
+    planAllowsRange,
+    planHasPerk,
+    type PlanPerk,
+} from "@/features/billing/lib/plans";
 import { getWorkspaceSubscription } from "@/features/billing/queries/get-workspace-subscription";
 import { AnalyticsFilters } from "@/features/dashboard/components/analytics-filters";
 import { AnalyticsRangeTabs } from "@/features/dashboard/components/analytics-range-tabs";
@@ -67,6 +73,11 @@ export default async function AnalyticsPage({
     // plan falls back to the included window rather than serving paid history.
     const plan = subscription.effectivePlan;
     const rangeLocked = !planAllowsRange(plan, requestedRange);
+    // Paid reporting perks: a locked chart is not rendered, so its series
+    // never reach the browser. The board itself still shows every task's
+    // priority and assignee to members; the perk is the reporting view.
+    const showPriorityMix = planHasPerk(plan, "priorityMix");
+    const showLeaderboard = planHasPerk(plan, "contributorLeaderboard");
     const range = rangeLocked ? "7d" : requestedRange;
 
     const analytics = await getWorkspaceAnalytics(workspaceId, range, filters);
@@ -98,19 +109,13 @@ export default async function AnalyticsPage({
                             filters={filters}
                         />
                         {plan === "FREE" ? (
-                            <p
-                                className="m-0 max-w-[22rem] text-sm text-paddock-subtle sm:text-right"
+                            <PlanUpsell
+                                subject="Longer history"
+                                plan={cheapestPlanWithRange("30d")}
+                                workspaceId={workspaceId}
+                                className="max-w-[22rem] sm:text-right"
                                 data-testid="analytics-range-lock"
-                            >
-                                Longer history is part of Pro —{" "}
-                                <Link
-                                    href={`/${workspaceId}/settings/billing`}
-                                    className="font-semibold text-paddock-ink underline underline-offset-2"
-                                >
-                                    upgrade this workspace
-                                </Link>
-                                .
-                            </p>
+                            />
                         ) : null}
                     </div>
                 }
@@ -271,9 +276,17 @@ export default async function AnalyticsPage({
                                     description="How the board is weighted"
                                     className="flex-[1_1_20rem]"
                                 >
-                                    <PriorityBars
-                                        slices={analytics.priorityBreakdown}
-                                    />
+                                    {showPriorityMix ? (
+                                        <PriorityBars
+                                            slices={analytics.priorityBreakdown}
+                                        />
+                                    ) : (
+                                        <LockedChart
+                                            perk="priorityMix"
+                                            workspaceId={workspaceId}
+                                            testId="chart-priority-locked"
+                                        />
+                                    )}
                                 </ChartCard>
                             ) : null}
 
@@ -283,7 +296,13 @@ export default async function AnalyticsPage({
                                     description="Completed vs open per assignee"
                                     className="flex-[1_1_20rem]"
                                 >
-                                    {analytics.contributors.length > 0 ? (
+                                    {!showLeaderboard ? (
+                                        <LockedChart
+                                            perk="contributorLeaderboard"
+                                            workspaceId={workspaceId}
+                                            testId="chart-contributors-locked"
+                                        />
+                                    ) : analytics.contributors.length > 0 ? (
                                         <ContributorBars
                                             contributors={
                                                 analytics.contributors
@@ -318,5 +337,25 @@ export default async function AnalyticsPage({
                 </div>
             )}
         </main>
+    );
+}
+
+interface LockedChartProps {
+    perk: PlanPerk;
+    workspaceId: string;
+    testId: string;
+}
+
+/** Stands in for a chart the workspace's plan does not include. */
+function LockedChart({ perk, workspaceId, testId }: LockedChartProps) {
+    return (
+        <PlanUpsell
+            subject="This chart"
+            plan={cheapestPlanWithPerk(perk)}
+            workspaceId={workspaceId}
+            surface="night"
+            className="py-10 text-center"
+            data-testid={testId}
+        />
     );
 }
