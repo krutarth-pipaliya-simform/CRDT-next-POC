@@ -89,7 +89,11 @@ It covers code smells, security hotspots/vulnerabilities and coverage.
   persistent volume at `/app/storage` (compose does: named volume `uploads`),
   otherwise uploads vanish on redeploy.
 - **Auth.js** in production rejects unknown hosts (`UntrustedHost`): the
-  containers set `AUTH_TRUST_HOST=true`; set `APP_URL` for email links.
+  containers set `AUTH_TRUST_HOST=true`.
+- **`APP_URL` is required.** In production the app builds email and Stripe
+  links only from `APP_URL` (or Vercel's `VERCEL_URL`) and never from the
+  request's Host header; without it registration, password reset and checkout
+  fail. Compose refuses to start the app when it is unset.
 - **Schema**: `prisma/migrations` is behind `schema.prisma` (8 of 14 tables), so
   the stack uses `prisma db push` (the one-shot `migrate` service, image target
   `tools`). Switch to `prisma migrate deploy` once migrations are regenerated.

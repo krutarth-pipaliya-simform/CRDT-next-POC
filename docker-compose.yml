@@ -57,8 +57,12 @@ services:
       # Explicit values win over env_file.
       DATABASE_URL: postgresql://${POSTGRES_USER:-crdt}:${POSTGRES_PASSWORD:-crdt}@postgres:5432/${POSTGRES_DB:-crdt}
       AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET in .env}
+      # Email and Stripe links are built from APP_URL only; in production the
+      # app refuses to fall back to the request's Host header, so registration,
+      # password reset and checkout fail without it.
+      APP_URL: ${APP_URL:?set APP_URL in .env (the public URL of the app)}
       # Auth.js rejects unknown Host headers in production; the app sits behind
-      # this port mapping or a reverse proxy, so trust it. Set APP_URL for emails.
+      # this port mapping or a reverse proxy, so trust it.
       AUTH_TRUST_HOST: "true"
     volumes:
       - uploads:/app/storage
