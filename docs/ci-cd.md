@@ -13,7 +13,7 @@ feature/* ──PR──▶ develop ──PR──▶ main
    ┌───────────────┬──────────────┬────────────┬─────────────────────┐
    │ quality       │ collab-server│ build      │ e2e                 │
    │ lint          │ npm ci       │ next build │ postgres service    │
-   │ type-check    │ type-check   │ (cached)   │ prisma db push      │
+   │ type-check    │ type-check   │ (cached)   │ migrate deploy+diff │
    │ unit tests +  │ tsc build    │            │ playwright (CI=true)│
    │ coverage ─────┼──────────────┼────────────┼─ report on failure  │
    └──────┬────────┘              │            │                     │
@@ -96,9 +96,11 @@ It covers code smells, security hotspots/vulnerabilities and coverage.
   links only from `APP_URL` (or Vercel's `VERCEL_URL`) and never from the
   request's Host header; without it registration, password reset and checkout
   fail. Compose refuses to start the app when it is unset.
-- **Schema**: `prisma/migrations` is behind `schema.prisma` (8 of 14 tables), so
-  the stack uses `prisma db push` (the one-shot `migrate` service, image target
-  `tools`). Switch to `prisma migrate deploy` once migrations are regenerated.
+- **Schema**: the one-shot `migrate` service (image target `tools`) runs
+  `prisma migrate deploy`. A database created earlier with `prisma db push`
+  already has the tables, so baseline it once before the first deploy:
+  `npx prisma migrate resolve --applied <name>` for each folder in
+  `prisma/migrations`, oldest first.
 
 ### Run locally
 
