@@ -1,19 +1,27 @@
 "use server";
 
-import fs from "fs/promises";
-import path from "path";
-
 import { auth } from "@/features/auth/lib/auth";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
+import { sniffAttachment } from "@/features/chat/lib/sniff-attachment";
 import { reportError } from "@/lib/report-error";
+import { saveUpload } from "@/lib/upload-storage";
+import type { ChatAttachmentSignature } from "@/schemas/chat";
 
-const ALLOWED_TYPES = [
-    "image/jpeg",
-    "image/png",
-    "image/webp",
-    "image/gif",
-    "image/svg+xml",
-];
+/**
+ * The stored extension comes from this table, never from the uploaded file's
+ * name, and the bytes must match the signature. An SVG is only checked to be
+ * text; `/api/uploads` serves it sandboxed, so a script in it cannot run.
+ */
+const ALLOWED_TYPES: Record<
+    string,
+    { extension: string; signature: ChatAttachmentSignature }
+> = {
+    "image/jpeg": { extension: "jpg", signature: "jpeg" },
+    "image/png": { extension: "png", signature: "png" },
+    "image/webp": { extension: "webp", signature: "webp" },
+    "image/gif": { extension: "gif", signature: "gif" },
+    "image/svg+xml": { extension: "svg", signature: "text" },
+};
 const MAX_SIZE = 5 * 1024 * 1024; // 5 MB
 
 export type UploadDocumentImageResult =
@@ -46,7 +54,10 @@ export async function uploadDocumentImageAction(
         return { success: false, error: "No file provided" };
     }
 
-    if (!ALLOWED_TYPES.includes(file.type)) {
+    const allowed = Object.hasOwn(ALLOWED_TYPES, file.type)
+        ? ALLOWED_TYPES[file.type]
+        : undefined;
+    if (!allowed) {
         return {
             success: false,
             error: "Invalid file type. Only JPG, PNG, WebP, GIF, and SVG are supported.",
@@ -62,21 +73,16 @@ export async function uploadDocumentImageAction(
 
     try {
         const buffer = Buffer.from(await file.arrayBuffer());
-        const ext = file.name.split(".").pop()?.toLowerCase() || "png";
-        const sanitizedExt = ext.replace(/[^a-z0-9]/g, "");
-        const filename = `doc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${sanitizedExt}`;
+        if (!sniffAttachment(buffer, allowed.signature)) {
+            return {
+                success: false,
+                error: "The file's contents do not match its image type.",
+            };
+        }
 
-        const uploadsDir = path.join(
-            process.cwd(),
-            "storage",
-            "uploads",
-            "documents",
-        );
-        await fs.mkdir(uploadsDir, { recursive: true });
-        const filepath = path.join(uploadsDir, filename);
+        const filename = `doc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${allowed.extension}`;
 
-        await fs.writeFile(filepath, buffer);
-        const url = `/api/uploads/documents/${filename}`;
+        const url = await saveUpload(["documents", filename], buffer);
 
         return {
             success: true,
