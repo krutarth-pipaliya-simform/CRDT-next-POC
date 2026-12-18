@@ -23,7 +23,15 @@ describe("formatRelativeTime", () => {
     });
 
     it("falls back to an absolute date after a week", () => {
-        expect(formatRelativeTime(ago(10 * DAY), NOW)).toMatch(/Mar/);
+        // The date is rendered in the runtime's locale, so the expectation
+        // is too: "Mar 5" under en-US, "5. März" under de-DE.
+        const date = ago(10 * DAY);
+        expect(formatRelativeTime(date, NOW)).toBe(
+            date.toLocaleDateString(undefined, {
+                month: "short",
+                day: "numeric",
+            }),
+        );
     });
 
     it("accepts ISO strings", () => {
