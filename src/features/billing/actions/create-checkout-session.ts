@@ -113,7 +113,7 @@ export async function createCheckoutSessionAction(
             client_reference_id: workspaceId,
             metadata: { workspaceId },
             subscription_data: { metadata: { workspaceId } },
-            success_url: `${baseUrl}/${workspaceId}/settings/billing?checkout=success`,
+            success_url: `${baseUrl}/${workspaceId}/settings/billing?checkout=success&plan=${plan}`,
             cancel_url: `${baseUrl}/${workspaceId}/settings/billing?checkout=cancelled`,
         });
 

@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import { formatCalendarDate } from "@/lib/format-time";
 
 import { formatMoney } from "../lib/format-money";
+import { PLANS } from "../lib/plans";
 import type { BillingHistory as BillingHistoryData } from "../types";
 
 import { BillingNotice } from "./billing-notice";
@@ -151,7 +152,19 @@ export function BillingHistory({ history }: BillingHistoryProps) {
                     heavy="history"
                 />
 
-                {history.status === "unavailable" ? (
+                {history.status === "locked" ? (
+                    <p
+                        className="m-0 max-w-[40rem] text-paddock-subtle"
+                        data-testid="billing-history-locked"
+                    >
+                        In-app invoice and payment history is part of the{" "}
+                        <strong className="font-semibold text-paddock-ink">
+                            {PLANS[history.requiredPlan].name}
+                        </strong>{" "}
+                        plan. On any paid plan, invoices and receipts are also
+                        in the Stripe billing portal.
+                    </p>
+                ) : history.status === "unavailable" ? (
                     <BillingNotice
                         tone="warning"
                         data-testid="billing-history-unavailable"

@@ -33,6 +33,8 @@ export interface BillingPanelProps {
     enterpriseConfigured?: boolean;
     /** `?checkout=` value Stripe appended when returning from the hosted page. */
     checkoutOutcome: "success" | "cancelled" | null;
+    /** `?plan=` the checkout was for, so the success notice names it. */
+    checkoutPlan?: PaidPlanValue | null;
     /** Names the workspace in the current-plan band. */
     workspaceName?: string;
 }
@@ -67,6 +69,7 @@ export function BillingPanel({
     stripeConfigured,
     enterpriseConfigured = false,
     checkoutOutcome,
+    checkoutPlan = null,
     workspaceName,
 }: BillingPanelProps) {
     const [isPending, startTransition] = useTransition();
@@ -183,8 +186,11 @@ export function BillingPanel({
         <div className="flex flex-col gap-7" data-testid="billing-panel">
             {checkoutOutcome === "success" ? (
                 <BillingNotice tone="success" data-testid="checkout-success">
-                    Payment received. The Pro plan activates as soon as Stripe
-                    confirms the subscription.
+                    Payment received.{" "}
+                    {checkoutPlan
+                        ? `The ${PLANS[checkoutPlan].name} plan`
+                        : "Your new plan"}{" "}
+                    activates as soon as Stripe confirms the subscription.
                 </BillingNotice>
             ) : null}
             {checkoutOutcome === "cancelled" ? (

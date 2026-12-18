@@ -232,17 +232,16 @@ test.describe("Billing & Analytics Dashboard", () => {
         await expect(page.getByTestId("manage-billing-button")).toHaveCount(0);
         await expect(page.getByTestId("cancel-plan-button")).toHaveCount(0);
 
-        // FR-21: the history section is there, empty until the first payment.
+        // FR-21: the history section is there; in-app history is an
+        // Enterprise perk, so a Free workspace sees what unlocks it.
         await expect(
             page.getByRole("heading", { name: "Billing history" }),
         ).toBeVisible();
         if (stripeConfigured) {
-            await expect(page.getByTestId("invoice-history")).toContainText(
-                "No invoices yet",
-            );
-            await expect(page.getByTestId("payment-history")).toContainText(
-                "No payments yet",
-            );
+            await expect(
+                page.getByTestId("billing-history-locked"),
+            ).toContainText("Enterprise");
+            await expect(page.getByTestId("invoice-history")).toHaveCount(0);
         } else {
             // Every billing read needs Stripe (`getManagedSubscription`), so
             // without it the section says so instead of showing empty tables.

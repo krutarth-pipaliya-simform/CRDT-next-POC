@@ -33,6 +33,15 @@ export const setCancelAtPeriodEndSchema = z.object({
     cancel: z.boolean(),
 });
 
+/**
+ * Search params Stripe Checkout sends the admin back with. Anything unknown
+ * reads as absent, so a hand-edited URL never errors the billing page.
+ */
+export const billingSearchParamsSchema = z.object({
+    checkout: z.enum(["success", "cancelled"]).optional().catch(undefined),
+    plan: paidPlanSchema.optional().catch(undefined),
+});
+
 export const createPortalSessionSchema = z.object({
     workspaceId: z.string().min(1, "Workspace ID is required"),
 });

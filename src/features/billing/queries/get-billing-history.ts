@@ -1,6 +1,7 @@
 import { reportError } from "@/lib/report-error";
 
 import { getManagedSubscription } from "../lib/managed-subscription";
+import { cheapestPlanWithPerk, planHasPerk } from "../lib/plans";
 import type { BillingHistory } from "../types";
 
 import "server-only";
@@ -23,6 +24,14 @@ export async function getBillingHistory(
     }
 
     const { stripeContext, subscription } = managed.data;
+    // Gated on the plan being billed, not on entitlement: a past-due
+    // Enterprise workspace still needs to see the invoice it has to pay.
+    if (!planHasPerk(subscription?.plan ?? "FREE", "invoiceHistory")) {
+        return {
+            status: "locked",
+            requiredPlan: cheapestPlanWithPerk("invoiceHistory"),
+        };
+    }
     const customer = subscription?.stripeCustomerId;
     if (!customer) {
         return { status: "ok", invoices: [], payments: [] };

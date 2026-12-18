@@ -7,30 +7,26 @@ import { getBillingHistory } from "@/features/billing/queries/get-billing-histor
 import { getWorkspaceSubscription } from "@/features/billing/queries/get-workspace-subscription";
 import { getWorkspace } from "@/features/workspace/queries/get-workspace";
 import { isEnterpriseConfigured, isStripeConfigured } from "@/lib/stripe";
+import { billingSearchParamsSchema } from "@/schemas/billing";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export interface BillingSettingsPageProps {
     params: Promise<{ workspaceId: string }>;
-    searchParams: Promise<{ checkout?: string }>;
-}
-
-function parseCheckoutOutcome(value?: string): "success" | "cancelled" | null {
-    if (value === "success" || value === "cancelled") {
-        return value;
-    }
-    return null;
+    searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
 export default async function BillingSettingsPage({
     params,
     searchParams,
 }: BillingSettingsPageProps) {
-    const [{ workspaceId }, { checkout }] = await Promise.all([
+    const [{ workspaceId }, rawSearchParams] = await Promise.all([
         params,
         searchParams,
     ]);
+    const { checkout, plan: checkoutPlan } =
+        billingSearchParamsSchema.parse(rawSearchParams);
 
     // The settings layout already restricts this route to admins; the query
     // re-verifies membership independently so billing data cannot leak.
@@ -65,7 +61,8 @@ export default async function BillingSettingsPage({
                 subscription={subscription}
                 stripeConfigured={isStripeConfigured()}
                 enterpriseConfigured={isEnterpriseConfigured()}
-                checkoutOutcome={parseCheckoutOutcome(checkout)}
+                checkoutOutcome={checkout ?? null}
+                checkoutPlan={checkoutPlan ?? null}
             />
 
             <BillingHistory history={history} />
