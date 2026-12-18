@@ -32,6 +32,8 @@ export const updateUserStatusSchema = z.object({
 export const presenceStateSchema = z.object({
     userId: z.string().min(1).max(64),
     status: z.enum(USER_STATUSES),
+    /** When the status was chosen (epoch ms); the newest wins across tabs. */
+    statusAt: z.number().int().nonnegative(),
     /** No input in this tab for a while (see `IDLE_AFTER_MS`). */
     idle: z.boolean(),
 });

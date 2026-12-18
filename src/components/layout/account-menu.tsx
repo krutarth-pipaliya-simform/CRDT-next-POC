@@ -1,6 +1,11 @@
 "use client";
 
-import { useRef, useState, useTransition, type KeyboardEvent } from "react";
+import {
+    useOptimistic,
+    useRef,
+    useTransition,
+    type KeyboardEvent,
+} from "react";
 import { LogOut, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -44,21 +49,19 @@ export function AccountMenu({ user, status }: AccountMenuProps) {
     const pathname = usePathname();
     const containerRef = useRef<HTMLDivElement>(null);
     // The status being saved, shown until the re-rendered header brings it
-    const [pending, setPending] = useState<UserStatusValue | null>(null);
+    // (the action revalidates the layout within the same transition)
+    const [shownStatus, setShownStatus] = useOptimistic(status);
     const [, startTransition] = useTransition();
-    const shownStatus = pending ?? status;
 
     function chooseStatus(next: UserStatusValue) {
         if (next === shownStatus) return;
-        setPending(next);
         startTransition(async () => {
+            setShownStatus(next);
             try {
                 const result = await updateUserStatusAction({ status: next });
                 if (!result.success) toast.error(result.error);
             } catch {
                 toast.error("Could not save your status.");
-            } finally {
-                setPending(null);
             }
         });
     }

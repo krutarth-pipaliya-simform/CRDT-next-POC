@@ -35,7 +35,10 @@ export async function updateUserStatusAction(
     try {
         const user = await db.user.update({
             where: { id: session.user.id },
-            data: { status: validated.data.status },
+            data: {
+                status: validated.data.status,
+                statusChangedAt: new Date(),
+            },
             select: { status: true },
         });
         revalidatePath("/", "layout");

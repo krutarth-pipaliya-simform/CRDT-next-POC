@@ -1,25 +1,41 @@
 import {
     describeRoster,
     effectiveStatus,
+    newerOwnStatusAt,
     presenceRoster,
     resolvePresence,
     samePresence,
 } from "./resolve-presence";
 
-const state = (userId: string, status: string, idle = false) => ({
-    presence: { userId, status, idle },
+const state = (userId: string, status: string, idle = false, statusAt = 1) => ({
+    presence: { userId, status, statusAt, idle },
 });
 
 describe("effectiveStatus", () => {
     it("turns an idle Available into Away and leaves the rest alone", () => {
         expect(
-            effectiveStatus({ userId: "u", status: "AVAILABLE", idle: true }),
+            effectiveStatus({
+                userId: "u",
+                status: "AVAILABLE",
+                statusAt: 1,
+                idle: true,
+            }),
         ).toBe("AWAY");
         expect(
-            effectiveStatus({ userId: "u", status: "AVAILABLE", idle: false }),
+            effectiveStatus({
+                userId: "u",
+                status: "AVAILABLE",
+                statusAt: 1,
+                idle: false,
+            }),
         ).toBe("AVAILABLE");
         expect(
-            effectiveStatus({ userId: "u", status: "BUSY", idle: true }),
+            effectiveStatus({
+                userId: "u",
+                status: "BUSY",
+                statusAt: 1,
+                idle: true,
+            }),
         ).toBe("BUSY");
     });
 });
@@ -28,14 +44,35 @@ describe("resolvePresence", () => {
     it("drops entries that do not parse", () => {
         const online = resolvePresence([
             state("u1", "BUSY"),
-            { presence: { userId: "u2", status: "INVISIBLE", idle: false } },
+            {
+                presence: {
+                    userId: "u2",
+                    status: "INVISIBLE",
+                    statusAt: 1,
+                    idle: false,
+                },
+            },
             { user: { id: "u3" } },
             null,
         ]);
         expect([...online]).toEqual([["u1", "BUSY"]]);
     });
 
-    it("uses a user's most present tab", () => {
+    it("takes the newest status across a user's tabs", () => {
+        const online = resolvePresence([
+            state("u1", "AVAILABLE", false, 100),
+            state("u1", "DO_NOT_DISTURB", false, 200),
+        ]);
+        expect(online.get("u1")).toBe("DO_NOT_DISTURB");
+        expect(
+            resolvePresence([
+                state("u1", "BUSY", false, 300),
+                state("u1", "AVAILABLE", false, 200),
+            ]).get("u1"),
+        ).toBe("BUSY");
+    });
+
+    it("counts a user as idle only when every tab is", () => {
         const online = resolvePresence([
             state("u1", "AVAILABLE", true),
             state("u1", "AVAILABLE", false),
@@ -101,5 +138,19 @@ describe("samePresence", () => {
         expect(samePresence(a, new Map([["u1", "BUSY" as const]]))).toBe(true);
         expect(samePresence(a, new Map([["u1", "AWAY" as const]]))).toBe(false);
         expect(samePresence(a, new Map())).toBe(false);
+    });
+});
+
+describe("newerOwnStatusAt", () => {
+    it("finds a status this user chose later in another tab", () => {
+        const states = [
+            state("u1", "AVAILABLE", false, 100),
+            state("u1", "BUSY", false, 250),
+            state("u2", "AWAY", false, 900),
+            { junk: true },
+        ];
+        expect(newerOwnStatusAt(states, "u1", 100)).toBe(250);
+        expect(newerOwnStatusAt(states, "u1", 250)).toBeNull();
+        expect(newerOwnStatusAt(states, "u3", 0)).toBeNull();
     });
 });

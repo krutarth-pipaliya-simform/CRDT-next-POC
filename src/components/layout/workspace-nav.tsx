@@ -32,6 +32,8 @@ export interface WorkspaceNavProps {
     presence?: {
         currentUserId: string;
         status: UserStatusValue;
+        /** When the status was chosen (epoch ms). */
+        statusAt: number;
         ticket: CollabTicket | null;
     };
 }
@@ -72,6 +74,7 @@ export function WorkspaceNav({
                         workspaceId={workspaceId}
                         currentUserId={presence.currentUserId}
                         status={presence.status}
+                        statusAt={presence.statusAt}
                         ticket={presence.ticket}
                         members={members}
                         // The members page is Admin-only

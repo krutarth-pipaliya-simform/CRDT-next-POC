@@ -17,6 +17,7 @@ export interface WorkspacePresenceProps {
     workspaceId: string;
     currentUserId: string;
     status: UserStatusValue;
+    statusAt: number;
     ticket: CollabTicket | null;
     /** Everyone with access to the workspace. */
     members: PaddockPerson[];
@@ -36,6 +37,7 @@ export function WorkspacePresence({
     workspaceId,
     currentUserId,
     status,
+    statusAt,
     ticket,
     members,
     href,
@@ -46,6 +48,7 @@ export function WorkspacePresence({
         workspaceId,
         userId: currentUserId,
         status,
+        statusAt,
         ticket,
     });
     const roster = useMemo(

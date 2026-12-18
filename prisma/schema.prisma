@@ -30,6 +30,8 @@ model User {
   password      String?
   image         String?
   status        UserStatus @default(AVAILABLE)
+  /// When `status` was last chosen, so the newest choice wins across tabs.
+  statusChangedAt DateTime @default(now())
 
   // TODO(Tech-Debt): Remove this global 'role' field in the future.
   // Roles (ADMIN, MEMBER, GUEST) belong to WorkspaceMember, not User.

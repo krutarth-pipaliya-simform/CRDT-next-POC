@@ -34,7 +34,7 @@ export default async function WorkspaceLayout({
         session?.user?.id
             ? db.user.findUnique({
                   where: { id: session.user.id },
-                  select: { id: true, status: true },
+                  select: { id: true, status: true, statusChangedAt: true },
               })
             : null,
         getCollabTicketAction({ kind: "presence", workspaceId }),
@@ -60,6 +60,7 @@ export default async function WorkspaceLayout({
                         ? {
                               currentUserId: me.id,
                               status: me.status,
+                              statusAt: me.statusChangedAt.getTime(),
                               ticket: presenceTicket.success
                                   ? presenceTicket.data
                                   : null,

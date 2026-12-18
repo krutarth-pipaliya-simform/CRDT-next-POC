@@ -27,6 +27,7 @@ describe("presence schemas", () => {
             presenceStateSchema.safeParse({
                 userId: "u1",
                 status: "AWAY",
+                statusAt: 1,
                 idle: false,
             }).success,
         ).toBe(true);
@@ -38,6 +39,7 @@ describe("presence schemas", () => {
             presenceStateSchema.safeParse({
                 userId: "x".repeat(65),
                 status: "AWAY",
+                statusAt: 1,
                 idle: false,
             }).success,
         ).toBe(false);

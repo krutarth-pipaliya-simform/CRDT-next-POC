@@ -33,25 +33,59 @@ export function effectiveStatus(state: PresenceState): UserStatusValue {
 
 /**
  * Every connected user's status from the room's awareness states. Entries
- * that do not parse are dropped; a user with several tabs open gets the most
- * present of them (one active tab is enough to be Available).
+ * that do not parse are dropped. A user with several tabs open gets the
+ * status chosen most recently (a tab that has not re-rendered since still
+ * publishes the old one), and is idle only when every tab is.
  */
 export function resolvePresence(
     states: Iterable<unknown>,
 ): Map<string, UserStatusValue> {
-    const online = new Map<string, UserStatusValue>();
+    const byUser = new Map<string, PresenceState>();
     for (const raw of states) {
         const parsed = presenceStateSchema.safeParse(
             (raw as { presence?: unknown } | null)?.presence,
         );
         if (!parsed.success) continue;
-        const status = effectiveStatus(parsed.data);
-        const current = online.get(parsed.data.userId);
-        if (current === undefined || RANK[status] < RANK[current]) {
-            online.set(parsed.data.userId, status);
+        const next = parsed.data;
+        const current = byUser.get(next.userId);
+        if (!current) {
+            byUser.set(next.userId, next);
+            continue;
         }
+        const newer = next.statusAt > current.statusAt ? next : current;
+        byUser.set(next.userId, {
+            ...newer,
+            idle: current.idle && next.idle,
+        });
+    }
+
+    const online = new Map<string, UserStatusValue>();
+    for (const [userId, state] of byUser) {
+        online.set(userId, effectiveStatus(state));
     }
     return online;
+}
+
+/**
+ * The newest status this user chose, as published by any of their tabs, when
+ * it is newer than `since`: another tab changed it, so this one is stale.
+ */
+export function newerOwnStatusAt(
+    states: Iterable<unknown>,
+    userId: string,
+    since: number,
+): number | null {
+    let newest: number | null = null;
+    for (const raw of states) {
+        const parsed = presenceStateSchema.safeParse(
+            (raw as { presence?: unknown } | null)?.presence,
+        );
+        if (!parsed.success || parsed.data.userId !== userId) continue;
+        if (parsed.data.statusAt > (newest ?? since)) {
+            newest = parsed.data.statusAt;
+        }
+    }
+    return newest;
 }
 
 export interface RosterEntry extends PaddockPerson {
