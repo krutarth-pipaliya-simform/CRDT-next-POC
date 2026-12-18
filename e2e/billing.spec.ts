@@ -270,6 +270,13 @@ test.describe("Billing & Analytics Dashboard", () => {
             page.getByTestId("plan-card-enterprise").getByRole("button"),
         ).toContainText("Upgrade to Enterprise");
 
+        if (!stripeConfigured) {
+            // Plan changes go through Stripe, so without it they are offered
+            // but disabled (the panel says Stripe is not configured).
+            await expect(page.getByTestId("cancel-plan-button")).toBeDisabled();
+            return;
+        }
+
         await page.getByTestId("cancel-plan-button").click();
         const dialog = page.getByRole("dialog", { name: "Cancel Pro" });
         await expect(dialog).toBeVisible();
