@@ -1,6 +1,10 @@
 "use server";
 
 import { auth } from "@/features/auth/lib/auth";
+import {
+    checkoutBlockReason,
+    isLiveStripeStatus,
+} from "@/features/billing/lib/subscription-guards";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
@@ -74,15 +78,9 @@ export async function createCheckoutSessionAction(
         return { success: false, error: "Workspace not found" };
     }
 
-    if (
-        existing &&
-        existing.plan !== "FREE" &&
-        (existing.status === "ACTIVE" || existing.status === "TRIALING")
-    ) {
-        return {
-            success: false,
-            error: "This workspace already has a paid plan. Switch plans instead.",
-        };
+    const blocked = checkoutBlockReason(existing);
+    if (blocked) {
+        return { success: false, error: blocked };
     }
 
     try {
@@ -91,7 +89,39 @@ export async function createCheckoutSessionAction(
         // Reuse the workspace's Stripe customer so repeat upgrades keep one
         // billing history instead of spawning a customer per checkout.
         let customerId = existing?.stripeCustomerId ?? null;
-        if (!customerId) {
+        if (customerId) {
+            // The row lags Stripe until the webhook lands (right after a
+            // payment, or while a failed delivery waits for its retry), so
+            // ask Stripe too before opening a second subscription.
+            const [subscriptions, openCheckouts] = await Promise.all([
+                stripe.subscriptions.list({
+                    customer: customerId,
+                    status: "all",
+                    limit: 100,
+                }),
+                stripe.checkout.sessions.list({
+                    customer: customerId,
+                    status: "open",
+                    limit: 100,
+                }),
+            ]);
+            if (subscriptions.data.some((s) => isLiveStripeStatus(s.status))) {
+                return {
+                    success: false,
+                    error: "This workspace already has a subscription that is still being set up. Refresh the page in a minute, or open Manage Billing.",
+                };
+            }
+            // Only the newest checkout may be paid: one left open in another
+            // tab would start a second subscription. Two clicks at the same
+            // moment can still both stay open (each lists before the other
+            // exists); if both are paid, the webhook keeps the first and
+            // reports the second for a refund.
+            await Promise.all(
+                openCheckouts.data.map((open) =>
+                    stripe.checkout.sessions.expire(open.id),
+                ),
+            );
+        } else {
             const customer = await stripe.customers.create({
                 name: workspace.name,
                 email: session.user.email ?? undefined,

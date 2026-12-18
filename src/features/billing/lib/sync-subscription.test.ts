@@ -1,7 +1,10 @@
+import { Prisma } from "@prisma/client";
 import type Stripe from "stripe";
 
 import {
     downgradeWorkspaceToFree,
+    markSubscriptionGone,
+    syncSubscriptionIfCurrent,
     syncSubscriptionToWorkspace,
 } from "@/features/billing/lib/sync-subscription";
 import { db, resetDb } from "@/test/mock-db";
@@ -166,12 +169,102 @@ describe("downgradeWorkspaceToFree", () => {
         await downgradeWorkspaceToFree("w1", subscription());
 
         expect(db.subscription.updateMany).toHaveBeenCalledWith({
-            where: { workspaceId: "w1" },
+            where: { workspaceId: "w1", stripeSubscriptionId: "sub_1" },
             data: {
                 plan: "FREE",
                 status: "CANCELED",
                 cancelAtPeriodEnd: false,
                 currentPeriodEnd: new Date(1_800_000_000 * 1000),
+            },
+        });
+    });
+});
+
+describe("syncSubscriptionIfCurrent", () => {
+    it("updates the row when this subscription is the current one", async () => {
+        db.subscription.updateMany.mockResolvedValue({ count: 1 });
+
+        await expect(
+            syncSubscriptionIfCurrent("w1", subscription()),
+        ).resolves.toBe(true);
+
+        const call = db.subscription.updateMany.mock.calls[0]?.[0];
+        expect(call.where).toEqual({
+            workspaceId: "w1",
+            OR: [
+                { stripeSubscriptionId: "sub_1" },
+                { stripeSubscriptionId: null },
+                { status: "CANCELED" },
+            ],
+        });
+        expect(call.data).toMatchObject({ plan: "PRO", status: "ACTIVE" });
+        expect(db.subscription.create).not.toHaveBeenCalled();
+    });
+
+    it("creates the row when the workspace has none", async () => {
+        db.subscription.updateMany.mockResolvedValue({ count: 0 });
+        db.subscription.create.mockResolvedValue({});
+
+        await expect(
+            syncSubscriptionIfCurrent("w1", subscription()),
+        ).resolves.toBe(true);
+        expect(db.subscription.create.mock.calls[0]?.[0].data).toMatchObject({
+            workspaceId: "w1",
+            stripeSubscriptionId: "sub_1",
+        });
+    });
+
+    it("refuses when another live subscription owns the row", async () => {
+        db.subscription.updateMany.mockResolvedValue({ count: 0 });
+        db.subscription.create.mockRejectedValue(
+            new Prisma.PrismaClientKnownRequestError("unique", {
+                code: "P2002",
+                clientVersion: "test",
+            }),
+        );
+
+        await expect(
+            syncSubscriptionIfCurrent("w1", subscription()),
+        ).resolves.toBe(false);
+    });
+
+    it("updates after all when a concurrent event created the row first", async () => {
+        db.subscription.updateMany
+            .mockResolvedValueOnce({ count: 0 })
+            .mockResolvedValueOnce({ count: 1 });
+        db.subscription.create.mockRejectedValue(
+            new Prisma.PrismaClientKnownRequestError("unique", {
+                code: "P2002",
+                clientVersion: "test",
+            }),
+        );
+
+        await expect(
+            syncSubscriptionIfCurrent("w1", subscription()),
+        ).resolves.toBe(true);
+        expect(db.subscription.updateMany).toHaveBeenCalledTimes(2);
+    });
+
+    it("rethrows other database errors", async () => {
+        db.subscription.updateMany.mockResolvedValue({ count: 0 });
+        db.subscription.create.mockRejectedValue(new Error("down"));
+
+        await expect(
+            syncSubscriptionIfCurrent("w1", subscription()),
+        ).rejects.toThrow("down");
+    });
+});
+
+describe("markSubscriptionGone", () => {
+    it("downgrades only the row of the missing subscription", async () => {
+        await markSubscriptionGone("w1", "sub_gone");
+
+        expect(db.subscription.updateMany).toHaveBeenCalledWith({
+            where: { workspaceId: "w1", stripeSubscriptionId: "sub_gone" },
+            data: {
+                plan: "FREE",
+                status: "CANCELED",
+                cancelAtPeriodEnd: false,
             },
         });
     });

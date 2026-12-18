@@ -87,14 +87,29 @@ export async function changeSubscriptionPlanAction(
             };
         }
 
+        const upgrade = isUpgrade(subscription.plan, plan);
         const updated = await stripe.subscriptions.update(current.id, {
             items: [{ id: item.id, price: priceId }],
-            proration_behavior: isUpgrade(subscription.plan, plan)
+            proration_behavior: upgrade
                 ? "always_invoice"
                 : "create_prorations",
+            // An upgrade is charged now. If that charge fails, Stripe keeps
+            // the old plan and holds the change as pending, instead of
+            // granting the new plan on an unpaid invoice.
+            ...(upgrade
+                ? { payment_behavior: "pending_if_incomplete" as const }
+                : {}),
         });
 
         await syncSubscriptionToWorkspace(workspaceId, updated);
+
+        if (updated.pending_update) {
+            revalidatePath(`/${workspaceId}`, "layout");
+            return {
+                success: false,
+                error: "The payment for the upgrade did not go through, so the plan has not changed. Update the card in Manage Billing and try again.",
+            };
+        }
     } catch (error) {
         reportError("[billing] plan change failed", error);
         return { success: false, error: "Stripe could not change the plan" };
