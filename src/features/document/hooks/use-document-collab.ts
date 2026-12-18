@@ -5,6 +5,8 @@ import { IndexeddbPersistence } from "y-indexeddb";
 import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 
+import { useCollabTicketRenewal } from "@/features/collab/hooks/use-collab-ticket-renewal";
+import { collabRooms, type CollabTicket } from "@/lib/collab-rooms";
 import { getUserColor } from "@/lib/presence";
 
 import { saveDocumentAction } from "../actions/save-document";
@@ -26,6 +28,8 @@ export interface UseDocumentCollabOptions {
         name: string;
         image?: string | null;
     };
+    /** Signed by `getCollabTicketAction`; null connects without one, and the server refuses. */
+    collabTicket: CollabTicket | null;
 }
 
 export interface UseDocumentCollabResult {
@@ -66,6 +70,7 @@ export function useDocumentCollab({
     initialTitle,
     initialContentBase64,
     currentUser,
+    collabTicket,
 }: UseDocumentCollabOptions): UseDocumentCollabResult {
     const sessionIdRef = useRef<string>("");
     const joinedAtRef = useRef<number>(0);
@@ -105,7 +110,7 @@ export function useDocumentCollab({
     const [provider] = useState<WebsocketProvider | null>(() => {
         if (typeof window === "undefined") return null;
 
-        const roomName = `${workspaceId}:${documentId}`;
+        const roomName = collabRooms.document(workspaceId, documentId);
         const wsProtocol =
             window.location.protocol === "https:" ? "wss:" : "ws:";
         const wsHostname = window.location.hostname || "localhost";
@@ -115,6 +120,7 @@ export function useDocumentCollab({
         try {
             const wsProvider = new WebsocketProvider(wsUrl, roomName, ydoc, {
                 connect: false,
+                params: collabTicket ? { token: collabTicket.token } : {},
             });
 
             const userColor = getUserColor(currentUser.id);
@@ -133,6 +139,12 @@ export function useDocumentCollab({
             );
             return null;
         }
+    });
+
+    useCollabTicketRenewal(provider, collabTicket, {
+        kind: "document",
+        workspaceId,
+        documentId,
     });
 
     // Seeded to constants, not from `provider`: it is null while rendering

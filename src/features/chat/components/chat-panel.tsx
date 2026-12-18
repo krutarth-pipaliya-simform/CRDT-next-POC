@@ -11,6 +11,7 @@ import { MessageList } from "./message-list";
 import { PeoplePanel } from "./people-panel";
 import { PresenceList } from "./presence-list";
 import { TypingIndicator } from "./typing-indicator";
+import type { CollabTicket } from "@/lib/collab-rooms";
 
 export interface ChatPanelProps {
     workspaceId: string;
@@ -24,6 +25,8 @@ export interface ChatPanelProps {
         image?: string | null;
     };
     canPost: boolean;
+    /** From `getCollabTicketAction`; null when it was refused. */
+    collabTicket: CollabTicket | null;
 }
 
 /**
@@ -67,6 +70,7 @@ export function ChatPanel({
     initialReadReceipts,
     currentUser,
     canPost,
+    collabTicket,
 }: ChatPanelProps) {
     const frameRef = useFillViewport();
     // The log opens scrolled to the newest message
@@ -87,6 +91,7 @@ export function ChatPanel({
         canPost,
         initialReadReceipts,
         isViewingLatest,
+        collabTicket,
     });
 
     const handleSend = useCallback(

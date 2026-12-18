@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
 import { auth } from "@/features/auth/lib/auth";
+import { getCollabTicketAction } from "@/features/collab/actions/get-collab-ticket";
 import { ChatPanel } from "@/features/chat/components/chat-panel";
 import { getChatReadReceipts } from "@/features/chat/queries/get-chat-read-receipts";
 import { getWorkspaceMessages } from "@/features/chat/queries/get-workspace-messages";
@@ -34,9 +35,10 @@ export default async function ChatPage({ params }: ChatPageProps) {
     const role = await getWorkspaceRole(workspaceId);
     const canPost = role === "ADMIN" || role === "MEMBER";
 
-    const [messages, readReceipts] = await Promise.all([
+    const [messages, readReceipts, ticket] = await Promise.all([
         getWorkspaceMessages(workspaceId),
         getChatReadReceipts(workspaceId),
+        getCollabTicketAction({ kind: "chat", workspaceId }),
     ]);
 
     // No hero: the chat fills the viewport under the shell, and its own
@@ -55,6 +57,7 @@ export default async function ChatPage({ params }: ChatPageProps) {
                     image: session.user.image ?? null,
                 }}
                 canPost={canPost}
+                collabTicket={ticket.success ? ticket.data : null}
             />
         </main>
     );

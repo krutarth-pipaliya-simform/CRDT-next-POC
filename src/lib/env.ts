@@ -34,6 +34,11 @@ const envSchema = z.object({
     // Shared secret a Strapi webhook sends to POST /api/cms/revalidate.
     CMS_REVALIDATE_SECRET: z.string().min(1).optional(),
 
+    // Signs collaboration room tickets (`src/lib/collab-token.ts`); the collab
+    // server checks them with the same value. Optional here so the build and
+    // development run without it; `collabSecret()` refuses production without it.
+    COLLAB_SECRET: optionalText,
+
     // Monitoring (Sentry). All optional: without a DSN the SDK is never
     // initialised. The SDK reads these through `src/lib/sentry-config.ts`
     // (tolerant of blanks and typos); they are listed here so the full set of

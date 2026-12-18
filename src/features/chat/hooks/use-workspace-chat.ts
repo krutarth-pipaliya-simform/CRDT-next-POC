@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 
+import { useCollabTicketRenewal } from "@/features/collab/hooks/use-collab-ticket-renewal";
+import { collabRooms, type CollabTicket } from "@/lib/collab-rooms";
 import { getUserColor } from "@/lib/presence";
 import { chatAttachmentKind, chatBroadcastSchema } from "@/schemas/chat";
 
@@ -40,6 +42,8 @@ export interface UseWorkspaceChatOptions {
     initialReadReceipts: ChatReadReceipt[];
     /** The reader is scrolled to the newest message, so it counts as seen. */
     isViewingLatest: boolean;
+    /** Signed by `getCollabTicketAction`; null connects without one, and the server refuses. */
+    collabTicket: CollabTicket | null;
 }
 
 export interface UseWorkspaceChatResult {
@@ -103,6 +107,7 @@ export function useWorkspaceChat({
     canPost,
     initialReadReceipts,
     isViewingLatest,
+    collabTicket,
 }: UseWorkspaceChatOptions): UseWorkspaceChatResult {
     const lastTypingSentRef = useRef<number>(0);
     const pendingRef = useRef<Map<string, PendingMessage>>(new Map());
@@ -126,9 +131,12 @@ export function useWorkspaceChat({
         try {
             return new WebsocketProvider(
                 resolveWebSocketUrl(),
-                `chat:${workspaceId}`,
+                collabRooms.chat(workspaceId),
                 ydoc,
-                { connect: false },
+                {
+                    connect: false,
+                    params: collabTicket ? { token: collabTicket.token } : {},
+                },
             );
         } catch (error) {
             console.warn(
@@ -137,6 +145,11 @@ export function useWorkspaceChat({
             );
             return null;
         }
+    });
+
+    useCollabTicketRenewal(provider, collabTicket, {
+        kind: "chat",
+        workspaceId,
     });
 
     // Always starts at "connecting" so the server render and the first client render
