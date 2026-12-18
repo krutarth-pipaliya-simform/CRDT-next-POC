@@ -1,6 +1,7 @@
 "use server";
 
 import { auth } from "@/features/auth/lib/auth";
+import { checkoutBlockReason } from "@/features/billing/lib/subscription-guards";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
@@ -74,15 +75,9 @@ export async function createCheckoutSessionAction(
         return { success: false, error: "Workspace not found" };
     }
 
-    if (
-        existing &&
-        existing.plan !== "FREE" &&
-        (existing.status === "ACTIVE" || existing.status === "TRIALING")
-    ) {
-        return {
-            success: false,
-            error: "This workspace already has a paid plan. Switch plans instead.",
-        };
+    const blocked = checkoutBlockReason(existing);
+    if (blocked) {
+        return { success: false, error: blocked };
     }
 
     try {
