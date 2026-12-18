@@ -144,9 +144,12 @@ jobs:
         # ws, helmet) are declared only in server/package.json.
         run: npm ci
         working-directory: server
-      - name: Create database schema
-        # The checked-in migrations lag behind schema.prisma, so use db push.
-        run: npx prisma db push
+      - name: Apply migrations
+        run: npx prisma migrate deploy
+      - name: Check migrations match schema.prisma
+        # Fails when schema.prisma changed without a migration: compares the
+        # freshly migrated database with the schema (exit code 2 = drift).
+        run: npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
       - name: Get Playwright version
         id: pw
         run: echo "version=$(npm ls @playwright/test --depth=0 --json | node -p 'JSON.parse(require("fs").readFileSync(0,"utf8")).dependencies["@playwright/test"].version')" >> "$GITHUB_OUTPUT"

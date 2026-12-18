@@ -223,9 +223,11 @@ GitHub Actions (`ci.yml`: lint, type-check, unit tests + coverage, build, Playwr
 2. **Database Migration**
 
     ```bash
-    npx prisma db push
+    npx prisma migrate deploy
     npx prisma generate
     ```
+
+    After changing `prisma/schema.prisma`, create a migration with `npx prisma migrate dev --name <change>` and commit it; CI fails when the schema and migrations differ. A database first created with `prisma db push` needs a one-time baseline: `npx prisma migrate resolve --applied <name>` for each folder in `prisma/migrations`, oldest first.
 
 3. **Run the Development & Collaboration Servers**
 

@@ -262,7 +262,7 @@ All TypeScript/React source files MUST strictly follow these ordering and naming
 
 ### Local Testing
 
-- **The Dev Server Must Restart After a Schema Change**: `@prisma/client` is loaded once per process, so after `prisma db push` + `prisma generate` a running `next dev` rejects new enum values until restarted.
+- **The Dev Server Must Restart After a Schema Change**: `@prisma/client` is loaded once per process, so after `prisma migrate dev` (or `db push`) + `prisma generate` a running `next dev` rejects new enum values until restarted.
 - **E2E on Another Port**: `E2E_PORT=3001 npm run test:e2e` targets a server on that port. The collab server also reads `PORT`, so a custom port is passed to `next dev --port`, never through `PORT`.
 
 ### Unit Testing (Binding)
@@ -292,5 +292,5 @@ All TypeScript/React source files MUST strictly follow these ordering and naming
 - **A new `NEXT_PUBLIC_*` variable gets an `ARG`/`ENV` pair in the Dockerfile `builder` stage, a `build-args` line in `cd.yml` and in `docker-compose.yml`.** Without them it is silently undefined in every image (as `NEXT_PUBLIC_SENTRY_DSN` was).
 - **`APP_URL` is required wherever the app runs with `NODE_ENV=production`** (compose enforces it with `:?`); `getAppUrl()` throws without it.
 - **Uploads need a volume**: `storage/` is written at runtime; mount `/app/storage`. Containers set `AUTH_TRUST_HOST=true` (Auth.js `UntrustedHost`).
-- **Schema sync is `prisma db push`** (checked-in migrations are stale) in CI, the compose `migrate` service and deploy.
+- **Schema sync is `prisma migrate deploy`** in CI, the compose `migrate` service and deploy. Every `schema.prisma` change ships with a migration (`prisma migrate dev --name <change>`); CI's "Check migrations match schema.prisma" step (`prisma migrate diff --from-config-datasource --to-schema ... --exit-code`) fails otherwise. Review generated SQL for column drops: a type change Prisma renders as drop-and-add loses data (the `20261218090000_sync_schema` migration converts `Task.status` in place instead). Databases first created with `db push` are baselined with `prisma migrate resolve --applied`.
 - **Sonar and deploy skip cleanly** when `SONAR_TOKEN` / `DEPLOY_*` are not set; keep that behaviour. The deploy job has never been run against a real host.
