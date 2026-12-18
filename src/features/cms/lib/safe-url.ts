@@ -1,10 +1,22 @@
 const LINK_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 const IMAGE_PROTOCOLS = new Set(["http:", "https:"]);
 
+/** Any origin that cannot be real, to resolve relative URLs against. */
+const PROBE_ORIGIN = "https://site-relative.invalid";
+
+/**
+ * A path or fragment that stays on this site once a browser resolves it. The
+ * check resolves the URL rather than reading its first characters, because
+ * browsers treat `\` as `/` and drop tabs and newlines: `/\evil.com` and
+ * `/\t/evil.com` are both protocol-relative links to evil.com.
+ */
 function isSiteRelative(url: string): boolean {
-    return (
-        (url.startsWith("/") && !url.startsWith("//")) || url.startsWith("#")
-    );
+    if (!(url.startsWith("/") || url.startsWith("#"))) return false;
+    try {
+        return new URL(url, PROBE_ORIGIN).origin === PROBE_ORIGIN;
+    } catch {
+        return false;
+    }
 }
 
 function protocolOf(url: string): string | null {
@@ -33,10 +45,9 @@ export function safeLinkUrl(url: string): string | null {
  */
 export function safeImageUrl(url: string, cmsBaseUrl: string): string | null {
     const trimmed = url.trim();
-    const absolute =
-        trimmed.startsWith("/") && !trimmed.startsWith("//")
-            ? `${cmsBaseUrl}${trimmed}`
-            : trimmed;
+    const absolute = isSiteRelative(trimmed)
+        ? `${cmsBaseUrl}${trimmed}`
+        : trimmed;
     const protocol = protocolOf(absolute);
     return protocol && IMAGE_PROTOCOLS.has(protocol) ? absolute : null;
 }

@@ -38,6 +38,8 @@ export async function POST(request: Request) {
         return Response.json({ error: "Invalid secret." }, { status: 401 });
     }
 
-    revalidateTag(CMS_CACHE_TAG, "max");
+    // A webhook means "this changed": expire now, so the next visit reads
+    // fresh content instead of being served the stale copy once more.
+    revalidateTag(CMS_CACHE_TAG, { expire: 0 });
     return Response.json({ revalidated: true });
 }
