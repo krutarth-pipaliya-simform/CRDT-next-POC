@@ -7,6 +7,11 @@ import { auth } from "@/features/auth/lib/auth";
 import { recordActivity } from "@/features/activity/lib/record-activity";
 import { notify } from "@/features/notification/lib/notify";
 import { db } from "@/lib/db";
+import {
+    grantsMoreAccess,
+    toWorkspaceRole,
+    WORKSPACE_ROLE_LABELS,
+} from "@/schemas/workspace";
 
 export async function joinWorkspaceAction(token: string) {
     const session = await auth();
@@ -41,6 +46,48 @@ export async function joinWorkspaceAction(token: string) {
                 userId: session.user.id,
             },
         });
+
+        const currentRole = existingMember
+            ? toWorkspaceRole(existingMember.role)
+            : null;
+        const invitedRole = toWorkspaceRole(invitation.role);
+
+        if (existingMember && currentRole && invitedRole) {
+            if (grantsMoreAccess(invitedRole, currentRole)) {
+                // A Guest accepting a Member link is promoted, and the link
+                // is used up exactly as a first join would use it.
+                const promoted = await db.$transaction(async (tx) => {
+                    const claimed = await tx.workspaceInvitation.updateMany({
+                        where: {
+                            id: invitation.id,
+                            usedAt: null,
+                            expiresAt: { gt: new Date() },
+                        },
+                        data: { usedAt: new Date() },
+                    });
+                    if (claimed.count !== 1) return false;
+
+                    await tx.workspaceMember.update({
+                        where: { id: existingMember.id },
+                        data: { role: invitation.role },
+                    });
+                    return true;
+                });
+                if (!promoted) {
+                    return {
+                        error: "This invitation link has already been used",
+                    };
+                }
+                revalidatePath(`/${workspaceId}`, "layout");
+            } else if (invitedRole !== currentRole) {
+                // Never demote through a link: tell the person, and leave the
+                // link unused for whoever it was meant for.
+                const article = currentRole === "ADMIN" ? "an" : "a";
+                return {
+                    error: `You are already ${article} ${WORKSPACE_ROLE_LABELS[currentRole]} of this workspace. This link gives ${WORKSPACE_ROLE_LABELS[invitedRole]} access, so nothing changed and the link is still unused.`,
+                };
+            }
+        }
 
         if (!existingMember) {
             // Claim the link inside the transaction: the conditional update

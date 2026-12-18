@@ -51,6 +51,20 @@ export function toWorkspaceRole(role: string): WorkspaceRole | null {
     }
 }
 
+const WORKSPACE_ROLE_RANK: Record<WorkspaceRole, number> = {
+    GUEST: 0,
+    MEMBER: 1,
+    ADMIN: 2,
+};
+
+/** Whether `next` gives more access than `current` (Guest < Member < Admin). */
+export function grantsMoreAccess(
+    next: WorkspaceRole,
+    current: WorkspaceRole,
+): boolean {
+    return WORKSPACE_ROLE_RANK[next] > WORKSPACE_ROLE_RANK[current];
+}
+
 const workspaceRoleSchema = z.enum(["ADMIN", "MEMBER", "GUEST"]);
 
 /** An admin changes another member's role. */
