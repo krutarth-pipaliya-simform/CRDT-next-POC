@@ -56,3 +56,29 @@ export function isCurrentSubscription(
 export function hasEnded(status: Stripe.Subscription.Status): boolean {
     return status === "canceled" || status === "incomplete_expired";
 }
+
+/**
+ * Stripe statuses of a subscription that bills, or may still bill once its
+ * first payment settles. A customer with one of these must not start another.
+ */
+export function isLiveStripeStatus(
+    status: Stripe.Subscription.Status,
+): boolean {
+    return (
+        status === "active" ||
+        status === "trialing" ||
+        status === "past_due" ||
+        status === "unpaid" ||
+        status === "incomplete"
+    );
+}
+
+/** Whether a Stripe API error says the object does not exist. */
+export function isMissingResource(error: unknown): boolean {
+    return (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "resource_missing"
+    );
+}

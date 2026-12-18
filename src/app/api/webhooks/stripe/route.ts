@@ -4,10 +4,11 @@ import type Stripe from "stripe";
 import {
     hasEnded,
     isCurrentSubscription,
+    isMissingResource,
 } from "@/features/billing/lib/subscription-guards";
 import {
     downgradeWorkspaceToFree,
-    syncSubscriptionToWorkspace,
+    syncSubscriptionIfCurrent,
 } from "@/features/billing/lib/sync-subscription";
 import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
@@ -89,22 +90,44 @@ async function handleCheckoutCompleted(
     // A second checkout can only complete if two were opened before either
     // finished. Keep the subscription the workspace already has and flag the
     // duplicate for a refund rather than silently replacing the live one.
-    if (!(await acceptsSubscription(workspaceId, subscriptionId))) {
+    // Fetch the subscription rather than trusting the session snapshot: it
+    // carries the authoritative status, price and billing period.
+    const accepted =
+        (await settleStoredSubscription(stripe, workspaceId, subscriptionId)) &&
+        (await syncSubscriptionIfCurrent(
+            workspaceId,
+            await stripe.subscriptions.retrieve(subscriptionId),
+        ));
+
+    if (!accepted) {
         reportError(
             "[stripe-webhook] duplicate subscription from checkout; cancel and refund it in Stripe",
             new Error(`${subscriptionId} for workspace ${workspaceId}`),
         );
-        return;
     }
-
-    // Fetch the subscription rather than trusting the session snapshot: it
-    // carries the authoritative status, price and billing period.
-    const subscription = await stripe.subscriptions.retrieve(subscriptionId);
-    await syncSubscriptionToWorkspace(workspaceId, subscription);
 }
 
-/** Whether events about this subscription may write the workspace's row. */
-async function acceptsSubscription(
+/** The subscription as Stripe has it now, or `null` if Stripe has no such object. */
+async function retrieveSubscription(
+    stripe: Stripe,
+    subscriptionId: string,
+): Promise<Stripe.Subscription | null> {
+    try {
+        return await stripe.subscriptions.retrieve(subscriptionId);
+    } catch (error) {
+        if (isMissingResource(error)) return null;
+        throw error;
+    }
+}
+
+/**
+ * Whether events about `subscriptionId` may write the workspace's row. When
+ * another subscription is stored as live, Stripe is asked about it: if it
+ * has ended (its own event still on the way), it is downgraded first so the
+ * new one can take its place.
+ */
+async function settleStoredSubscription(
+    stripe: Stripe,
     workspaceId: string,
     subscriptionId: string,
 ): Promise<boolean> {
@@ -112,7 +135,15 @@ async function acceptsSubscription(
         where: { workspaceId },
         select: { status: true, stripeSubscriptionId: true },
     });
-    return isCurrentSubscription(stored, subscriptionId);
+    if (isCurrentSubscription(stored, subscriptionId)) return true;
+
+    const storedId = stored?.stripeSubscriptionId;
+    if (!storedId) return true;
+    const previous = await retrieveSubscription(stripe, storedId);
+    if (!previous || !hasEnded(previous.status)) return false;
+
+    await downgradeWorkspaceToFree(workspaceId, previous);
+    return true;
 }
 
 /**
@@ -138,20 +169,25 @@ async function handleSubscriptionChanged(
         return;
     }
 
-    if (!(await acceptsSubscription(workspaceId, subscription.id))) {
-        console.warn(
-            "[stripe-webhook] ignoring an event for a replaced subscription",
-        );
-        return;
-    }
+    // A subscription Stripe no longer has (deleted test data) can only be
+    // described by the event itself.
+    const current =
+        (await retrieveSubscription(stripe, subscription.id)) ?? subscription;
 
-    const current = await stripe.subscriptions.retrieve(subscription.id);
     if (hasEnded(current.status)) {
+        // Downgrades only if this is the stored subscription.
         await downgradeWorkspaceToFree(workspaceId, current);
         return;
     }
 
-    await syncSubscriptionToWorkspace(workspaceId, current);
+    const accepted =
+        (await settleStoredSubscription(stripe, workspaceId, current.id)) &&
+        (await syncSubscriptionIfCurrent(workspaceId, current));
+    if (!accepted) {
+        console.warn(
+            "[stripe-webhook] ignoring an event for a replaced subscription",
+        );
+    }
 }
 
 /**

@@ -2,6 +2,8 @@ import {
     checkoutBlockReason,
     hasEnded,
     isCurrentSubscription,
+    isLiveStripeStatus,
+    isMissingResource,
 } from "@/features/billing/lib/subscription-guards";
 
 describe("checkoutBlockReason", () => {
@@ -111,5 +113,36 @@ describe("hasEnded", () => {
         ["paused", false],
     ] as const)("%s -> %s", (status, ended) => {
         expect(hasEnded(status)).toBe(ended);
+    });
+});
+
+describe("isLiveStripeStatus", () => {
+    it.each([
+        ["active", true],
+        ["trialing", true],
+        ["past_due", true],
+        ["unpaid", true],
+        ["incomplete", true],
+        ["incomplete_expired", false],
+        ["canceled", false],
+        ["paused", false],
+    ] as const)("%s -> %s", (status, expected) => {
+        expect(isLiveStripeStatus(status)).toBe(expected);
+    });
+});
+
+describe("isMissingResource", () => {
+    it("recognises Stripe's resource_missing error", () => {
+        expect(isMissingResource({ code: "resource_missing" })).toBe(true);
+    });
+
+    it.each([
+        null,
+        undefined,
+        "resource_missing",
+        new Error("x"),
+        { code: "card_declined" },
+    ])("rejects %p", (error) => {
+        expect(isMissingResource(error)).toBe(false);
     });
 });
