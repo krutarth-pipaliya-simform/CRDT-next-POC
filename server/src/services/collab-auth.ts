@@ -1,5 +1,13 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
+import * as decoding from "lib0/decoding";
+
+// y-websocket's message types (bin/utils.cjs) and y-protocols' sync steps.
+const MESSAGE_SYNC = 0;
+const MESSAGE_AWARENESS = 1;
+const MESSAGE_QUERY_AWARENESS = 3;
+const SYNC_STEP_1 = 0;
+
 export interface CollabGrant {
     userId: string;
     readOnly: boolean;
@@ -54,12 +62,25 @@ export function verifyCollabTicket(
 }
 
 /**
- * True for messages that change the document: y-protocols sync step 2 and
- * update messages (`[0 = sync, 1 = step 2 | 2 = update, ...]`). Sync step 1
- * (asking for state) and awareness (presence) are reads.
+ * True for the messages a read-only client may send: sync step 1 (asking for
+ * the document), awareness (presence) and awareness queries. Everything else,
+ * including sync step 2 and updates, changes the document and is dropped.
+ *
+ * Decoded with lib0's `readVarUint`, exactly as y-websocket reads them: a
+ * byte check would miss non-canonical encodings (`[0x80, 0x00]` is also 0)
+ * that y-websocket still accepts. A message that does not decode is refused.
  */
-export function isDocumentWrite(message: Uint8Array): boolean {
-    return message[0] === 0 && (message[1] === 1 || message[1] === 2);
+export function isReadOnlyMessage(message: Uint8Array): boolean {
+    try {
+        const decoder = decoding.createDecoder(message);
+        const messageType = decoding.readVarUint(decoder);
+        if (messageType === MESSAGE_AWARENESS) return true;
+        if (messageType === MESSAGE_QUERY_AWARENESS) return true;
+        if (messageType !== MESSAGE_SYNC) return false;
+        return decoding.readVarUint(decoder) === SYNC_STEP_1;
+    } catch {
+        return false;
+    }
 }
 
 /**

@@ -7,7 +7,7 @@ import { docs, setupWSConnection } from "y-websocket/bin/utils";
 import { envConfig } from "../config/env.js";
 import type { CollabRoomSummary, CollabStatsResponse } from "../types/index.js";
 import {
-    isDocumentWrite,
+    isReadOnlyMessage,
     verifyCollabTicket,
     type CollabGrant,
 } from "./collab-auth.js";
@@ -31,10 +31,10 @@ function readUpgradeRequest(
 }
 
 function rejectUpgrade(socket: Duplex, status: number, reason: string): void {
-    socket.write(
+    // `end` flushes the response before closing; `destroy` could cut it off.
+    socket.end(
         `HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
     );
-    socket.destroy();
 }
 
 /**
@@ -51,7 +51,9 @@ function dropDocumentWrites(conn: WebSocket): void {
     conn.on = ((event: string, listener: (...args: unknown[]) => void) => {
         if (event !== "message") return on(event, listener);
         return on(event, (data: unknown, ...rest: unknown[]) => {
-            if (isDocumentWrite(new Uint8Array(data as ArrayBuffer))) return;
+            if (!isReadOnlyMessage(new Uint8Array(data as ArrayBuffer))) {
+                return;
+            }
             listener(data, ...rest);
         });
     }) as WebSocket["on"];
@@ -159,6 +161,10 @@ export async function closeWebSocketService(): Promise<void> {
             resolve();
             return;
         }
+
+        // With `noServer`, close() waits for open sockets it never closes
+        // itself, so end them first or shutdown hangs.
+        for (const client of server.clients) client.terminate();
 
         server.close(() => {
             console.log("[Collab WS] WebSocket server closed successfully.");

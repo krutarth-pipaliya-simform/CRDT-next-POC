@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from "node:fs";
+import { parseEnv as parseDotEnv } from "node:util";
+
 import { z } from "zod";
 
 import type { AppEnvConfig } from "../types/index.js";
@@ -23,13 +26,32 @@ const envSchema = z.object({
  */
 const DEV_COLLAB_SECRET = "dev-only-collab-secret";
 
+/**
+ * `npm run dev` starts this server next to `next dev`, which reads `.env`;
+ * this server reads nothing by itself. Outside production, take
+ * COLLAB_SECRET (only that: `.env` also holds the app's PORT and the like)
+ * from `.env` in the working directory, so both sides sign and check with
+ * the same secret.
+ */
+function collabSecretFromDotEnv(): string | undefined {
+    if (process.env.NODE_ENV === "production" || !existsSync(".env")) {
+        return undefined;
+    }
+    try {
+        return parseDotEnv(readFileSync(".env", "utf8")).COLLAB_SECRET;
+    } catch {
+        return undefined;
+    }
+}
+
 function parseEnv(): AppEnvConfig {
     const rawEnv = {
         PORT: process.env.COLLAB_PORT || process.env.PORT || "1234",
         HOST: process.env.COLLAB_HOST || process.env.HOST || "0.0.0.0",
         NODE_ENV: process.env.NODE_ENV || "development",
         CORS_ORIGIN: process.env.CORS_ORIGIN || "*",
-        COLLAB_SECRET: process.env.COLLAB_SECRET || undefined,
+        COLLAB_SECRET:
+            process.env.COLLAB_SECRET || collabSecretFromDotEnv() || undefined,
     };
 
     const parsed = envSchema.safeParse(rawEnv);
