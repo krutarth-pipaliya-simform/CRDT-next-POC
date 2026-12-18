@@ -15,6 +15,8 @@ interface FieldFrameProps {
     label: string;
     hint?: string;
     error?: string;
+    /** Keeps the label for screen readers only, where a row already names the field. */
+    hideLabel?: boolean;
     className?: string;
     children: ReactNode;
 }
@@ -36,12 +38,13 @@ function FieldFrame({
     label,
     hint,
     error,
+    hideLabel = false,
     className,
     children,
 }: FieldFrameProps) {
     return (
         <div className={cn("flex flex-col gap-1.5", className)}>
-            <label htmlFor={id} className="w-fit">
+            <label htmlFor={id} className={cn("w-fit", hideLabel && "sr-only")}>
                 <Tag tone="ink">{label}</Tag>
             </label>
             {children}
@@ -72,6 +75,8 @@ interface PaddockFieldOwnProps {
     label: string;
     hint?: string;
     error?: string;
+    /** Screen-reader-only label; see `FieldFrameProps.hideLabel`. */
+    hideLabel?: boolean;
     wrapperClassName?: string;
 }
 
@@ -85,6 +90,7 @@ export function PaddockInput({
     label,
     hint,
     error,
+    hideLabel,
     wrapperClassName,
     className,
     type = "text",
@@ -96,6 +102,7 @@ export function PaddockInput({
             label={label}
             hint={hint}
             error={error}
+            hideLabel={hideLabel}
             className={wrapperClassName}
         >
             <input
@@ -120,6 +127,7 @@ export function PaddockTextarea({
     label,
     hint,
     error,
+    hideLabel,
     wrapperClassName,
     className,
     rows = 3,
@@ -131,6 +139,7 @@ export function PaddockTextarea({
             label={label}
             hint={hint}
             error={error}
+            hideLabel={hideLabel}
             className={wrapperClassName}
         >
             <textarea
@@ -167,6 +176,7 @@ export function PaddockSelect({
     label,
     hint,
     error,
+    hideLabel,
     wrapperClassName,
     className,
     options,
@@ -178,6 +188,7 @@ export function PaddockSelect({
             label={label}
             hint={hint}
             error={error}
+            hideLabel={hideLabel}
             className={wrapperClassName}
         >
             <select
