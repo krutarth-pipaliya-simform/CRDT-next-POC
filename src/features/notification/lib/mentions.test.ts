@@ -55,12 +55,47 @@ describe("resolveMentionedUserIds", () => {
         expect(resolveMentionedUserIds("mail x@bob", people)).toEqual(["bob"]);
     });
 
-    it("lets the first registered candidate win a handle clash", () => {
+    it("lets the first registered candidate win an exact handle clash", () => {
         const clash: MentionCandidate[] = [
             { userId: "first", name: "Sam", email: null },
-            { userId: "second", name: "Sam Smith", email: null },
+            { userId: "second", name: "sam", email: null },
         ];
         expect(resolveMentionedUserIds("@sam", clash)).toEqual(["first"]);
+    });
+
+    it("prefers an exact name over another member's first-name alias", () => {
+        const roster: MentionCandidate[] = [
+            { userId: "smith", name: "Bob Smith", email: null },
+            { userId: "bob", name: "Bob", email: null },
+        ];
+        expect(resolveMentionedUserIds("@bob", roster)).toEqual(["bob"]);
+        expect(resolveMentionedUserIds("@Bob Smith", roster)).toEqual([
+            "smith",
+        ]);
+    });
+
+    it("prefers an email handle over another member's first-name alias", () => {
+        const roster: MentionCandidate[] = [
+            { userId: "smith", name: "Sam Smith", email: null },
+            { userId: "sam", name: null, email: "sam@example.com" },
+        ];
+        expect(resolveMentionedUserIds("@sam", roster)).toEqual(["sam"]);
+    });
+
+    it("notifies nobody for a first name two members share", () => {
+        const roster: MentionCandidate[] = [
+            { userId: "lovelace", name: "Ada Lovelace", email: null },
+            { userId: "king", name: "Ada King", email: null },
+        ];
+        expect(resolveMentionedUserIds("@ada", roster)).toEqual([]);
+        expect(resolveMentionedUserIds("@Ada King", roster)).toEqual(["king"]);
+    });
+
+    it("keeps underscores and hyphens as part of a handle", () => {
+        expect(resolveMentionedUserIds("@bob_ and @dee-", people)).toEqual([]);
+        expect(resolveMentionedUserIds("thanks @bob.", people)).toEqual([
+            "bob",
+        ]);
     });
 
     it("handles unicode names", () => {

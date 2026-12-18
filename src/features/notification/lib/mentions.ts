@@ -15,9 +15,12 @@ function normalize(value: string): string {
     return value.trim().toLowerCase();
 }
 
-/** "ada." -> "ada": sentence punctuation after a handle is not part of it. */
+/**
+ * "ada." -> "ada": a full stop after a handle ends the sentence, not the name.
+ * Underscores and hyphens are part of a handle, so "@bob_" is not "@bob".
+ */
 function stripTrailingPunctuation(value: string): string {
-    return value.replace(/[._-]+$/, "");
+    return value.replace(/\.+$/, "");
 }
 
 function handleFromEmail(email: string): string {
@@ -29,6 +32,9 @@ function handleFromEmail(email: string): string {
  *
  * A candidate matches when the captured text equals their display name, the local
  * part of their email, or — for multi-word names — the first word of their name.
+ * Exact handles (names and email local parts) always beat first-name aliases,
+ * so "@bob" reaches the member named "Bob" even when "Bob Smith" is listed
+ * first. A first name shared by two people is ambiguous and notifies neither.
  * Returns de-duplicated user IDs.
  */
 export function resolveMentionedUserIds(
@@ -39,24 +45,37 @@ export function resolveMentionedUserIds(
         return [];
     }
 
-    const byHandle = new Map<string, string>();
+    // Exact handles: the first candidate to claim one keeps it.
+    const exact = new Map<string, string>();
+    // First-name aliases: every user who has the alias, to spot ambiguity.
+    const aliases = new Map<string, Set<string>>();
 
     for (const candidate of candidates) {
-        const register = (handle: string) => {
-            if (handle.length > 0 && !byHandle.has(handle)) {
-                byHandle.set(handle, candidate.userId);
+        const registerExact = (handle: string) => {
+            if (handle.length > 0 && !exact.has(handle)) {
+                exact.set(handle, candidate.userId);
             }
         };
 
         if (candidate.name) {
             const name = normalize(candidate.name);
-            register(name);
-            register(name.split(" ")[0] ?? "");
+            registerExact(name);
+            const [first, ...rest] = name.split(/\s+/);
+            if (first && rest.length > 0) {
+                const holders = aliases.get(first) ?? new Set<string>();
+                holders.add(candidate.userId);
+                aliases.set(first, holders);
+            }
         }
         if (candidate.email) {
-            register(handleFromEmail(candidate.email));
+            registerExact(handleFromEmail(candidate.email));
         }
     }
+
+    const byAlias = (handle: string): string | undefined => {
+        const holders = aliases.get(handle);
+        return holders?.size === 1 ? [...holders][0] : undefined;
+    };
 
     const mentioned = new Set<string>();
 
@@ -68,7 +87,8 @@ export function resolveMentionedUserIds(
         const firstWord = stripTrailingPunctuation(
             captured.split(" ")[0] ?? "",
         );
-        const userId = byHandle.get(captured) ?? byHandle.get(firstWord);
+        const userId =
+            exact.get(captured) ?? exact.get(firstWord) ?? byAlias(firstWord);
 
         if (userId) {
             mentioned.add(userId);
