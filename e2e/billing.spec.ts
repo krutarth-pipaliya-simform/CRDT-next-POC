@@ -358,7 +358,7 @@ test.describe("Billing & Analytics Dashboard", () => {
             "chart-priority-locked",
             "chart-contributors-locked",
         ]) {
-            await expect(page.getByTestId(locked)).toContainText("Part of Pro");
+            await expect(page.getByTestId(locked)).toContainText("part of Pro");
         }
         await expect(page.getByTestId("chart-priority")).toHaveCount(0);
         await expect(page.getByTestId("chart-contributors")).toHaveCount(0);

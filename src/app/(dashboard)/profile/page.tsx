@@ -27,7 +27,16 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
 
     const user = await db.user.findUnique({
         where: { id: session.user.id },
-        include: { accounts: { select: { provider: true } } },
+        // Only what the page shows; the password hash is read to learn
+        // whether one exists and is never passed on.
+        select: {
+            id: true,
+            name: true,
+            email: true,
+            image: true,
+            password: true,
+            accounts: { select: { provider: true } },
+        },
     });
 
     if (!user) {

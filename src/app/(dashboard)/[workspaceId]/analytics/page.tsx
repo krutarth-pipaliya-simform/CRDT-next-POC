@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { PAGE_CONTAINER } from "@/components/layout/layout-styles";
@@ -8,11 +7,12 @@ import { DisplayHeading } from "@/components/paddock/display-heading";
 import { NotchedCard } from "@/components/paddock/notched-card";
 import { PaddockStatTile } from "@/components/paddock/paddock-stat-tile";
 import { PlanBadge } from "@/features/billing/components/plan-badge";
+import { PlanUpsell } from "@/features/billing/components/plan-upsell";
 import {
     cheapestPlanWithPerk,
+    cheapestPlanWithRange,
     planAllowsRange,
     planHasPerk,
-    PLANS,
     type PlanPerk,
 } from "@/features/billing/lib/plans";
 import { getWorkspaceSubscription } from "@/features/billing/queries/get-workspace-subscription";
@@ -73,8 +73,9 @@ export default async function AnalyticsPage({
     // plan falls back to the included window rather than serving paid history.
     const plan = subscription.effectivePlan;
     const rangeLocked = !planAllowsRange(plan, requestedRange);
-    // Paid reporting perks: a locked chart is never rendered, so its data
-    // never reaches the browser.
+    // Paid reporting perks: a locked chart is not rendered, so its series
+    // never reach the browser. The board itself still shows every task's
+    // priority and assignee to members; the perk is the reporting view.
     const showPriorityMix = planHasPerk(plan, "priorityMix");
     const showLeaderboard = planHasPerk(plan, "contributorLeaderboard");
     const range = rangeLocked ? "7d" : requestedRange;
@@ -108,19 +109,13 @@ export default async function AnalyticsPage({
                             filters={filters}
                         />
                         {plan === "FREE" ? (
-                            <p
-                                className="m-0 max-w-[22rem] text-sm text-paddock-subtle sm:text-right"
+                            <PlanUpsell
+                                subject="Longer history"
+                                plan={cheapestPlanWithRange("30d")}
+                                workspaceId={workspaceId}
+                                className="max-w-[22rem] sm:text-right"
                                 data-testid="analytics-range-lock"
-                            >
-                                Longer history is part of Pro —{" "}
-                                <Link
-                                    href={`/${workspaceId}/settings/billing`}
-                                    className="font-semibold text-paddock-ink underline underline-offset-2"
-                                >
-                                    upgrade this workspace
-                                </Link>
-                                .
-                            </p>
+                            />
                         ) : null}
                     </div>
                 }
@@ -354,18 +349,13 @@ interface LockedChartProps {
 /** Stands in for a chart the workspace's plan does not include. */
 function LockedChart({ perk, workspaceId, testId }: LockedChartProps) {
     return (
-        <p
-            className="m-0 py-10 text-center text-sm text-paddock-night-subtle"
+        <PlanUpsell
+            subject="This chart"
+            plan={cheapestPlanWithPerk(perk)}
+            workspaceId={workspaceId}
+            surface="night"
+            className="py-10 text-center"
             data-testid={testId}
-        >
-            Part of {PLANS[cheapestPlanWithPerk(perk)].name} —{" "}
-            <Link
-                href={`/${workspaceId}/settings/billing`}
-                className="font-semibold text-paddock-night-fg underline underline-offset-2"
-            >
-                upgrade this workspace
-            </Link>
-            .
-        </p>
+        />
     );
 }
