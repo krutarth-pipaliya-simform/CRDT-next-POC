@@ -317,6 +317,29 @@ describe("reconcileNotifications", () => {
         expect(result.map((item) => item.id)).toEqual(["kept", "oldest"]);
     });
 
+    it("keeps a row tied with the snapshot's oldest: the limit may have cut it", () => {
+        const result = reconcileNotifications(
+            [n("tied", "2026-01-02T00:00:00Z"), n("a", "2026-01-05T00:00:00Z")],
+            {
+                notifications: [
+                    n("a", "2026-01-05T00:00:00Z"),
+                    n("oldest", "2026-01-02T00:00:00Z"),
+                ],
+                asOf,
+                complete: false,
+            },
+        );
+        expect(result.map((item) => item.id)).toContain("tied");
+    });
+
+    it("keeps a row stamped just before the read: it may not have committed", () => {
+        const result = reconcileNotifications(
+            [n("racing", "2026-01-09T23:59:58Z")],
+            { notifications: [], asOf, complete: true },
+        );
+        expect(result.map((item) => item.id)).toEqual(["racing"]);
+    });
+
     it("keeps rows newer than the read: they came over the stream", () => {
         const result = reconcileNotifications(
             [

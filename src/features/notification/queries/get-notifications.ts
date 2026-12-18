@@ -48,7 +48,8 @@ export async function getNotifications(
         db.notification.findMany({
             where: { recipientId: userId },
             select: NOTIFICATION_SELECT,
-            orderBy: { createdAt: "desc" },
+            // `id` breaks ties, so the cut at `limit` is stable between reads.
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             take: limit,
         }),
         db.notification.count({

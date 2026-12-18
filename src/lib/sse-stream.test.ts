@@ -89,10 +89,38 @@ describe("createSseResponse", () => {
     });
 
     it("tears down when the reader cancels without an abort", async () => {
-        const { reader, unsubscribe } = open();
+        const onHeartbeat = jest.fn();
+        const { reader, unsubscribe } = open({ onHeartbeat });
         await readChunk(reader);
         await reader.cancel();
         expect(unsubscribe).toHaveBeenCalledTimes(1);
+        jest.advanceTimersByTime(5000);
+        expect(onHeartbeat).not.toHaveBeenCalled();
+    });
+
+    it("delivers a frame sent from onHeartbeat before closing (revocation)", async () => {
+        const { reader, unsubscribe } = open({
+            onHeartbeat: (channel) => {
+                channel.send("revoked", { id: "w1" });
+                channel.close();
+            },
+        });
+        await readChunk(reader);
+        jest.advanceTimersByTime(1000);
+        expect(await readChunk(reader)).toMatch(/^: heartbeat/);
+        expect(await readChunk(reader)).toBe(
+            formatSseEvent("revoked", { id: "w1" }),
+        );
+        expect(await readChunk(reader)).toBeNull();
+        expect(unsubscribe).toHaveBeenCalledTimes(1);
+    });
+
+    it("ignores sends that arrive after the stream closed", async () => {
+        const { reader, channel, controller } = open();
+        await readChunk(reader);
+        controller.abort();
+        expect(() => channel().send("late", {})).not.toThrow();
+        expect(await readChunk(reader)).toBeNull();
     });
 
     it("tears down when the source closes the channel", async () => {
