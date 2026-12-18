@@ -7,7 +7,7 @@ import { docs, setupWSConnection } from "y-websocket/bin/utils";
 import { envConfig } from "../config/env.js";
 import type { CollabRoomSummary, CollabStatsResponse } from "../types/index.js";
 import {
-    isOwnPresence,
+    createPresenceGuard,
     isReadOnlyMessage,
     verifyCollabTicket,
     type CollabGrant,
@@ -31,6 +31,25 @@ function readUpgradeRequest(
     }
 }
 
+/**
+ * True when another connection in `room` already publishes awareness as
+ * `clientId` (y-websocket records each connection's ids in `doc.conns`).
+ */
+function isClaimedElsewhere(
+    room: string,
+    conn: WebSocket,
+    clientId: number,
+): boolean {
+    const doc = (
+        docs as Map<string, { conns: Map<WebSocket, Set<number>> }>
+    ).get(room);
+    if (!doc) return false;
+    for (const [other, ids] of doc.conns) {
+        if (other !== conn && ids.has(clientId)) return true;
+    }
+    return false;
+}
+
 function rejectUpgrade(socket: Duplex, status: number, reason: string): void {
     // `end` flushes the response before closing; `destroy` could cut it off.
     socket.end(
@@ -43,8 +62,8 @@ function rejectUpgrade(socket: Duplex, status: number, reason: string): void {
  * Must run before `setupWSConnection`, which registers the message listener.
  *
  * Read-only clients keep their reads (sync step 1) and awareness but lose
- * document changes (`isReadOnlyMessage`); in a presence room nobody may
- * publish a state for another user (`isOwnPresence`).
+ * document changes (`isReadOnlyMessage`); in a presence room a connection
+ * may only publish its own client's presence (`createPresenceGuard`).
  */
 function filterIncoming(
     conn: WebSocket,
@@ -110,8 +129,10 @@ export function initWebSocketService(server: HttpServer): WebSocketServer {
                 const checks: Array<(message: Uint8Array) => boolean> = [];
                 if (grant.readOnly) checks.push(isReadOnlyMessage);
                 if (room.startsWith("presence:")) {
-                    checks.push((message) =>
-                        isOwnPresence(message, grant.userId),
+                    checks.push(
+                        createPresenceGuard(grant.userId, (clientId) =>
+                            isClaimedElsewhere(room, conn, clientId),
+                        ),
                     );
                 }
                 if (checks.length > 0) {

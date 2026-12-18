@@ -84,42 +84,70 @@ export function isReadOnlyMessage(message: Uint8Array): boolean {
 }
 
 /**
- * False when an awareness message carries a `presence` state that names
- * anyone but `userId` (the ticket's user), or does not decode. Every other
- * message passes, for the other checks to judge.
+ * A per-connection check for presence rooms: each connection may publish
+ * awareness for one client id only, the first one it announces with a
+ * `presence` naming the ticket's user (and that no other connection in the
+ * room controls), and only with that user's presence (or null, when it
+ * leaves). Any message that touches another client id or names someone else
+ * is dropped whole.
  *
- * Presence rooms use it so nobody can publish a teammate's status. Clients
- * also echo the states they received; those name other users and are
- * dropped too, which costs nothing, since the server already relays each
+ * Without it a client could take over a teammate's entry (reuse their client
+ * id with a higher clock) or publish a teammate's status. Clients also echo
+ * the states they received from others; those touch other client ids and
+ * are dropped too, which costs nothing, since the server already relays each
  * client's own update to everyone.
  */
-export function isOwnPresence(message: Uint8Array, userId: string): boolean {
-    try {
-        const decoder = decoding.createDecoder(message);
-        if (decoding.readVarUint(decoder) !== MESSAGE_AWARENESS) return true;
+export function createPresenceGuard(
+    userId: string,
+    isClaimedElsewhere: (clientId: number) => boolean,
+): (message: Uint8Array) => boolean {
+    let ownClientId: number | null = null;
 
-        const update = decoding.createDecoder(
-            decoding.readVarUint8Array(decoder),
-        );
-        const count = decoding.readVarUint(update);
-        for (let i = 0; i < count; i++) {
-            decoding.readVarUint(update); // clientID
-            decoding.readVarUint(update); // clock
-            const state = JSON.parse(decoding.readVarString(update)) as {
-                presence?: { userId?: unknown };
-            } | null;
-            // null is a client leaving; it names nobody
-            if (
-                state?.presence !== undefined &&
-                state.presence?.userId !== userId
-            ) {
-                return false;
+    return (message) => {
+        try {
+            const decoder = decoding.createDecoder(message);
+            if (decoding.readVarUint(decoder) !== MESSAGE_AWARENESS) {
+                return true;
             }
+
+            const update = decoding.createDecoder(
+                decoding.readVarUint8Array(decoder),
+            );
+            const count = decoding.readVarUint(update);
+            const entries: Array<{ clientId: number; own: boolean | null }> =
+                [];
+            for (let i = 0; i < count; i++) {
+                const clientId = decoding.readVarUint(update);
+                decoding.readVarUint(update); // clock
+                const state = JSON.parse(decoding.readVarString(update)) as {
+                    presence?: { userId?: unknown };
+                } | null;
+                // null: the client leaving; true: this user's presence
+                entries.push({
+                    clientId,
+                    own:
+                        state === null
+                            ? null
+                            : state.presence?.userId === userId,
+                });
+            }
+
+            for (const entry of entries) {
+                if (entry.own === false) return false;
+                if (
+                    ownClientId === null &&
+                    entry.own === true &&
+                    !isClaimedElsewhere(entry.clientId)
+                ) {
+                    ownClientId = entry.clientId;
+                }
+                if (entry.clientId !== ownClientId) return false;
+            }
+            return true;
+        } catch {
+            return false;
         }
-        return true;
-    } catch {
-        return false;
-    }
+    };
 }
 
 /**
