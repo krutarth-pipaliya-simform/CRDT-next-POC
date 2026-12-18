@@ -202,7 +202,7 @@ Every page of the product is built in Paddock: off-white paper, olive ink, one a
 
 15. **Zustand State Management**
     - **Kanban board store** (`src/features/task/stores/board-store.ts`): the optimistic task list, search query, open-task and create dialogs, and the drag preview (`dragItems`, `overColumn`, start snapshot) with their actions (`placeTask` / `restorePlacement` for the move and its rollback). Created per mounted board by `BoardStoreProvider` and seeded from the server-rendered tasks, so the toolbar and dialogs read it with selectors instead of receiving callbacks.
-    - **Notification store** (`src/features/notification/stores/notification-store.ts`): one inbox (list, unread count, stream status) shared by the header bell and the activity feed, provided by the dashboard layout. The bell owns the single SSE connection and the one router refresher; the feed only reads the store.
+    - **Notification store** (`src/features/notification/stores/notification-store.ts`): one inbox (list, unread count, stream status) shared by the header bell and the activity feed, provided by `NotificationInboxProvider` in every layout that renders `SiteHeader` (dashboard and content pages). The bell owns the single SSE connection and the one router refresher; the feed only reads the store.
     - **Shell UI store** (`src/stores/shell-ui-store.ts`): which header panel (notifications, account menu, workspace switcher, full-screen menu) is open, so opening one closes the others. Client-only UI state, so it is a plain module store.
     - Stores use selectors, keep their actions inside, and enable `devtools` in development only. See "State Management (Zustand)" in `AGENTS.md` for the rules.
 
