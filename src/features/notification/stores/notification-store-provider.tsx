@@ -34,6 +34,13 @@ export function notificationSignature(
 export interface NotificationStoreProviderProps {
     initialNotifications: NotificationPayload[];
     initialUnreadCount: number;
+    /**
+     * When the server read the inbox, and whether it held every row. With
+     * these, a later server render also removes rows the server deleted;
+     * without them it only adds and updates.
+     */
+    inboxAsOf?: string;
+    inboxComplete?: boolean;
     children: ReactNode;
 }
 
@@ -44,6 +51,8 @@ export interface NotificationStoreProviderProps {
 export function NotificationStoreProvider({
     initialNotifications,
     initialUnreadCount,
+    inboxAsOf,
+    inboxComplete = false,
     children,
 }: NotificationStoreProviderProps) {
     const [store] = useState(() =>
@@ -65,10 +74,27 @@ export function NotificationStoreProvider({
         );
         if (signature === seededRef.current) return;
         seededRef.current = signature;
+        if (inboxAsOf) {
+            store.getState().reconcileFromServer(
+                {
+                    notifications: initialNotifications,
+                    asOf: inboxAsOf,
+                    complete: inboxComplete,
+                },
+                initialUnreadCount,
+            );
+            return;
+        }
         store
             .getState()
             .mergeFromServer(initialNotifications, initialUnreadCount);
-    }, [initialNotifications, initialUnreadCount, store]);
+    }, [
+        inboxAsOf,
+        inboxComplete,
+        initialNotifications,
+        initialUnreadCount,
+        store,
+    ]);
 
     return (
         <NotificationStoreContext.Provider value={store}>

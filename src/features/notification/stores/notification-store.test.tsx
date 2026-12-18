@@ -10,6 +10,7 @@ import {
     createNotificationStore,
     mergeNotifications,
     NOTIFICATION_STORE_LIMIT,
+    reconcileNotifications,
 } from "@/features/notification/stores/notification-store";
 import {
     notificationSignature,
@@ -293,5 +294,148 @@ describe("NotificationStoreProvider", () => {
             renderHook(() => useNotificationStore((s) => s.status)),
         ).toThrow("useNotificationStore must be used within");
         spy.mockRestore();
+    });
+});
+
+describe("reconcileNotifications", () => {
+    const asOf = "2026-01-10T00:00:00Z";
+
+    it("drops a held row the server no longer has inside its window", () => {
+        const current = [
+            n("kept", "2026-01-05T00:00:00Z"),
+            n("deleted", "2026-01-04T00:00:00Z"),
+            n("oldest", "2026-01-02T00:00:00Z"),
+        ];
+        const result = reconcileNotifications(current, {
+            notifications: [
+                n("kept", "2026-01-05T00:00:00Z"),
+                n("oldest", "2026-01-02T00:00:00Z"),
+            ],
+            asOf,
+            complete: false,
+        });
+        expect(result.map((item) => item.id)).toEqual(["kept", "oldest"]);
+    });
+
+    it("keeps a row tied with the snapshot's oldest: the limit may have cut it", () => {
+        const result = reconcileNotifications(
+            [n("tied", "2026-01-02T00:00:00Z"), n("a", "2026-01-05T00:00:00Z")],
+            {
+                notifications: [
+                    n("a", "2026-01-05T00:00:00Z"),
+                    n("oldest", "2026-01-02T00:00:00Z"),
+                ],
+                asOf,
+                complete: false,
+            },
+        );
+        expect(result.map((item) => item.id)).toContain("tied");
+    });
+
+    it("keeps a row stamped just before the read: it may not have committed", () => {
+        const result = reconcileNotifications(
+            [n("racing", "2026-01-09T23:59:58Z")],
+            { notifications: [], asOf, complete: true },
+        );
+        expect(result.map((item) => item.id)).toEqual(["racing"]);
+    });
+
+    it("keeps rows newer than the read: they came over the stream", () => {
+        const result = reconcileNotifications(
+            [
+                n("streamed", "2026-01-10T00:00:05Z"),
+                n("a", "2026-01-05T00:00:00Z"),
+            ],
+            {
+                notifications: [n("a", "2026-01-05T00:00:00Z")],
+                asOf,
+                complete: true,
+            },
+        );
+        expect(result.map((item) => item.id)).toEqual(["streamed", "a"]);
+    });
+
+    it("keeps rows older than an incomplete snapshot's window", () => {
+        const result = reconcileNotifications(
+            [n("history", "2025-12-01T00:00:00Z")],
+            {
+                notifications: [n("a", "2026-01-05T00:00:00Z")],
+                asOf,
+                complete: false,
+            },
+        );
+        expect(result.map((item) => item.id)).toEqual(["a", "history"]);
+    });
+
+    it("drops everything the server lacks when its inbox is complete", () => {
+        const result = reconcileNotifications(
+            [
+                n("gone", "2025-12-01T00:00:00Z"),
+                n("gone2", "2026-01-09T00:00:00Z"),
+            ],
+            { notifications: [], asOf, complete: true },
+        );
+        expect(result).toEqual([]);
+    });
+
+    it("keeps everything when an incomplete snapshot is empty", () => {
+        const result = reconcileNotifications(
+            [n("a", "2026-01-05T00:00:00Z")],
+            { notifications: [], asOf, complete: false },
+        );
+        expect(result.map((item) => item.id)).toEqual(["a"]);
+    });
+
+    it("lets the server's copy of a row win", () => {
+        const result = reconcileNotifications(
+            [n("a", "2026-01-05T00:00:00Z", { readAt: null })],
+            {
+                notifications: [
+                    n("a", "2026-01-05T00:00:00Z", {
+                        readAt: "2026-01-06T00:00:00Z",
+                    }),
+                ],
+                asOf,
+                complete: true,
+            },
+        );
+        expect(result[0]?.readAt).toBe("2026-01-06T00:00:00Z");
+    });
+});
+
+describe("NotificationStoreProvider reconciliation", () => {
+    it("removes a row the server deleted when the inbox is re-rendered", () => {
+        const first = [
+            n("a", "2026-01-05T00:00:00Z"),
+            n("b", "2026-01-04T00:00:00Z"),
+        ];
+        let api: ReturnType<typeof useNotificationStoreApi> | null = null;
+        function Grab() {
+            api = useNotificationStoreApi();
+            return null;
+        }
+        const { rerender } = render(
+            <NotificationStoreProvider
+                initialNotifications={first}
+                initialUnreadCount={2}
+                inboxAsOf="2026-01-10T00:00:00Z"
+                inboxComplete
+            >
+                <Grab />
+            </NotificationStoreProvider>,
+        );
+        rerender(
+            <NotificationStoreProvider
+                initialNotifications={[first[0]!]}
+                initialUnreadCount={1}
+                inboxAsOf="2026-01-10T00:01:00Z"
+                inboxComplete
+            >
+                <Grab />
+            </NotificationStoreProvider>,
+        );
+        const state = api!.getState();
+        expect(state.notifications.map((item) => item.id)).toEqual(["a"]);
+        expect(state.unreadCount).toBe(1);
     });
 });

@@ -1,0 +1,160 @@
+import {
+    createSseResponse,
+    formatSseEvent,
+    type SseChannel,
+} from "@/lib/sse-stream";
+
+const decoder = new TextDecoder();
+
+async function readChunk(reader: ReadableStreamDefaultReader<Uint8Array>) {
+    const { value, done } = await reader.read();
+    return done ? null : decoder.decode(value);
+}
+
+describe("formatSseEvent", () => {
+    it("writes one named event with a JSON data line", () => {
+        expect(formatSseEvent("ready", { a: 1 })).toBe(
+            'event: ready\ndata: {"a":1}\n\n',
+        );
+    });
+});
+
+describe("createSseResponse", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    function open(
+        overrides: Partial<Parameters<typeof createSseResponse>[0]> = {},
+    ) {
+        const controller = new AbortController();
+        const unsubscribe = jest.fn();
+        let channel: SseChannel | null = null;
+        const response = createSseResponse({
+            signal: controller.signal,
+            ready: { ok: true },
+            subscribe: (c) => {
+                channel = c;
+                return unsubscribe;
+            },
+            heartbeatMs: 1000,
+            ...overrides,
+        });
+        return {
+            response,
+            controller,
+            unsubscribe,
+            channel: () => channel!,
+            reader: response.body!.getReader(),
+        };
+    }
+
+    it("sends SSE headers and an opening ready frame", async () => {
+        const { response, reader } = open();
+        expect(response.headers.get("Content-Type")).toContain(
+            "text/event-stream",
+        );
+        expect(await readChunk(reader)).toBe(
+            formatSseEvent("ready", { ok: true }),
+        );
+    });
+
+    it("forwards what the source sends", async () => {
+        const { reader, channel } = open();
+        await readChunk(reader);
+        channel().send("notification", { id: "n1" });
+        expect(await readChunk(reader)).toBe(
+            formatSseEvent("notification", { id: "n1" }),
+        );
+    });
+
+    it("writes heartbeats and runs onHeartbeat", async () => {
+        const onHeartbeat = jest.fn();
+        const { reader } = open({ onHeartbeat });
+        await readChunk(reader);
+        jest.advanceTimersByTime(1000);
+        expect(await readChunk(reader)).toMatch(/^: heartbeat \d+\n\n$/);
+        expect(onHeartbeat).toHaveBeenCalledTimes(1);
+    });
+
+    it("tears down once when the request aborts", async () => {
+        const onHeartbeat = jest.fn();
+        const { reader, controller, unsubscribe } = open({ onHeartbeat });
+        await readChunk(reader);
+        controller.abort();
+        controller.abort();
+        expect(unsubscribe).toHaveBeenCalledTimes(1);
+        expect(await readChunk(reader)).toBeNull();
+        jest.advanceTimersByTime(5000);
+        expect(onHeartbeat).not.toHaveBeenCalled();
+    });
+
+    it("tears down when the reader cancels without an abort", async () => {
+        const onHeartbeat = jest.fn();
+        const { reader, unsubscribe } = open({ onHeartbeat });
+        await readChunk(reader);
+        await reader.cancel();
+        expect(unsubscribe).toHaveBeenCalledTimes(1);
+        jest.advanceTimersByTime(5000);
+        expect(onHeartbeat).not.toHaveBeenCalled();
+    });
+
+    it("delivers a frame sent from onHeartbeat before closing (revocation)", async () => {
+        const { reader, unsubscribe } = open({
+            onHeartbeat: (channel) => {
+                channel.send("revoked", { id: "w1" });
+                channel.close();
+            },
+        });
+        await readChunk(reader);
+        jest.advanceTimersByTime(1000);
+        expect(await readChunk(reader)).toMatch(/^: heartbeat/);
+        expect(await readChunk(reader)).toBe(
+            formatSseEvent("revoked", { id: "w1" }),
+        );
+        expect(await readChunk(reader)).toBeNull();
+        expect(unsubscribe).toHaveBeenCalledTimes(1);
+    });
+
+    it("ignores sends that arrive after the stream closed", async () => {
+        const { reader, channel, controller } = open();
+        await readChunk(reader);
+        controller.abort();
+        expect(() => channel().send("late", {})).not.toThrow();
+        expect(await readChunk(reader)).toBeNull();
+    });
+
+    it("tears down when the source closes the channel", async () => {
+        const { reader, unsubscribe, channel } = open();
+        await readChunk(reader);
+        channel().send("revoked", {});
+        channel().close();
+        expect(unsubscribe).toHaveBeenCalledTimes(1);
+        expect(await readChunk(reader)).toBe(formatSseEvent("revoked", {}));
+        expect(await readChunk(reader)).toBeNull();
+    });
+
+    it("never subscribes when the request is already aborted", () => {
+        const controller = new AbortController();
+        controller.abort();
+        const subscribe = jest.fn(() => jest.fn());
+        createSseResponse({
+            signal: controller.signal,
+            ready: {},
+            subscribe,
+        });
+        expect(subscribe).not.toHaveBeenCalled();
+    });
+
+    it("unsubscribes at once when subscribe closes the channel itself", () => {
+        const unsubscribe = jest.fn();
+        createSseResponse({
+            signal: new AbortController().signal,
+            ready: {},
+            subscribe: (channel) => {
+                channel.close();
+                return unsubscribe;
+            },
+        });
+        expect(unsubscribe).toHaveBeenCalledTimes(1);
+    });
+});

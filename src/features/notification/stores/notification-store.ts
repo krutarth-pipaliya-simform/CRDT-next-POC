@@ -34,6 +34,12 @@ export interface NotificationActions {
         notifications: NotificationPayload[],
         unreadCount?: number,
     ) => void;
+    /**
+     * Adopt the server-rendered inbox as the truth for the window it covers:
+     * like `mergeFromServer`, but rows inside that window the server no
+     * longer has (deleted with their task, document or workspace) are dropped.
+     */
+    reconcileFromServer: (snapshot: InboxSnapshot, unreadCount: number) => void;
     /** A notification pushed over the stream. */
     receive: (notification: NotificationPayload) => void;
     setStatus: (status: StreamStatus) => void;
@@ -61,6 +67,56 @@ export function mergeNotifications(
             a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0,
         )
         .slice(0, limit);
+}
+
+/**
+ * Rows this close to the read are never dropped: their timestamp may predate
+ * a commit the read did not see. A row really deleted that recently goes at
+ * the next render.
+ */
+export const RECONCILE_MARGIN_MS = 5_000;
+
+/** The bell's server-rendered inbox and the window it is complete for. */
+export interface InboxSnapshot {
+    notifications: NotificationPayload[];
+    /** When the server started reading; anything newer may postdate it. */
+    asOf: string;
+    /** True when the inbox held fewer rows than its limit: nothing older exists. */
+    complete: boolean;
+}
+
+/**
+ * The server's inbox wins for the window it covers. A held row the snapshot
+ * lacks is dropped when it is older than `asOf` less a margin (so it had
+ * committed when the server read: `createdAt` is stamped before the insert)
+ * and falls strictly inside the snapshot's range: newer than its oldest row
+ * (a row tied with it may simply have been cut by the limit), or anywhere when
+ * the snapshot is complete. Newer rows came over the stream after the read and
+ * stay; older ones lie beyond the bell's window (another workspace's activity
+ * history) and stay too.
+ */
+export function reconcileNotifications(
+    current: NotificationPayload[],
+    snapshot: InboxSnapshot,
+    limit: number = NOTIFICATION_STORE_LIMIT,
+): NotificationPayload[] {
+    const onServer = new Set(snapshot.notifications.map((item) => item.id));
+    const oldest = snapshot.notifications.reduce<string | null>(
+        (min, item) =>
+            min === null || item.createdAt < min ? item.createdAt : min,
+        null,
+    );
+    const settled = Date.parse(snapshot.asOf) - RECONCILE_MARGIN_MS;
+    const covered = (item: NotificationPayload) =>
+        Date.parse(item.createdAt) < settled &&
+        (snapshot.complete ||
+            (oldest !== null &&
+                Date.parse(item.createdAt) > Date.parse(oldest)));
+
+    const kept = current.filter(
+        (item) => onServer.has(item.id) || !covered(item),
+    );
+    return mergeNotifications(kept, snapshot.notifications, limit);
 }
 
 export interface NotificationSeed {
@@ -95,6 +151,19 @@ export function createNotificationStore(seed: NotificationSeed) {
                         }),
                         undefined,
                         "mergeFromServer",
+                    ),
+
+                reconcileFromServer: (snapshot, unreadCount) =>
+                    set(
+                        (s) => ({
+                            notifications: reconcileNotifications(
+                                s.notifications,
+                                snapshot,
+                            ),
+                            unreadCount,
+                        }),
+                        undefined,
+                        "reconcileFromServer",
                     ),
 
                 receive: (notification) =>
