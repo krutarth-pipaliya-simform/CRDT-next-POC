@@ -8,7 +8,13 @@ import { DisplayHeading } from "@/components/paddock/display-heading";
 import { NotchedCard } from "@/components/paddock/notched-card";
 import { PaddockStatTile } from "@/components/paddock/paddock-stat-tile";
 import { PlanBadge } from "@/features/billing/components/plan-badge";
-import { planAllowsRange } from "@/features/billing/lib/plans";
+import {
+    cheapestPlanWithPerk,
+    planAllowsRange,
+    planHasPerk,
+    PLANS,
+    type PlanPerk,
+} from "@/features/billing/lib/plans";
 import { getWorkspaceSubscription } from "@/features/billing/queries/get-workspace-subscription";
 import { AnalyticsFilters } from "@/features/dashboard/components/analytics-filters";
 import { AnalyticsRangeTabs } from "@/features/dashboard/components/analytics-range-tabs";
@@ -67,6 +73,10 @@ export default async function AnalyticsPage({
     // plan falls back to the included window rather than serving paid history.
     const plan = subscription.effectivePlan;
     const rangeLocked = !planAllowsRange(plan, requestedRange);
+    // Paid reporting perks: a locked chart is never rendered, so its data
+    // never reaches the browser.
+    const showPriorityMix = planHasPerk(plan, "priorityMix");
+    const showLeaderboard = planHasPerk(plan, "contributorLeaderboard");
     const range = rangeLocked ? "7d" : requestedRange;
 
     const analytics = await getWorkspaceAnalytics(workspaceId, range, filters);
@@ -271,9 +281,17 @@ export default async function AnalyticsPage({
                                     description="How the board is weighted"
                                     className="flex-[1_1_20rem]"
                                 >
-                                    <PriorityBars
-                                        slices={analytics.priorityBreakdown}
-                                    />
+                                    {showPriorityMix ? (
+                                        <PriorityBars
+                                            slices={analytics.priorityBreakdown}
+                                        />
+                                    ) : (
+                                        <LockedChart
+                                            perk="priorityMix"
+                                            workspaceId={workspaceId}
+                                            testId="chart-priority-locked"
+                                        />
+                                    )}
                                 </ChartCard>
                             ) : null}
 
@@ -283,7 +301,13 @@ export default async function AnalyticsPage({
                                     description="Completed vs open per assignee"
                                     className="flex-[1_1_20rem]"
                                 >
-                                    {analytics.contributors.length > 0 ? (
+                                    {!showLeaderboard ? (
+                                        <LockedChart
+                                            perk="contributorLeaderboard"
+                                            workspaceId={workspaceId}
+                                            testId="chart-contributors-locked"
+                                        />
+                                    ) : analytics.contributors.length > 0 ? (
                                         <ContributorBars
                                             contributors={
                                                 analytics.contributors
@@ -318,5 +342,30 @@ export default async function AnalyticsPage({
                 </div>
             )}
         </main>
+    );
+}
+
+interface LockedChartProps {
+    perk: PlanPerk;
+    workspaceId: string;
+    testId: string;
+}
+
+/** Stands in for a chart the workspace's plan does not include. */
+function LockedChart({ perk, workspaceId, testId }: LockedChartProps) {
+    return (
+        <p
+            className="m-0 py-10 text-center text-sm text-paddock-night-subtle"
+            data-testid={testId}
+        >
+            Part of {PLANS[cheapestPlanWithPerk(perk)].name} —{" "}
+            <Link
+                href={`/${workspaceId}/settings/billing`}
+                className="font-semibold text-paddock-night-fg underline underline-offset-2"
+            >
+                upgrade this workspace
+            </Link>
+            .
+        </p>
     );
 }
