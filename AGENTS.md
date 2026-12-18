@@ -279,7 +279,7 @@ All TypeScript/React source files MUST strictly follow these ordering and naming
 - **CI installs with `npm ci --legacy-peer-deps`**; the collab server (`server/`) uses plain `npm ci`. Workflows: `.github/workflows/ci.yml`, `cd.yml`; full reference in `docs/ci-cd.md`.
 - **New required env vars go in three places**: the `env` block of `ci.yml`, the builder stage of `Dockerfile` (`src/lib/env.ts` has no skip switch, so build needs placeholders) and `docker-compose.yml`. Optional integrations (Stripe, OAuth, SMTP, Sentry) stay unconfigured in CI.
 - **CI contract with Jest**: `npm test` runs unit tests and `npm run test:coverage` writes `coverage/lcov.info`, which the Sonar job consumes (`sonar-project.properties`). Keep both.
-- **`NEXT_PUBLIC_*` are Docker build args** (inlined at build), never runtime env. `next.config.ts` keeps `output: "standalone"`.
+- **`NEXT_PUBLIC_*` are Docker build args** (inlined at build), never runtime env. `next.config.ts` keeps `output: "standalone"` for every build except Vercel's (`process.env.VERCEL`), whose adapter fails with standalone output.
 - **A new `NEXT_PUBLIC_*` variable gets an `ARG`/`ENV` pair in the Dockerfile `builder` stage, a `build-args` line in `cd.yml` and in `docker-compose.yml`.** Without them it is silently undefined in every image (as `NEXT_PUBLIC_SENTRY_DSN` was).
 - **`APP_URL` is required wherever the app runs with `NODE_ENV=production`** (compose enforces it with `:?`); `getAppUrl()` throws without it.
 - **Uploads need a volume**: `storage/` is written at runtime; mount `/app/storage`. Containers set `AUTH_TRUST_HOST=true` (Auth.js `UntrustedHost`).

@@ -75,7 +75,9 @@ It covers code smells, security hotspots/vulnerabilities and coverage.
 ## Docker images
 
 - `Dockerfile` (repo root): stages `deps`, `builder`, `tools`, `runner`.
-  `runner` is `output: "standalone"`, non-root (`node`), has a HEALTHCHECK
+  `runner` is `output: "standalone"` (every build except Vercel's, where
+  `process.env.VERCEL` turns it off because Vercel's build adapter fails with
+  it), non-root (`node`), has a HEALTHCHECK
   (`GET /login`) and `VOLUME /app/storage`.
 - `server/Dockerfile`: collab server (`tsc` build, prod deps only, HEALTHCHECK `/health`).
 - `NEXT_PUBLIC_COLLAB_WS_URL` and `NEXT_PUBLIC_SENTRY_DSN` are **build args**
