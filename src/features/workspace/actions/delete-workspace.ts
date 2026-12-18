@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/features/auth/lib/auth";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
+import { deleteUploadFolder } from "@/lib/upload-storage";
 
 export async function deleteWorkspaceAction(workspaceId: string) {
     const session = await auth();
@@ -22,6 +23,9 @@ export async function deleteWorkspaceAction(workspaceId: string) {
         await db.workspace.delete({
             where: { id: workspaceId },
         });
+        // The messages are gone with the workspace; their attachments are
+        // files on disk that no row points at any more.
+        await deleteUploadFolder(["chat", workspaceId]);
 
         revalidatePath("/dashboard");
     } catch {

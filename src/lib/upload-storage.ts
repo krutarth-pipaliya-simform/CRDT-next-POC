@@ -75,3 +75,22 @@ export async function deleteUpload(url: string | null): Promise<void> {
         console.error("[Upload storage] Failed to delete", url, error);
     }
 }
+
+/**
+ * Deletes a whole upload folder, such as one workspace's chat files. Unsafe
+ * or missing folders are ignored; a failure is logged, never thrown.
+ */
+export async function deleteUploadFolder(segments: string[]): Promise<void> {
+    const folderPath = resolveUploadPath(segments);
+    if (!folderPath) return;
+
+    try {
+        await fs.rm(folderPath, { recursive: true, force: true });
+    } catch (error) {
+        console.error(
+            "[Upload storage] Failed to delete folder",
+            segments.join("/"),
+            error,
+        );
+    }
+}
