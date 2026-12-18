@@ -7,6 +7,7 @@ import { docs, setupWSConnection } from "y-websocket/bin/utils";
 import { envConfig } from "../config/env.js";
 import type { CollabRoomSummary, CollabStatsResponse } from "../types/index.js";
 import {
+    isOwnPresence,
     isReadOnlyMessage,
     verifyCollabTicket,
     type CollabGrant,
@@ -38,11 +39,17 @@ function rejectUpgrade(socket: Duplex, status: number, reason: string): void {
 }
 
 /**
- * Drops document changes from a read-only client before y-websocket sees
- * them. Its own reads (sync step 1) and presence (awareness) still go through.
+ * Drops every incoming message `accept` refuses before y-websocket sees it.
  * Must run before `setupWSConnection`, which registers the message listener.
+ *
+ * Read-only clients keep their reads (sync step 1) and awareness but lose
+ * document changes (`isReadOnlyMessage`); in a presence room nobody may
+ * publish a state for another user (`isOwnPresence`).
  */
-function dropDocumentWrites(conn: WebSocket): void {
+function filterIncoming(
+    conn: WebSocket,
+    accept: (message: Uint8Array) => boolean,
+): void {
     const on = conn.on.bind(conn) as (
         event: string,
         listener: (...args: unknown[]) => void,
@@ -51,9 +58,7 @@ function dropDocumentWrites(conn: WebSocket): void {
     conn.on = ((event: string, listener: (...args: unknown[]) => void) => {
         if (event !== "message") return on(event, listener);
         return on(event, (data: unknown, ...rest: unknown[]) => {
-            if (!isReadOnlyMessage(new Uint8Array(data as ArrayBuffer))) {
-                return;
-            }
+            if (!accept(new Uint8Array(data as ArrayBuffer))) return;
             listener(data, ...rest);
         });
     }) as WebSocket["on"];
@@ -102,7 +107,18 @@ export function initWebSocketService(server: HttpServer): WebSocketServer {
             grant: CollabGrant,
         ) => {
             try {
-                if (grant.readOnly) dropDocumentWrites(conn);
+                const checks: Array<(message: Uint8Array) => boolean> = [];
+                if (grant.readOnly) checks.push(isReadOnlyMessage);
+                if (room.startsWith("presence:")) {
+                    checks.push((message) =>
+                        isOwnPresence(message, grant.userId),
+                    );
+                }
+                if (checks.length > 0) {
+                    filterIncoming(conn, (message) =>
+                        checks.every((check) => check(message)),
+                    );
+                }
                 setupWSConnection(conn, req, { docName: room, gc: true });
             } catch (err) {
                 console.error("[Collab WS] Connection setup error:", err);

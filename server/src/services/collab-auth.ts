@@ -84,6 +84,45 @@ export function isReadOnlyMessage(message: Uint8Array): boolean {
 }
 
 /**
+ * False when an awareness message carries a `presence` state that names
+ * anyone but `userId` (the ticket's user), or does not decode. Every other
+ * message passes, for the other checks to judge.
+ *
+ * Presence rooms use it so nobody can publish a teammate's status. Clients
+ * also echo the states they received; those name other users and are
+ * dropped too, which costs nothing, since the server already relays each
+ * client's own update to everyone.
+ */
+export function isOwnPresence(message: Uint8Array, userId: string): boolean {
+    try {
+        const decoder = decoding.createDecoder(message);
+        if (decoding.readVarUint(decoder) !== MESSAGE_AWARENESS) return true;
+
+        const update = decoding.createDecoder(
+            decoding.readVarUint8Array(decoder),
+        );
+        const count = decoding.readVarUint(update);
+        for (let i = 0; i < count; i++) {
+            decoding.readVarUint(update); // clientID
+            decoding.readVarUint(update); // clock
+            const state = JSON.parse(decoding.readVarString(update)) as {
+                presence?: { userId?: unknown };
+            } | null;
+            // null is a client leaving; it names nobody
+            if (
+                state?.presence !== undefined &&
+                state.presence?.userId !== userId
+            ) {
+                return false;
+            }
+        }
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/**
  * True when `header` is `Bearer <secret>`, compared in constant time.
  */
 export function hasBearerSecret(
