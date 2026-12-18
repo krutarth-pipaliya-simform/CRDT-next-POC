@@ -6,6 +6,7 @@ import {
 } from "@sentry/nextjs";
 
 import { readSentryConfig, SENTRY_DATA_COLLECTION } from "@/lib/sentry-config";
+import { SENTRY_SCRUB_HOOKS } from "@/lib/sentry-scrub";
 
 // `NEXT_PUBLIC_*` values are inlined into the bundle only when written out
 // literally, so they are read here and handed to the config parser.
@@ -47,6 +48,8 @@ if (config.dsn) {
         // No cookies, headers or bodies. Users are identified by id alone (see
         // `SentryScope`).
         dataCollection: SENTRY_DATA_COLLECTION,
+        // Invite links, reset/verify tokens and email addresses never leave.
+        ...SENTRY_SCRUB_HOOKS,
     });
 }
 
