@@ -310,7 +310,9 @@ test.describe("Workspace Management", () => {
         await page.goto(`/${ws.id}/settings/members`);
 
         // Member should be in the list
-        await expect(page.getByText("Invitee To Remove")).toBeVisible();
+        await expect(
+            page.getByText("Invitee To Remove", { exact: true }),
+        ).toBeVisible();
 
         // Click Remove button next to the member
         await page
