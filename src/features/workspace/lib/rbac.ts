@@ -6,17 +6,21 @@ import { auth } from "@/features/auth/lib/auth";
 import { requireUserId } from "@/features/auth/lib/session";
 import { db } from "@/lib/db";
 
-export const getWorkspaceRole = cache(async (workspaceId: string) => {
-    const session = await auth();
-    if (!session?.user?.id) {
-        return null;
-    }
-
+/**
+ * The role `userId` has in the workspace: their membership's role, GUEST for
+ * a public workspace they have not joined, otherwise null. Uncached and
+ * session-free, for code that runs outside a request render (an open SSE
+ * stream re-checking access); pages and actions use `getWorkspaceRole`.
+ */
+export async function getWorkspaceRoleForUser(
+    userId: string,
+    workspaceId: string,
+): Promise<Role | null> {
     const [member, workspace] = await Promise.all([
         db.workspaceMember.findFirst({
             where: {
                 workspaceId,
-                userId: session.user.id,
+                userId,
             },
         }),
         db.workspace.findUnique({
@@ -35,6 +39,15 @@ export const getWorkspaceRole = cache(async (workspaceId: string) => {
     }
 
     return null;
+}
+
+export const getWorkspaceRole = cache(async (workspaceId: string) => {
+    const session = await auth();
+    if (!session?.user?.id) {
+        return null;
+    }
+
+    return getWorkspaceRoleForUser(session.user.id, workspaceId);
 });
 
 export async function verifyWorkspaceRole(

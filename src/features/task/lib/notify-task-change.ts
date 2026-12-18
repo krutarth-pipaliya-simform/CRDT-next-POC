@@ -1,5 +1,6 @@
 import type { TaskStatus } from "@prisma/client";
 
+import { recordActivity } from "@/features/activity/lib/record-activity";
 import { notify } from "@/features/notification/lib/notify";
 
 import type { TaskWithAssignee } from "../types";
@@ -14,7 +15,7 @@ export interface NotifyTaskChangeInput {
 }
 
 /**
- * Emits the notifications a task mutation implies.
+ * Emits the notifications and workspace activity a task mutation implies.
  *
  * Shared by every task write path so a task reaching `DONE` — or landing on someone's
  * plate — is announced identically whether it came from the detail dialog or a drag.
@@ -27,6 +28,19 @@ export async function notifyTaskChange({
 }: NotifyTaskChangeInput): Promise<void> {
     const assigneeUserId = task.assignee?.userId ?? null;
     const href = `/${task.workspaceId}/tasks`;
+
+    if (assigneeUserId && assigneeUserId !== previousAssigneeUserId) {
+        await recordActivity({
+            workspaceId: task.workspaceId,
+            kind: "TASK_ASSIGNED",
+            actorId,
+            subject: task.title,
+            targetId: task.id,
+            detail:
+                task.assignee?.user.name || task.assignee?.user.email || null,
+            href,
+        });
+    }
 
     // Only announce a genuinely new assignee, and never to the person who did it
     if (
@@ -46,6 +60,14 @@ export async function notifyTaskChange({
     }
 
     if (task.status === "DONE" && previousStatus !== "DONE") {
+        await recordActivity({
+            workspaceId: task.workspaceId,
+            kind: "TASK_COMPLETED",
+            actorId,
+            subject: task.title,
+            targetId: task.id,
+            href,
+        });
         await notify({
             type: "TASK_COMPLETED",
             title: `"${task.title}" was completed`,

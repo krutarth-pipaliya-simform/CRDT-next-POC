@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
+import { recordActivity } from "@/features/activity/lib/record-activity";
 import { notify } from "@/features/notification/lib/notify";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
@@ -112,6 +113,27 @@ export async function createTaskAction(
                 workspaceId,
                 actorId: session.user.id,
                 recipientIds: [task.assignee.userId],
+            });
+        }
+
+        await recordActivity({
+            workspaceId,
+            kind: "TASK_CREATED",
+            actorId: session.user.id,
+            subject: task.title,
+            href: `/${workspaceId}/tasks`,
+            targetId: task.id,
+        });
+        if (task.assignee) {
+            await recordActivity({
+                workspaceId,
+                kind: "TASK_ASSIGNED",
+                actorId: session.user.id,
+                subject: task.title,
+                detail:
+                    task.assignee.user.name || task.assignee.user.email || null,
+                href: `/${workspaceId}/tasks`,
+                targetId: task.id,
             });
         }
 

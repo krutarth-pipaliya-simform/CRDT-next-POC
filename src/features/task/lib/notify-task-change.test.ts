@@ -1,10 +1,15 @@
+import { recordActivity } from "@/features/activity/lib/record-activity";
 import { notify } from "@/features/notification/lib/notify";
 import { notifyTaskChange } from "@/features/task/lib/notify-task-change";
 import type { TaskWithAssignee } from "@/features/task/types";
 
 jest.mock("@/features/notification/lib/notify", () => ({ notify: jest.fn() }));
+jest.mock("@/features/activity/lib/record-activity", () => ({
+    recordActivity: jest.fn(),
+}));
 
 const mockNotify = jest.mocked(notify);
+const mockRecord = jest.mocked(recordActivity);
 
 function task(overrides: {
     status?: TaskWithAssignee["status"];
@@ -121,5 +126,57 @@ describe("notifyTaskChange", () => {
             "TASK_ASSIGNED",
             "TASK_COMPLETED",
         ]);
+    });
+});
+
+describe("notifyTaskChange activity", () => {
+    it("records an assignment, even when you assign yourself", async () => {
+        await notifyTaskChange({
+            task: task({ assigneeUserId: "u1" }),
+            previousStatus: "TODO",
+            previousAssigneeUserId: null,
+            actorId: "u1",
+        });
+
+        expect(mockRecord).toHaveBeenCalledWith({
+            workspaceId: "w1",
+            kind: "TASK_ASSIGNED",
+            actorId: "u1",
+            subject: "Write docs",
+            detail: "N",
+            href: "/w1/tasks",
+            targetId: "t1",
+        });
+    });
+
+    it("records a task reaching Done once, not a move within Done", async () => {
+        await notifyTaskChange({
+            task: task({ status: "DONE" }),
+            previousStatus: "REVIEW",
+            previousAssigneeUserId: null,
+            actorId: "u1",
+        });
+        expect(mockRecord).toHaveBeenCalledWith(
+            expect.objectContaining({ kind: "TASK_COMPLETED" }),
+        );
+
+        mockRecord.mockClear();
+        await notifyTaskChange({
+            task: task({ status: "DONE" }),
+            previousStatus: "DONE",
+            previousAssigneeUserId: null,
+            actorId: "u1",
+        });
+        expect(mockRecord).not.toHaveBeenCalled();
+    });
+
+    it("records nothing when the assignee stays the same", async () => {
+        await notifyTaskChange({
+            task: task({ assigneeUserId: "u2" }),
+            previousStatus: "TODO",
+            previousAssigneeUserId: "u2",
+            actorId: "u1",
+        });
+        expect(mockRecord).not.toHaveBeenCalled();
     });
 });

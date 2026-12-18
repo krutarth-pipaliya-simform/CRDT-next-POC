@@ -44,6 +44,7 @@ model User {
   chatReadCursors    ChatReadCursor[]
   notifications      Notification[] @relation("NotificationRecipient")
   notificationsActed Notification[] @relation("NotificationActor")
+  activityEvents     ActivityEvent[]
 }
 
 model Account {
@@ -140,6 +141,7 @@ model Workspace {
   messages    Message[]
   chatReadCursors ChatReadCursor[]
   notifications Notification[]
+  activityEvents ActivityEvent[]
   subscription Subscription?
 }
 
@@ -237,6 +239,37 @@ model ChatReadCursor {
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([workspaceId, userId])
+}
+
+/// What happened in a workspace, once per event (not per reader), for the
+/// workspace activity stream (FR-13). Written by `recordActivity`.
+enum ActivityKind {
+  DOCUMENT_CREATED
+  TASK_CREATED
+  TASK_ASSIGNED
+  TASK_COMPLETED
+  MEMBER_JOINED
+}
+
+model ActivityEvent {
+  id          String       @id @default(cuid())
+  kind        ActivityKind
+  workspaceId String
+  actorId     String?
+  /// What the event is about: a task or document title. Null for joins.
+  subject     String?
+  /// Extra detail, such as the assignee's name for TASK_ASSIGNED.
+  detail      String?
+  href        String?
+  /// The task or document id, so deleting it can delete its events (and title).
+  targetId    String?
+  createdAt   DateTime     @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actor     User?     @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
+  @@index([workspaceId, targetId])
 }
 
 model Notification {
