@@ -156,6 +156,7 @@ All TypeScript/React source files MUST strictly follow these ordering and naming
 - **Debounce Through `src/hooks/`.** Use `useDebouncedValue` / `useDebouncedCallback` (with `flushOnUnmount` for writes the user expects to land). A control that repeats a write (the priority badge) updates its label per click and saves the final target value once.
 - **The Editor Re-Renders on Selected State Only.** `useEditor` runs with `shouldRerenderOnTransaction: false`; anything that shows editor state reads it through `useEditorState` with a selector (toolbar and bubble menu share `selectFormatState`).
 - **Autosave Is Single-Flight.** `performSave` joins an in-flight save, clears the dirty flag only if no edit arrived during it, and flushes on unmount and on page hide.
+- **`SiteHeader` Needs The Inbox Provider.** A layout that renders `SiteHeader` must wrap it in `NotificationInboxProvider` (`src/features/notification/components/notification-inbox-provider.tsx`); a signed-in header renders the bell, which throws without the store.
 - **One Refresher per Page.** The header bell owns the notification stream (`useNotificationStream`) and refreshes the router (debounced); the activity feed reads the shared notification store and opens no stream of its own.
 
 ### State Management (Zustand) (Binding)
@@ -181,7 +182,7 @@ All TypeScript/React source files MUST strictly follow these ordering and naming
 
 - **One Storage Module**: Every read, write and delete under `storage/uploads` goes through `src/lib/upload-storage.ts` (`saveUpload`, `readUpload`, `deleteUpload`, `resolveUploadPath`), which rejects path segments that could escape the upload root. Do not call `fs` on upload paths from a feature.
 - **Uploads Ride Server Actions**: `serverActions.bodySizeLimit` in `next.config.ts` is 9 MB, sized for the 8 MB chat cap plus multipart overhead. Raise it with any larger cap, or the action fails before your code runs.
-- **Chat Files Are Private**: Files live at `chat/<workspaceId>/<uuid>.<ext>`. `/api/uploads/[...path]` serves a `chat/` path only to a signed-in caller with a role in the workspace of the message row whose `attachmentUrl` matches (401 signed out, 404 otherwise). Never link a chat file through `next/image` optimisation (it fetches without the session); use `unoptimized`. Other upload folders stay public.
+- **Chat Files Are Private**: Files live at `chat/<workspaceId>/<uuid>.<ext>`. `/api/uploads/[...path]` serves a `chat/` path only to a signed-in caller with a role in the workspace of the message row whose `attachmentUrl` matches (401 signed out, 404 otherwise). Never link a chat file through `next/image` optimisation (it fetches without the session); use `unoptimized`. Only `profiles` and `documents` are public (`PUBLIC_FOLDERS` in the route, exactly `<folder>/<file>`); a new upload folder is a 404 until the route serves it deliberately. Every upload response carries `nosniff` and `Content-Security-Policy: sandbox`, because it is user content on the app origin. Uploads take their stored extension from a server-side allow-list and check the bytes with `sniffAttachment`, never trusting `file.name` or `file.type` alone.
 - **One Allow-List, Checked Twice**: Allowed extensions, content types and the size cap live only in `CHAT_ATTACHMENT_KINDS` / `CHAT_ATTACHMENT_MAX_BYTES` (`src/schemas/chat.ts`). The composer and `sendMessageAction` share `chatAttachmentSchema`; the server then checks the bytes with `sniffAttachment` and stores the allow-list's content type, never the browser's. Do not add SVG or HTML: chat files are served from the app origin.
 - **Persist, Then Fan Out — Files Too**: The file is saved, then the `Message` row is written (deleting the file if the row fails), then the client appends to the `Y.Array`. A message may be attachment-only.
 - **CRDT Payloads Are Parsed**: Anything read from the chat room (`messages` array, `receipts` map) is parsed with `chatBroadcastSchema` / `chatReadReceiptSchema`; an entry that does not parse is dropped. Any client can write to the room.
@@ -227,6 +228,8 @@ All TypeScript/React source files MUST strictly follow these ordering and naming
 - **Boundaries Report Once.** `RouteError` and `global-error.tsx` call `reportBoundaryError`, which skips errors with a `digest` (already captured by `onRequestError`).
 - **No PII.** Sentry 11 has no `sendDefaultPii`; use `dataCollection` (`SENTRY_DATA_COLLECTION`). The user is the id only (`SentryScope`); never send an email or name. Do not add request bodies, headers or cookies to events.
 - **Config Is Read Through `src/lib/sentry-config.ts`.** `NEXT_PUBLIC_*` values must be spelled out literally in the client file so they are inlined; the parser never throws. `withSentryConfig` is imported from `@sentry/nextjs/config` in this major version.
+- **Scrub Before Send.** `SENTRY_SCRUB_HOOKS` (`src/lib/sentry-scrub.ts`) is spread into every `init` and redacts invite paths, `token`/`code` query values and email addresses in every string. A new secret that can appear in a URL (path segment or query) must be added to its patterns.
+- **The Tunnel Uses A Route Handler, Never A Plain Rewrite.** `src/app/sentry-tunnel/route.ts` must stay: without it the plugin falls back to a rewrite that forwards the session cookie to Sentry and relays to any Sentry project.
 - **The Tunnel Path Is Excluded From `proxy.ts`.** If `tunnelRoute` changes, change the matcher too. `/sentry-test` and `/api/sentry-test` are development-only and 404 in production.
 
 ### Server & Monorepo Build Isolation Convention (Binding)
@@ -240,7 +243,8 @@ All TypeScript/React source files MUST strictly follow these ordering and naming
 
 - **Reset Tokens Are Hashed and Namespaced**: password reset tokens live in `VerificationToken` with identifier `password-reset:<email>` and the SHA-256 of the emailed token; only `src/features/auth/lib/password-reset-tokens.ts` reads or writes them. Redemption claims the token with a conditional delete in the same transaction that sets the password.
 - **No Account Enumeration**: the forgot-password action answers the same way for unknown addresses, during the cooldown, and on success.
-- **Email Links Come From `APP_URL`**: `getAppUrl()` prefers `APP_URL` over the `Host` header. Set it in every deployed environment.
+- **Email Links Come From `APP_URL`**: `getAppUrl()` prefers `APP_URL` over the `Host` header, and in production it never reads the `Host` header (falls back to `VERCEL_URL`, else throws). Set it in every deployed environment.
+- **Task Assignees Must Belong To The Workspace**: `Task.assigneeId` points at a `WorkspaceMember` row, and the foreign key accepts any workspace's member. Every action that writes an assignee checks it with `isWorkspaceMember()` (`src/features/task/lib/assignee.ts`) first.
 - **Dev-Only Links Stay Dev-Only**: a reset link is returned to the browser only when `NODE_ENV !== "production"`, regardless of SMTP configuration.
 
 ### Kanban Columns (Binding)

@@ -7,6 +7,7 @@ import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
 import { updateTaskSchema } from "@/schemas/task";
 
+import { isWorkspaceMember } from "../lib/assignee";
 import { notifyTaskChange } from "../lib/notify-task-change";
 import type { TaskWithAssignee } from "../types";
 
@@ -66,6 +67,18 @@ export async function updateTaskAction(
         };
     }
 
+    const assignee =
+        assigneeId === undefined ? undefined : assigneeId?.trim() || null;
+    if (
+        assignee &&
+        !(await isWorkspaceMember(assignee, existing.workspaceId))
+    ) {
+        return {
+            success: false,
+            error: "The assignee is not a member of this workspace",
+        };
+    }
+
     try {
         let parsedDueDate: Date | null | undefined = undefined;
         if (dueDate !== undefined) {
@@ -86,9 +99,7 @@ export async function updateTaskAction(
                     : {}),
                 ...(status !== undefined ? { status } : {}),
                 ...(priority !== undefined ? { priority } : {}),
-                ...(assigneeId !== undefined
-                    ? { assigneeId: assigneeId?.trim() || null }
-                    : {}),
+                ...(assignee !== undefined ? { assigneeId: assignee } : {}),
                 ...(parsedDueDate !== undefined
                     ? { dueDate: parsedDueDate }
                     : {}),

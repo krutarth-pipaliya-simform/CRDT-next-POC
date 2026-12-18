@@ -16,6 +16,24 @@ const PUBLIC_CONTENT_TYPES: Record<string, string> = {
     avif: "image/avif",
 };
 
+/**
+ * Folders anyone may read: profile pictures and images embedded in documents,
+ * each stored as `<folder>/<file>`. Every other folder (chat, anything added
+ * later) is private unless it is served by its own branch above.
+ */
+const PUBLIC_FOLDERS = new Set(["profiles", "documents"]);
+
+/**
+ * Served files are user content on the app's origin. `nosniff` stops a
+ * browser from reading them as HTML, and the sandbox stops a file opened
+ * directly (an SVG with a script) from running anything. Images embedded with
+ * `<img>` are unaffected.
+ */
+const UNTRUSTED_CONTENT_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "sandbox; default-src 'none'",
+};
+
 function notFound() {
     return new NextResponse("Not Found", { status: 404 });
 }
@@ -69,8 +87,7 @@ async function serveChatFile(segments: string[]) {
             ),
             // Membership can be revoked, so a copy is revalidated before reuse
             "Cache-Control": "private, no-cache",
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "sandbox; default-src 'none'",
+            ...UNTRUSTED_CONTENT_HEADERS,
         },
     });
 }
@@ -85,6 +102,10 @@ export async function GET(
         return serveChatFile(segments);
     }
 
+    if (segments.length !== 2 || !PUBLIC_FOLDERS.has(segments[0])) {
+        return notFound();
+    }
+
     const file = await readUpload(segments);
     if (!file) return notFound();
 
@@ -96,6 +117,7 @@ export async function GET(
             "Content-Type":
                 PUBLIC_CONTENT_TYPES[extension] || "application/octet-stream",
             "Cache-Control": "public, max-age=31536000",
+            ...UNTRUSTED_CONTENT_HEADERS,
         },
     });
 }

@@ -134,10 +134,16 @@ const chatAuthorSchema = z.object({
     image: z.string().nullable(),
 });
 
-export const CHAT_ATTACHMENT_URL_PREFIX = "/api/uploads/chat/";
+/**
+ * The exact shape `send-message.ts` stores (`chat/<workspaceId>/<uuid>.<ext>`).
+ * A prefix check alone would let a forged room entry point an `<img>` or link
+ * at `/api/uploads/chat/../../<anything>` on this origin.
+ */
+const CHAT_ATTACHMENT_URL =
+    /^\/api\/uploads\/chat\/[A-Za-z0-9_-]+\/[A-Za-z0-9-]+\.[a-z0-9]+$/;
 
 const chatAttachmentPayloadSchema = z.object({
-    url: z.string().startsWith(CHAT_ATTACHMENT_URL_PREFIX),
+    url: z.string().regex(CHAT_ATTACHMENT_URL),
     name: z.string().min(1),
     type: z.string().min(1),
     size: z.number().int().nonnegative(),

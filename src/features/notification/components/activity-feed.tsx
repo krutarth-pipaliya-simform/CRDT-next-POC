@@ -15,7 +15,7 @@ import {
     useNotificationStore,
     useNotificationStoreApi,
 } from "../stores/notification-store-provider";
-import type { NotificationPayload } from "../types";
+import { ACTIVITY_FEED_LIMIT, type NotificationPayload } from "../types";
 
 import { NotificationItem } from "./notification-item";
 
@@ -54,12 +54,15 @@ export function ActivityFeed({
     }, [initialActivity, store]);
 
     // The store carries every workspace; this feed shows only the current
-    // one. Merging the props in the render keeps the first paint (and the
+    // one, so other workspaces' rows are dropped before the merge caps the
+    // list. Merging the props in the render keeps the first paint (and the
     // server render) complete before the effect above has run.
     const workspaceActivity = useMemo(
         () =>
-            mergeNotifications(initialActivity, stored).filter(
-                (item) => item.workspaceId === workspaceId,
+            mergeNotifications(
+                initialActivity,
+                stored.filter((item) => item.workspaceId === workspaceId),
+                ACTIVITY_FEED_LIMIT,
             ),
         [initialActivity, stored, workspaceId],
     );
