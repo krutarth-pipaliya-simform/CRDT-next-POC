@@ -1,34 +1,113 @@
 import type { IncomingMessage, Server as HttpServer } from "http";
+import type { Duplex } from "stream";
 import { WebSocketServer, type WebSocket } from "ws";
 // @ts-expect-error y-websocket/bin/utils has no separate type definitions
 import { docs, setupWSConnection } from "y-websocket/bin/utils";
 
+import { envConfig } from "../config/env.js";
 import type { CollabRoomSummary, CollabStatsResponse } from "../types/index.js";
+import {
+    isDocumentWrite,
+    verifyCollabTicket,
+    type CollabGrant,
+} from "./collab-auth.js";
 
 let wssInstance: WebSocketServer | null = null;
 
+/** The room a client asked for (`/<room>` or `?room=`) and its ticket. */
+function readUpgradeRequest(
+    req: IncomingMessage,
+): { room: string; token: string | null } | null {
+    try {
+        const url = new URL(req.url || "/", "http://collab.local");
+        const room =
+            url.searchParams.get("room") ||
+            decodeURIComponent(url.pathname.slice(1)) ||
+            "default";
+        return { room, token: url.searchParams.get("token") };
+    } catch {
+        return null;
+    }
+}
+
+function rejectUpgrade(socket: Duplex, status: number, reason: string): void {
+    socket.write(
+        `HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
+    );
+    socket.destroy();
+}
+
+/**
+ * Drops document changes from a read-only client before y-websocket sees
+ * them. Its own reads (sync step 1) and presence (awareness) still go through.
+ * Must run before `setupWSConnection`, which registers the message listener.
+ */
+function dropDocumentWrites(conn: WebSocket): void {
+    const on = conn.on.bind(conn) as (
+        event: string,
+        listener: (...args: unknown[]) => void,
+    ) => WebSocket;
+
+    conn.on = ((event: string, listener: (...args: unknown[]) => void) => {
+        if (event !== "message") return on(event, listener);
+        return on(event, (data: unknown, ...rest: unknown[]) => {
+            if (isDocumentWrite(new Uint8Array(data as ArrayBuffer))) return;
+            listener(data, ...rest);
+        });
+    }) as WebSocket["on"];
+}
+
+/**
+ * Accepts a WebSocket only with a ticket the app signed for that room
+ * (`verifyCollabTicket`); anything else is refused with 401 before the
+ * upgrade, so no room state is ever sent to it.
+ */
 export function initWebSocketService(server: HttpServer): WebSocketServer {
     if (wssInstance) {
         return wssInstance;
     }
 
-    const wss = new WebSocketServer({ server });
+    const wss = new WebSocketServer({ noServer: true });
 
-    wss.on("connection", (conn: WebSocket, req: IncomingMessage) => {
-        try {
-            const host = req.headers.host || "localhost";
-            const url = new URL(req.url || "/", `http://${host}`);
-            const docName =
-                url.searchParams.get("room") ||
-                url.pathname.slice(1) ||
-                "default";
-
-            setupWSConnection(conn, req, { docName, gc: true });
-        } catch (err) {
-            console.error("[Collab WS] Connection setup error:", err);
-            conn.close(1011, "Internal server error during session setup");
+    server.on("upgrade", (req: IncomingMessage, socket: Duplex, head) => {
+        const request = readUpgradeRequest(req);
+        if (!request) {
+            rejectUpgrade(socket, 400, "Bad Request");
+            return;
         }
+
+        const grant = verifyCollabTicket(
+            request.token,
+            request.room,
+            envConfig.collabSecret,
+        );
+        if (!grant) {
+            rejectUpgrade(socket, 401, "Unauthorized");
+            return;
+        }
+
+        wss.handleUpgrade(req, socket, head, (conn) => {
+            wss.emit("connection", conn, req, request.room, grant);
+        });
     });
+
+    wss.on(
+        "connection",
+        (
+            conn: WebSocket,
+            req: IncomingMessage,
+            room: string,
+            grant: CollabGrant,
+        ) => {
+            try {
+                if (grant.readOnly) dropDocumentWrites(conn);
+                setupWSConnection(conn, req, { docName: room, gc: true });
+            } catch (err) {
+                console.error("[Collab WS] Connection setup error:", err);
+                conn.close(1011, "Internal server error during session setup");
+            }
+        },
+    );
 
     wss.on("error", (err: Error) => {
         console.error(

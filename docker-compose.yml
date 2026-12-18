@@ -61,6 +61,8 @@ services:
       # app refuses to fall back to the request's Host header, so registration,
       # password reset and checkout fail without it.
       APP_URL: ${APP_URL:?set APP_URL in .env (the public URL of the app)}
+      # Signs collaboration room tickets; the collab service checks them.
+      COLLAB_SECRET: ${COLLAB_SECRET:?set COLLAB_SECRET in .env (shared with the collab server)}
       # Auth.js rejects unknown Host headers in production; the app sits behind
       # this port mapping or a reverse proxy, so trust it.
       AUTH_TRUST_HOST: "true"
@@ -82,6 +84,7 @@ services:
     environment:
       # Comma-separated origins allowed to connect; "*" is for local use only.
       CORS_ORIGIN: ${COLLAB_CORS_ORIGIN:-*}
+      COLLAB_SECRET: ${COLLAB_SECRET:?set COLLAB_SECRET in .env (shared with the app)}
 
 volumes:
   pgdata:
