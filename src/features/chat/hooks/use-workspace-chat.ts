@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 
+import { useCollabTicketRenewal } from "@/features/collab/hooks/use-collab-ticket-renewal";
+import { collabRooms, type CollabTicket } from "@/lib/collab-rooms";
 import { getUserColor } from "@/lib/presence";
 import { chatAttachmentKind, chatBroadcastSchema } from "@/schemas/chat";
 
@@ -40,6 +42,8 @@ export interface UseWorkspaceChatOptions {
     initialReadReceipts: ChatReadReceipt[];
     /** The reader is scrolled to the newest message, so it counts as seen. */
     isViewingLatest: boolean;
+    /** Signed by `getCollabTicketAction`; null means no live connection at all. */
+    collabTicket: CollabTicket | null;
 }
 
 export interface UseWorkspaceChatResult {
@@ -103,6 +107,7 @@ export function useWorkspaceChat({
     canPost,
     initialReadReceipts,
     isViewingLatest,
+    collabTicket,
 }: UseWorkspaceChatOptions): UseWorkspaceChatResult {
     const lastTypingSentRef = useRef<number>(0);
     const pendingRef = useRef<Map<string, PendingMessage>>(new Map());
@@ -121,14 +126,19 @@ export function useWorkspaceChat({
     const [ydoc] = useState<Y.Doc>(() => new Y.Doc());
 
     const [provider] = useState<WebsocketProvider | null>(() => {
-        if (typeof window === "undefined") return null;
+        // Without a ticket the server would refuse every attempt, and the
+        // provider retries forever; stay offline instead.
+        if (typeof window === "undefined" || !collabTicket) return null;
 
         try {
             return new WebsocketProvider(
                 resolveWebSocketUrl(),
-                `chat:${workspaceId}`,
+                collabRooms.chat(workspaceId),
                 ydoc,
-                { connect: false },
+                {
+                    connect: false,
+                    params: collabTicket ? { token: collabTicket.token } : {},
+                },
             );
         } catch (error) {
             console.warn(
@@ -139,11 +149,18 @@ export function useWorkspaceChat({
         }
     });
 
-    // Always starts at "connecting" so the server render and the first client render
-    // agree — the provider only exists in the browser, and the status effects below
-    // settle it within a tick of mounting
+    useCollabTicketRenewal(provider, collabTicket, {
+        kind: "chat",
+        workspaceId,
+    });
+
+    // Seeded from the ticket (a server prop, the same in both renders), never
+    // from the provider, which only exists in the browser; the status effects
+    // below settle it within a tick of mounting
     const [connectionStatus, setConnectionStatus] =
-        useState<ChatConnectionStatus>("connecting");
+        useState<ChatConnectionStatus>(
+            collabTicket ? "connecting" : "disconnected",
+        );
 
     const mergeBroadcasts = useCallback((incoming: ChatBroadcast[]) => {
         if (incoming.length === 0) return;

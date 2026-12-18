@@ -53,4 +53,6 @@ export interface AppEnvConfig {
     host: string;
     nodeEnv: "development" | "production" | "test";
     corsOrigins: string[];
+    /** Shared with the app, which signs the tickets this server checks. */
+    collabSecret: string;
 }

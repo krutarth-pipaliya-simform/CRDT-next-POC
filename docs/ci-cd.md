@@ -103,7 +103,7 @@ It covers code smells, security hotspots/vulnerabilities and coverage.
 ### Run locally
 
 ```bash
-cp .env.example .env        # set AUTH_SECRET; DATABASE_URL in .env is ignored by compose
+cp .env.example .env        # set AUTH_SECRET, APP_URL and COLLAB_SECRET; DATABASE_URL in .env is ignored by compose
 docker compose up --build   # app :3000, collab :1234, postgres internal
 ```
 
@@ -113,7 +113,7 @@ Optional compose variables: `APP_PORT`, `COLLAB_PORT`, `POSTGRES_*`,
 ### Deploy host prerequisites
 
 Docker + compose plugin; `$DEPLOY_PATH/.env` with `AUTH_SECRET`, `APP_URL`,
-`POSTGRES_PASSWORD` and any optional integrations; a TLS reverse proxy in front
+`COLLAB_SECRET`, `POSTGRES_PASSWORD` and any optional integrations; a TLS reverse proxy in front
 of ports 3000 and 1234 (the browser needs `wss://`). The deploy job copies
 `docker-compose.yml`, then runs `docker compose pull && up -d` with `APP_IMAGE`,
 `COLLAB_IMAGE`, `APP_TAG` set to the pushed sha images.

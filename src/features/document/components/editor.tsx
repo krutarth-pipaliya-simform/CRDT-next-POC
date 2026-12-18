@@ -46,6 +46,7 @@ import { ReadOnlyBanner } from "./read-only-banner";
 import { SaveStatusIndicator } from "./save-status-indicator";
 import { createSlashCommandExtension } from "./slash-menu/slash-command";
 import { TableControls } from "./table-controls";
+import type { CollabTicket } from "@/lib/collab-rooms";
 
 export interface CollaborativeEditorProps {
     document: DocumentDetail;
@@ -55,12 +56,18 @@ export interface CollaborativeEditorProps {
         image?: string | null;
     };
     workspaceId: string;
+    /** From `getCollabTicketAction`; null when it was refused. */
+    collabTicket: CollabTicket | null;
+    /** False for guests, who read the document but never edit it. */
+    canEdit: boolean;
 }
 
 export function CollaborativeEditor({
     document,
     currentUser,
     workspaceId,
+    collabTicket,
+    canEdit,
 }: CollaborativeEditorProps) {
     const [isImageDialogOpen, setIsImageDialogOpen] = useState(false);
 
@@ -83,6 +90,8 @@ export function CollaborativeEditor({
         initialTitle: document.title,
         initialContentBase64: document.contentBase64,
         currentUser,
+        collabTicket,
+        canEdit,
     });
 
     const userColor = useMemo(
