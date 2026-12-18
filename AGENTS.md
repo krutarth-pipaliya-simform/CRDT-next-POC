@@ -247,7 +247,7 @@ All TypeScript/React source files MUST strictly follow these ordering and naming
 - **No Account Enumeration**: the forgot-password action answers the same way for unknown addresses, during the cooldown, and on success.
 - **Email Links Come From `APP_URL`**: `getAppUrl()` prefers `APP_URL` over the `Host` header, and in production it never reads the `Host` header (falls back to `VERCEL_URL`, else throws). Set it in every deployed environment.
 - **Task Assignees Must Belong To The Workspace**: `Task.assigneeId` points at a `WorkspaceMember` row, and the foreign key accepts any workspace's member. Every action that writes an assignee checks it with `isWorkspaceMember()` (`src/features/task/lib/assignee.ts`) first.
-- **Dev-Only Links Stay Dev-Only**: a reset link is returned to the browser only when `NODE_ENV !== "production"`, regardless of SMTP configuration.
+- **Dev-Only Links Stay Dev-Only**: verification and reset links reach the browser only through `devOnlyLink` (`src/features/auth/lib/dev-link.ts`), i.e. only when `NODE_ENV !== "production"`, regardless of SMTP configuration. Production needs `EMAIL_SERVER_HOST`: `email.ts` throws instead of falling back to Ethereal.
 
 ### Kanban Columns (Binding)
 

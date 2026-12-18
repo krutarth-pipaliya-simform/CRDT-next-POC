@@ -1,5 +1,6 @@
 "use server";
 
+import { devOnlyLink } from "@/features/auth/lib/dev-link";
 import { sendPasswordResetEmail } from "@/features/auth/lib/email";
 import { createPasswordResetToken } from "@/features/auth/lib/password-reset-tokens";
 import { db } from "@/lib/db";
@@ -56,12 +57,7 @@ export async function requestPasswordResetAction(
         return {
             success: true,
             message: GENERIC_MESSAGE,
-            // Development only, like the verification quick link. Unlike that
-            // one it is never returned in production, even without SMTP: a
-            // reset link handed to whoever typed the address is an account
-            // takeover.
-            resetUrl:
-                process.env.NODE_ENV !== "production" ? resetUrl : undefined,
+            resetUrl: devOnlyLink(resetUrl),
         };
     } catch (error) {
         reportError("Request password reset error:", error);

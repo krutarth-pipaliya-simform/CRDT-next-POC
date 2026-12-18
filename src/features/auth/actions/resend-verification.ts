@@ -1,5 +1,6 @@
 "use server";
 
+import { devOnlyLink } from "@/features/auth/lib/dev-link";
 import { sendVerificationEmail } from "@/features/auth/lib/email";
 import { generateVerificationToken } from "@/features/auth/lib/tokens";
 import { db } from "@/lib/db";
@@ -59,11 +60,7 @@ export async function resendVerificationAction(
         return {
             success: true,
             message: "Verification email sent!",
-            verifyUrl:
-                process.env.NODE_ENV !== "production" ||
-                !process.env.EMAIL_SERVER_HOST
-                    ? verifyUrl
-                    : undefined,
+            verifyUrl: devOnlyLink(verifyUrl),
         };
     } catch (error) {
         reportError("Resend verification error:", error);
