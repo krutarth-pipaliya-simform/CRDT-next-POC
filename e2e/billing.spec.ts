@@ -388,6 +388,64 @@ test.describe("Billing & Analytics Dashboard", () => {
         expect(bytes.subarray(1, 4).toString()).toBe("PNG");
     });
 
+    test("filters task metrics by priority and assignee (FR-18)", async ({
+        page,
+    }) => {
+        await loginAs(page, adminEmail);
+        await page.goto(`/${freeWorkspaceId}/analytics`);
+        await expect(page.getByTestId("stat-completion-rate")).toContainText(
+            "33.3%",
+        );
+
+        // The only High task is done
+        await page.getByLabel("Priority", { exact: true }).selectOption("HIGH");
+        await expect(page).toHaveURL(
+            `/${freeWorkspaceId}/analytics?range=7d&priority=HIGH`,
+        );
+        await expect(page.getByTestId("stat-completion-rate")).toContainText(
+            "100%",
+        );
+        await expect(page.getByTestId("analytics-filter-note")).toContainText(
+            "Task numbers are filtered",
+        );
+        // Documents are never filtered
+        await expect(page.getByTestId("stat-documents")).toContainText("1");
+        // Switching range keeps the filter
+        await expect(
+            page.getByRole("link", { name: "Last 7 days" }),
+        ).toHaveAttribute(
+            "href",
+            `/${freeWorkspaceId}/analytics?range=7d&priority=HIGH`,
+        );
+
+        // High and unassigned: nothing matches
+        await page.getByLabel("Assignee", { exact: true }).selectOption("none");
+        await expect(page).toHaveURL(
+            `/${freeWorkspaceId}/analytics?range=7d&assignee=none&priority=HIGH`,
+        );
+        await expect(
+            page.getByRole("heading", { name: /No tasks match/ }),
+        ).toBeVisible();
+
+        // Unassigned alone: the one Urgent to-do, 0% done
+        await page.getByLabel("Priority", { exact: true }).selectOption("");
+        await expect(page).toHaveURL(
+            `/${freeWorkspaceId}/analytics?range=7d&assignee=none`,
+        );
+        await expect(page.getByTestId("stat-tasks-created")).toContainText(
+            "1 on the board",
+        );
+        await expect(page.getByTestId("stat-completion-rate")).toContainText(
+            "0%",
+        );
+
+        await page.getByRole("button", { name: "Clear filters" }).click();
+        await expect(page).toHaveURL(`/${freeWorkspaceId}/analytics?range=7d`);
+        await expect(page.getByTestId("stat-completion-rate")).toContainText(
+            "33.3%",
+        );
+    });
+
     test("locks longer history on Free and falls back to 7 days", async ({
         page,
     }) => {

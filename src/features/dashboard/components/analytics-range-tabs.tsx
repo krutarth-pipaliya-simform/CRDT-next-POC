@@ -3,7 +3,12 @@ import { Lock } from "lucide-react";
 
 import { PLANS, cheapestPlanWithRange } from "@/features/billing/lib/plans";
 import { cn } from "@/lib/cn";
-import { RANGE_LABELS, type AnalyticsRangeValue } from "@/schemas/analytics";
+import {
+    RANGE_LABELS,
+    analyticsHref,
+    type AnalyticsFilters,
+    type AnalyticsRangeValue,
+} from "@/schemas/analytics";
 import type { SubscriptionPlanValue } from "@/schemas/billing";
 
 export interface AnalyticsRangeTabsProps {
@@ -11,6 +16,8 @@ export interface AnalyticsRangeTabsProps {
     activeRange: AnalyticsRangeValue;
     /** Ranges outside this plan's allowance render disabled, tagged with the plan that unlocks them. */
     plan: SubscriptionPlanValue;
+    /** Task filters to keep when switching range (FR-18). */
+    filters?: AnalyticsFilters;
 }
 
 const RANGES: AnalyticsRangeValue[] = ["7d", "30d", "90d", "365d"];
@@ -29,6 +36,7 @@ export function AnalyticsRangeTabs({
     workspaceId,
     activeRange,
     plan,
+    filters = {},
 }: AnalyticsRangeTabsProps) {
     const allowed = PLANS[plan].analyticsRanges;
 
@@ -68,7 +76,7 @@ export function AnalyticsRangeTabs({
                 return (
                     <Link
                         key={range}
-                        href={`/${workspaceId}/analytics?range=${range}`}
+                        href={analyticsHref(workspaceId, { range, ...filters })}
                         aria-current={active ? "page" : undefined}
                         className={cn(
                             SEGMENT,

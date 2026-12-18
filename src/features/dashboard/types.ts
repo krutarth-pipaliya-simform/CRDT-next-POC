@@ -1,6 +1,9 @@
 import type { TaskPriority, TaskStatus } from "@prisma/client";
 
-import type { AnalyticsRangeValue } from "@/schemas/analytics";
+import type {
+    AnalyticsFilters,
+    AnalyticsRangeValue,
+} from "@/schemas/analytics";
 
 export interface AnalyticsTotals {
     tasks: number;
@@ -53,8 +56,18 @@ export interface ContributorStat {
     completed: number;
 }
 
+/** A choice in the analytics assignee filter. */
+export interface AssigneeOption {
+    memberId: string;
+    name: string;
+}
+
 export interface WorkspaceAnalytics {
     range: AnalyticsRangeValue;
+    /** The task filters these numbers were computed with (FR-18). */
+    filters: AnalyticsFilters;
+    /** Everyone on the workspace, for the assignee filter. */
+    assigneeOptions: AssigneeOption[];
     totals: AnalyticsTotals;
     activity: ActivityPoint[];
     memberGrowth: MemberGrowthPoint[];

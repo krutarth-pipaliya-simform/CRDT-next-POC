@@ -10,6 +10,7 @@ import { PaddockStatTile } from "@/components/paddock/paddock-stat-tile";
 import { PlanBadge } from "@/features/billing/components/plan-badge";
 import { planAllowsRange } from "@/features/billing/lib/plans";
 import { getWorkspaceSubscription } from "@/features/billing/queries/get-workspace-subscription";
+import { AnalyticsFilters } from "@/features/dashboard/components/analytics-filters";
 import { AnalyticsRangeTabs } from "@/features/dashboard/components/analytics-range-tabs";
 import { ChartCard } from "@/features/dashboard/components/chart-card";
 import {
@@ -54,8 +55,13 @@ export default async function AnalyticsPage({
         notFound();
     }
 
-    const { range: requestedRange } =
-        analyticsSearchParamsSchema.parse(rawSearchParams);
+    const {
+        range: requestedRange,
+        assignee,
+        priority,
+    } = analyticsSearchParamsSchema.parse(rawSearchParams);
+    const filters = { assignee, priority };
+    const filtered = Boolean(assignee || priority);
 
     // Entitlement is resolved on the server: a hand-typed ?range=90d on the Free
     // plan falls back to the included window rather than serving paid history.
@@ -63,7 +69,7 @@ export default async function AnalyticsPage({
     const rangeLocked = !planAllowsRange(plan, requestedRange);
     const range = rangeLocked ? "7d" : requestedRange;
 
-    const analytics = await getWorkspaceAnalytics(workspaceId, range);
+    const analytics = await getWorkspaceAnalytics(workspaceId, range, filters);
     if (!analytics) {
         notFound();
     }
@@ -86,6 +92,7 @@ export default async function AnalyticsPage({
                             workspaceId={workspaceId}
                             activeRange={range}
                             plan={plan}
+                            filters={filters}
                         />
                         {plan === "FREE" ? (
                             <p
@@ -105,6 +112,27 @@ export default async function AnalyticsPage({
                     </div>
                 }
             />
+
+            <div
+                className={cn(
+                    PAGE_CONTAINER,
+                    "flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pb-6",
+                )}
+            >
+                <AnalyticsFilters
+                    workspaceId={workspaceId}
+                    current={{ range, ...filters }}
+                    assigneeOptions={analytics.assigneeOptions}
+                />
+                <p
+                    className="m-0 max-w-[34ch] text-sm text-paddock-subtle sm:text-right"
+                    data-testid="analytics-filter-note"
+                >
+                    {filtered
+                        ? "Task numbers are filtered. Documents, messages and members never are."
+                        : "Filter the task numbers by assignee or priority."}
+                </p>
+            </div>
 
             <section
                 aria-label="Totals"
@@ -243,12 +271,15 @@ export default async function AnalyticsPage({
                         <DisplayHeading
                             as="h2"
                             size="md"
-                            serif="Nothing to chart"
-                            heavy="yet"
+                            serif={
+                                filtered ? "No tasks match" : "Nothing to chart"
+                            }
+                            heavy={filtered ? "these filters" : "yet"}
                         />
                         <p className="m-0 max-w-[56ch] text-paddock-subtle">
-                            Create tasks, documents or messages in{" "}
-                            {workspace.name} and the metrics will appear here.
+                            {filtered
+                                ? "Pick another assignee or priority, or clear the filters to see the whole board."
+                                : `Create tasks, documents or messages in ${workspace.name} and the metrics will appear here.`}
                         </p>
                     </NotchedCard>
                 </div>

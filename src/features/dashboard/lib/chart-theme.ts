@@ -2,6 +2,8 @@ import type { DataZoomComponentOption } from "echarts";
 
 import type { ResolvedTheme } from "@/lib/theme";
 
+import { topCategoryWindow } from "./category-window";
+
 /**
  * ECharts needs concrete color strings, so the Paddock chart tokens are read
  * back out of the cascade at runtime rather than duplicated as hex literals
@@ -218,6 +220,54 @@ export function timeSeriesZoom(
                 fontFamily: palette.fontMono,
                 fontSize: 10,
             },
+        },
+    ];
+}
+
+/**
+ * Zoom for a long category axis (FR-18), such as the contributor leaderboard:
+ * the chart shows `visible` rows and scrolls through the rest by wheel, drag
+ * or a thin vertical slider on the right. Nothing when every row fits. Leave
+ * `CATEGORY_SLIDER_SPACE` pixels of grid right for the slider.
+ */
+export const CATEGORY_SLIDER_SPACE = 28;
+
+export function categoryZoom(
+    palette: ChartPalette,
+    total: number,
+    visible: number,
+): DataZoomComponentOption[] {
+    const window = topCategoryWindow(total, visible);
+    if (!window) return [];
+    return [
+        {
+            type: "inside",
+            yAxisIndex: 0,
+            ...window,
+            zoomLock: true,
+            zoomOnMouseWheel: false,
+            moveOnMouseWheel: true,
+            moveOnMouseMove: true,
+        },
+        {
+            type: "slider",
+            yAxisIndex: 0,
+            orient: "vertical",
+            ...window,
+            zoomLock: true,
+            right: 4,
+            width: 12,
+            showDetail: false,
+            brushSelect: false,
+            borderColor: palette.rule,
+            backgroundColor: "transparent",
+            fillerColor: withAlpha(palette.accent, 0.24),
+            dataBackground: {
+                lineStyle: { opacity: 0 },
+                areaStyle: { opacity: 0 },
+            },
+            handleSize: 0,
+            moveHandleStyle: { color: palette.muted },
         },
     ];
 }
