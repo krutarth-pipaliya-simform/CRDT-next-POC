@@ -12,6 +12,12 @@ import {
     PaddockTextarea,
 } from "@/components/paddock/paddock-field";
 import { PriorityLabel, StatusPill } from "@/components/paddock/paddock-pills";
+import {
+    DUE_DATE_MAX,
+    DUE_DATE_MIN,
+    formatDueDate,
+    toDueDateInputValue,
+} from "@/lib/due-date";
 import { taskPrioritySchema, taskStatusSchema } from "@/schemas/task";
 
 import { deleteTaskAction } from "../actions/delete-task";
@@ -60,7 +66,7 @@ function TaskDetailForm({
         task.assigneeId,
     );
     const [dueDate, setDueDate] = useState<string>(
-        task.dueDate ? new Date(task.dueDate).toISOString().split("T")[0] : "",
+        toDueDateInputValue(task.dueDate),
     );
     const [isDeleting, setIsDeleting] = useState(false);
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -235,6 +241,8 @@ function TaskDetailForm({
                         id="detail-due-date"
                         type="date"
                         label="Due date"
+                        min={DUE_DATE_MIN}
+                        max={DUE_DATE_MAX}
                         value={dueDate}
                         onChange={(e) => setDueDate(e.target.value)}
                         className="cursor-pointer"
@@ -243,7 +251,7 @@ function TaskDetailForm({
                     <TaskField label="Due date">
                         <span className="paddock-mono text-sm">
                             {task.dueDate
-                                ? new Date(task.dueDate).toLocaleDateString()
+                                ? formatDueDate(task.dueDate)
                                 : "None"}
                         </span>
                     </TaskField>
