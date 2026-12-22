@@ -7,13 +7,16 @@ import { docs, setupWSConnection } from "y-websocket/bin/utils";
 import { envConfig } from "../config/env.js";
 import type { CollabRoomSummary, CollabStatsResponse } from "../types/index.js";
 import {
-    createPresenceGuard,
+    createAwarenessGuard,
     isReadOnlyMessage,
     verifyCollabTicket,
     type CollabGrant,
 } from "./collab-auth.js";
 
 let wssInstance: WebSocketServer | null = null;
+
+/** The user behind each open connection, from its ticket. */
+const connectionUsers = new WeakMap<WebSocket, string>();
 
 /** The room a client asked for (`/<room>` or `?room=`) and its ticket. */
 function readUpgradeRequest(
@@ -32,22 +35,32 @@ function readUpgradeRequest(
 }
 
 /**
- * True when another connection in `room` already publishes awareness as
- * `clientId` (y-websocket records each connection's ids in `doc.conns`).
+ * Makes `conn` the owner of awareness client id `clientId` in `room`, so the
+ * entry leaves with it (y-websocket records each connection's ids in
+ * `doc.conns`). Refused if another user's connection owns the id. The same
+ * user's id moves over: that is a client reconnecting before the server has
+ * noticed that its old socket died.
  */
-function isClaimedElsewhere(
+function claimClientId(
     room: string,
     conn: WebSocket,
     clientId: number,
 ): boolean {
-    const doc = (
+    const conns = (
         docs as Map<string, { conns: Map<WebSocket, Set<number>> }>
-    ).get(room);
-    if (!doc) return false;
-    for (const [other, ids] of doc.conns) {
-        if (other !== conn && ids.has(clientId)) return true;
+    ).get(room)?.conns;
+    const own = conns?.get(conn);
+    if (!conns || !own) return false;
+
+    for (const [other, ids] of conns) {
+        if (other === conn || !ids.has(clientId)) continue;
+        if (connectionUsers.get(other) !== connectionUsers.get(conn)) {
+            return false;
+        }
+        ids.delete(clientId);
     }
-    return false;
+    own.add(clientId);
+    return true;
 }
 
 function rejectUpgrade(socket: Duplex, status: number, reason: string): void {
@@ -60,10 +73,6 @@ function rejectUpgrade(socket: Duplex, status: number, reason: string): void {
 /**
  * Drops every incoming message `accept` refuses before y-websocket sees it.
  * Must run before `setupWSConnection`, which registers the message listener.
- *
- * Read-only clients keep their reads (sync step 1) and awareness but lose
- * document changes (`isReadOnlyMessage`); in a presence room a connection
- * may only publish its own client's presence (`createPresenceGuard`).
  */
 function filterIncoming(
     conn: WebSocket,
@@ -81,6 +90,33 @@ function filterIncoming(
             listener(data, ...rest);
         });
     }) as WebSocket["on"];
+}
+
+/**
+ * Joins an accepted socket to its room.
+ *
+ * Read-only clients keep their reads (sync step 1) and awareness but lose
+ * document changes (`isReadOnlyMessage`), and every connection may publish
+ * only its own client's awareness (`createAwarenessGuard`).
+ */
+export function joinRoom(
+    conn: WebSocket,
+    req: IncomingMessage,
+    room: string,
+    grant: CollabGrant,
+): void {
+    connectionUsers.set(conn, grant.userId);
+    const mayPublish = createAwarenessGuard(room, grant.userId, (clientId) =>
+        claimClientId(room, conn, clientId),
+    );
+
+    filterIncoming(
+        conn,
+        (message) =>
+            (!grant.readOnly || isReadOnlyMessage(message)) &&
+            mayPublish(message),
+    );
+    setupWSConnection(conn, req, { docName: room, gc: true });
 }
 
 /**
@@ -126,21 +162,7 @@ export function initWebSocketService(server: HttpServer): WebSocketServer {
             grant: CollabGrant,
         ) => {
             try {
-                const checks: Array<(message: Uint8Array) => boolean> = [];
-                if (grant.readOnly) checks.push(isReadOnlyMessage);
-                if (room.startsWith("presence:")) {
-                    checks.push(
-                        createPresenceGuard(grant.userId, (clientId) =>
-                            isClaimedElsewhere(room, conn, clientId),
-                        ),
-                    );
-                }
-                if (checks.length > 0) {
-                    filterIncoming(conn, (message) =>
-                        checks.every((check) => check(message)),
-                    );
-                }
-                setupWSConnection(conn, req, { docName: room, gc: true });
+                joinRoom(conn, req, room, grant);
             } catch (err) {
                 console.error("[Collab WS] Connection setup error:", err);
                 conn.close(1011, "Internal server error during session setup");

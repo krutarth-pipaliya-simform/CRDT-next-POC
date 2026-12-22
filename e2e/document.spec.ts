@@ -50,9 +50,12 @@ test.describe("Collaborative Document Editor (FR-8, FR-9, FR-10)", () => {
         }
     });
 
-    async function loginAsTestUser(page: import("@playwright/test").Page) {
+    async function loginAsTestUser(
+        page: import("@playwright/test").Page,
+        email = testUserEmail,
+    ) {
         await page.goto("/login");
-        await page.getByLabel("Email").fill(testUserEmail);
+        await page.getByLabel("Email").fill(email);
         await page.getByLabel("Password").fill(testPassword);
         await page
             .getByRole("button", { name: "Sign in", exact: true })
@@ -231,5 +234,80 @@ test.describe("Collaborative Document Editor (FR-8, FR-9, FR-10)", () => {
 
         await page1.close();
         await context1.close();
+    });
+
+    test("shares a rename live and ends editing when the document is deleted", async ({
+        browser,
+    }) => {
+        const email = `doc_mate_${Date.now()}@example.com`;
+        const mate = await db.user.create({
+            data: {
+                name: "Document Mate",
+                email,
+                password: await bcrypt.hash(testPassword, 10),
+                emailVerified: new Date(),
+                workspaces: {
+                    create: { workspaceId: testWorkspaceId, role: "MEMBER" },
+                },
+            },
+        });
+        const doc = await db.document.create({
+            data: { workspaceId: testWorkspaceId, title: "Shared plan" },
+        });
+        const url = `/${testWorkspaceId}/documents/${doc.id}`;
+        const context1 = await browser.newContext();
+        const context2 = await browser.newContext();
+
+        try {
+            const page1 = await context1.newPage();
+            const page2 = await context2.newPage();
+            await loginAsTestUser(page1);
+            await loginAsTestUser(page2, email);
+            await page1.goto(url);
+            await page2.goto(url);
+            const title1 = page1.getByRole("textbox", {
+                name: "Document Title",
+            });
+            const title2 = page2.getByRole("textbox", {
+                name: "Document Title",
+            });
+            const storedTitle = async () =>
+                (await db.document.findUnique({ where: { id: doc.id } }))
+                    ?.title;
+
+            // A rename shows up for the other person, whose own save keeps it
+            await title1.fill("Shared roadmap");
+            await expect(title2).toHaveValue("Shared roadmap");
+            await page2.locator(".ProseMirror").click();
+            await page2.keyboard.type("written by the mate");
+            await expect(page2.getByText(/^Saved at/)).toBeVisible({
+                timeout: 15000,
+            });
+            await expect.poll(storedTitle).toBe("Shared roadmap");
+
+            // An emptied title comes back
+            await title1.fill("");
+            await title1.blur();
+            await expect(title1).toHaveValue("Shared roadmap");
+
+            // Deleted while open: the next save says so and locks the editor
+            await db.document.delete({ where: { id: doc.id } });
+            await page2.keyboard.type(" more");
+            await expect(
+                page2.getByText("This document was deleted"),
+            ).toBeVisible({ timeout: 15000 });
+            await expect(page2.locator(".ProseMirror")).toHaveAttribute(
+                "contenteditable",
+                "false",
+            );
+            await expect(page2.locator(".ProseMirror")).toContainText(
+                "written by the mate more",
+            );
+        } finally {
+            await context1.close();
+            await context2.close();
+            await db.document.deleteMany({ where: { id: doc.id } });
+            await db.user.delete({ where: { id: mate.id } });
+        }
     });
 });

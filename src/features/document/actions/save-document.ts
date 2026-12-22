@@ -2,79 +2,106 @@
 
 import { auth } from "@/features/auth/lib/auth";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
-import { db } from "@/lib/db";
+import { reportError } from "@/lib/report-error";
 import { saveDocumentStateSchema } from "@/schemas/document";
+
+import { mergeDocumentState } from "../lib/document-state";
+import { withLockedDocument } from "../lib/locked-document";
+import type { SaveFailure } from "../types";
 
 export type SaveDocumentResult =
     | { success: true; data: { id: string; updatedAt: Date } }
-    | { success: false; error: string };
+    | ({ success: false } & SaveFailure);
 
+/**
+ * Merges the client's Yjs state into the stored one; it never replaces it, so
+ * a client that missed someone's edits cannot erase them. The title comes
+ * from the merged state too (`readDocumentTitle`): the latest rename wins,
+ * whoever happens to save.
+ */
 export async function saveDocumentAction(
     input: unknown,
 ): Promise<SaveDocumentResult> {
     const session = await auth();
     if (!session?.user?.id) {
-        return { success: false, error: "Unauthorized" };
+        return {
+            success: false,
+            code: "signed_out",
+            error: "You are signed out. Log in again, then reload this page.",
+        };
     }
 
     const validated = saveDocumentStateSchema.safeParse(input);
     if (!validated.success) {
         return {
             success: false,
+            code: "rejected",
             error: validated.error.issues[0]?.message ?? "Invalid input",
         };
     }
 
-    const { id, workspaceId, title, contentBase64 } = validated.data;
+    const { id, workspaceId, contentBase64 } = validated.data;
 
     const role = await getWorkspaceRole(workspaceId);
-    if (!role || (role !== "ADMIN" && role !== "MEMBER")) {
+    if (role !== "ADMIN" && role !== "MEMBER") {
         return {
             success: false,
+            code: "forbidden",
             error: "You do not have permission to save documents in this workspace",
         };
     }
 
     try {
-        const updateData: {
-            title?: string;
-            content?: Uint8Array<ArrayBuffer>;
-            updatedAt: Date;
-        } = {
-            updatedAt: new Date(),
-        };
+        const incoming = Buffer.from(contentBase64, "base64");
 
-        if (title && title.trim().length > 0) {
-            updateData.title = title.trim();
-        }
+        const result = await withLockedDocument<SaveDocumentResult>(
+            { id, workspaceId },
+            async (tx, document) => {
+                const merged = mergeDocumentState(document.content, incoming);
+                if (!merged.ok) {
+                    if (merged.unreadable === "stored") {
+                        reportError(
+                            "Document save error:",
+                            new Error("Stored document state is unreadable"),
+                            { workspaceId, extra: { documentId: id } },
+                        );
+                    }
+                    return {
+                        success: false,
+                        code: "rejected",
+                        error:
+                            merged.unreadable === "stored"
+                                ? "The saved copy of this document is damaged, so it was left untouched. Copy your text into a new document."
+                                : "The document data could not be read",
+                    };
+                }
 
-        if (contentBase64) {
-            const buf = Buffer.from(contentBase64, "base64");
-            const arrayBuffer = new ArrayBuffer(buf.length);
-            const view = new Uint8Array(arrayBuffer);
-            for (let i = 0; i < buf.length; i++) {
-                view[i] = buf[i] ?? 0;
+                const updated = await tx.document.update({
+                    where: { id, workspaceId },
+                    data: {
+                        content: merged.content,
+                        ...(merged.title ? { title: merged.title } : {}),
+                        updatedAt: new Date(),
+                    },
+                    select: { id: true, updatedAt: true },
+                });
+                return { success: true, data: updated };
+            },
+        );
+
+        return (
+            result ?? {
+                success: false,
+                code: "deleted",
+                error: "This document was deleted",
             }
-            updateData.content = view;
-        }
-
-        const updated = await db.document.update({
-            where: {
-                id,
-                workspaceId,
-            },
-            data: updateData,
-            select: {
-                id: true,
-                updatedAt: true,
-            },
-        });
-
+        );
+    } catch (error) {
+        reportError("Document save error:", error, { workspaceId });
         return {
-            success: true,
-            data: { id: updated.id, updatedAt: updated.updatedAt },
+            success: false,
+            code: "failed",
+            error: "The server could not save the document",
         };
-    } catch {
-        return { success: false, error: "Failed to save document" };
     }
 }
