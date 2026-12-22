@@ -11,6 +11,8 @@ export interface PlanUpsellProps {
     subject: ReactNode;
     plan: SubscriptionPlanValue;
     workspaceId: string;
+    /** Only admins can open billing settings; anyone else is told whom to ask. */
+    canManageBilling: boolean;
     /** `night` for use inside the dark chart band. */
     surface?: "paper" | "night";
     className?: string;
@@ -19,12 +21,14 @@ export interface PlanUpsellProps {
 
 /**
  * "<Subject> is part of <Plan> — upgrade this workspace." The one sentence
- * every locked feature uses, linking to the workspace's billing settings.
+ * every locked feature uses. Admins get a link to the workspace's billing
+ * settings; members and guests cannot open those, so they get no link.
  */
 export function PlanUpsell({
     subject,
     plan,
     workspaceId,
+    canManageBilling,
     surface = "paper",
     className,
     "data-testid": testId,
@@ -40,15 +44,19 @@ export function PlanUpsell({
             data-testid={testId}
         >
             {subject} is part of {PLANS[plan].name} —{" "}
-            <Link
-                href={`/${workspaceId}/settings/billing`}
-                className={cn(
-                    "font-semibold underline underline-offset-2",
-                    night ? "text-paddock-night-fg" : "text-paddock-ink",
-                )}
-            >
-                upgrade this workspace
-            </Link>
+            {canManageBilling ? (
+                <Link
+                    href={`/${workspaceId}/settings/billing`}
+                    className={cn(
+                        "font-semibold underline underline-offset-2",
+                        night ? "text-paddock-night-fg" : "text-paddock-ink",
+                    )}
+                >
+                    upgrade this workspace
+                </Link>
+            ) : (
+                "ask a workspace admin to upgrade"
+            )}
             .
         </p>
     );

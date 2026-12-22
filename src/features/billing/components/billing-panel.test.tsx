@@ -1,0 +1,117 @@
+/**
+ * @jest-environment jsdom
+ */
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+
+import { createCheckoutSessionAction } from "@/features/billing/actions/create-checkout-session";
+import { createPortalSessionAction } from "@/features/billing/actions/create-portal-session";
+import { BillingPanel } from "@/features/billing/components/billing-panel";
+import type { WorkspaceSubscription } from "@/features/billing/types";
+
+jest.mock("@/features/billing/actions/change-subscription-plan", () => ({
+    changeSubscriptionPlanAction: jest.fn(),
+}));
+jest.mock("@/features/billing/actions/create-checkout-session", () => ({
+    createCheckoutSessionAction: jest.fn(),
+}));
+jest.mock("@/features/billing/actions/create-portal-session", () => ({
+    createPortalSessionAction: jest.fn(),
+}));
+jest.mock("@/features/billing/actions/set-cancel-at-period-end", () => ({
+    setCancelAtPeriodEndAction: jest.fn(),
+}));
+
+function renderPanel(subscription: Partial<WorkspaceSubscription>) {
+    render(
+        <BillingPanel
+            workspaceId="ws1"
+            workspaceName="Acme"
+            stripeConfigured
+            enterpriseConfigured
+            checkoutOutcome={null}
+            subscription={{
+                plan: "PRO",
+                effectivePlan: "FREE",
+                status: "ACTIVE",
+                cancelAtPeriodEnd: false,
+                currentPeriodEnd: new Date("2027-01-11T00:00:00Z"),
+                hasStripeCustomer: true,
+                hasStripeSubscription: true,
+                ...subscription,
+            }}
+        />,
+    );
+}
+
+const upgradeButtons = () =>
+    screen.queryAllByRole("button", { name: /Upgrade/ });
+
+describe("BillingPanel", () => {
+    it.each([
+        ["PRO", "Pro"],
+        ["ENTERPRISE", "Enterprise"],
+    ] as const)(
+        "names the unpaid %s plan and offers only to pay for it",
+        async (plan, name) => {
+            jest.mocked(createPortalSessionAction).mockResolvedValue({
+                success: false,
+                error: "portal answered",
+            });
+            renderPanel({ plan, status: "PAST_DUE" });
+
+            const band = screen.getByTestId("current-plan");
+            expect(band).toHaveTextContent(`Acme is on ${name}`);
+            expect(band).toHaveTextContent("Payment past due");
+            expect(band).toHaveTextContent(`The last ${name} payment failed`);
+            expect(upgradeButtons()).toHaveLength(0);
+            expect(
+                screen.getByTestId(`plan-card-${plan.toLowerCase()}`),
+            ).toHaveTextContent("Current plan");
+
+            fireEvent.click(
+                screen.getByRole("button", { name: "Pay in Manage billing" }),
+            );
+            await waitFor(() =>
+                expect(createPortalSessionAction).toHaveBeenCalledWith({
+                    workspaceId: "ws1",
+                }),
+            );
+            expect(await screen.findByText("portal answered")).toBeVisible();
+            expect(createCheckoutSessionAction).not.toHaveBeenCalled();
+        },
+    );
+
+    it("keeps an unfinished first payment on Free and offers to finish it", () => {
+        renderPanel({ status: "INCOMPLETE", currentPeriodEnd: null });
+
+        const band = screen.getByTestId("current-plan");
+        expect(band).toHaveTextContent("Acme is on Free");
+        expect(band).toHaveTextContent("Pro · Awaiting payment confirmation");
+        expect(upgradeButtons()).toHaveLength(0);
+        expect(
+            screen.getByRole("button", { name: "Finish in Manage billing" }),
+        ).toBeEnabled();
+    });
+
+    it("lets a cancelling plan be kept or switched", () => {
+        renderPanel({ effectivePlan: "PRO", cancelAtPeriodEnd: true });
+
+        expect(screen.getByTestId("current-plan")).toHaveTextContent(
+            "Acme is on Pro",
+        );
+        expect(screen.getByRole("button", { name: "Keep Pro" })).toBeEnabled();
+        expect(
+            screen.getByRole("button", { name: "Upgrade to Enterprise" }),
+        ).toBeEnabled();
+    });
+
+    it("offers checkout again once the subscription has ended", () => {
+        renderPanel({ plan: "FREE", status: "CANCELED" });
+
+        // One in the band, one on each paid plan card.
+        expect(upgradeButtons()).toHaveLength(3);
+        expect(
+            screen.getByRole("button", { name: "Manage billing" }),
+        ).toBeEnabled();
+    });
+});
