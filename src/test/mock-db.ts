@@ -27,6 +27,7 @@ export const db = {
     verificationToken: model(),
     workspace: model(),
     workspaceMember: model(),
+    workspaceInvitation: model(),
     notification: model(),
     activityEvent: model(),
     subscription: model(),

@@ -5,13 +5,14 @@ import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
+import { revokeInvitationsAbove } from "@/features/workspace/lib/revoke-invitations";
 import {
     CONFLICT_ERROR,
     isSerializationConflict,
 } from "@/features/workspace/lib/serialization-conflict";
 import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
-import { updateMemberRoleSchema } from "@/schemas/workspace";
+import { grantsMoreAccess, updateMemberRoleSchema } from "@/schemas/workspace";
 
 export type UpdateMemberRoleResult =
     { success: true } | { success: false; error: string };
@@ -28,6 +29,9 @@ const OUTCOME_ERRORS = {
  * An admin cannot change their own role here, so a workspace always keeps the
  * admin making the change; handing the workspace over is the leave flow's
  * transfer. Demoting another admin is allowed for the same reason.
+ *
+ * Lowering a role also revokes the outstanding invite links that grant more
+ * than the new one, or the person could take the old role back with a link.
  */
 export async function updateMemberRoleAction(
     input: unknown,
@@ -77,6 +81,9 @@ export async function updateMemberRoleAction(
                 if (member.userId === callerId) return "self" as const;
 
                 if (member.role !== role) {
+                    if (grantsMoreAccess(member.role, role)) {
+                        await revokeInvitationsAbove(tx, workspaceId, role);
+                    }
                     await tx.workspaceMember.update({
                         where: { id: memberId },
                         data: { role },
