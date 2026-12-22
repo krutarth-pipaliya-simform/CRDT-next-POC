@@ -47,7 +47,7 @@ to be green; unset items skip the corresponding step.
 | `DEPLOY_SSH_KEY` | secret | cd `deploy` | for deploy | Private key |
 | `DEPLOY_PATH` | variable | cd `deploy` | for deploy | Directory on the host holding `.env` and the compose file |
 | `DEPLOY_SSH_PORT` | secret | cd `deploy` | optional | Default 22 |
-| `DEPLOY_KNOWN_HOSTS` | secret | cd `deploy` | required to deploy | `ssh-keyscan -p <DEPLOY_PORT> <DEPLOY_HOST>` output (same host string as `DEPLOY_HOST`; a non-22 port gives `[host]:port` entries), to pin the host key. With the other `DEPLOY_*` set but this missing, the deploy job fails instead of trusting the key on first use |
+| `DEPLOY_KNOWN_HOSTS` | secret | cd `deploy` | required to deploy | `ssh-keyscan -p <DEPLOY_SSH_PORT> <DEPLOY_HOST>` output (same host string as `DEPLOY_HOST`; a non-22 port gives `[host]:port` entries), to pin the host key. With the other `DEPLOY_*` set but this missing, the deploy job fails instead of trusting the key on first use |
 | `GHCR_PULL_TOKEN` | secret | cd `deploy` | if images are private | PAT with `read:packages` for the host to pull |
 
 Also create the GitHub Environment `production` (add required reviewers).

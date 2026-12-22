@@ -15,7 +15,14 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: cd-main
+  # A new run replaces the one waiting in its group, so runs that will only be
+  # skipped (failed CI, a PR from a branch named main) get a group of their own
+  # and cannot push a good deploy out of the queue. Keep in step with the
+  # condition on the `images` job.
+  group: >-
+    ${{ ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+    (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    && 'cd-main' || format('cd-skipped-{0}', github.run_id) }}
   cancel-in-progress: false # never cancel a half-finished deploy
 
 permissions:
