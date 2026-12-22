@@ -1,7 +1,7 @@
 "use client";
 
 import {
-    useCallback,
+    useEffect,
     useId,
     useState,
     useTransition,
@@ -75,16 +75,31 @@ export function LeaveWorkspaceButton({
 }: LeaveWorkspaceButtonProps) {
     const router = useRouter();
     const [open, setOpen] = useState(false);
-    const [selectedMemberId, setSelectedMemberId] = useState<string>("");
-    const [isLoadingCandidates, setIsLoadingCandidates] = useState(false);
-    const [candidates, setCandidates] = useState<WorkspaceMemberInfo[]>([]);
+    const [pickedMemberId, setPickedMemberId] = useState<string>("");
+    // Null until loaded; the dialog must not claim anything about the other
+    // members before then.
+    const [fetched, setFetched] = useState<WorkspaceMemberInfo[] | null>(null);
+    const [loadError, setLoadError] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [isPending, startTransition] = useTransition();
     const candidatesLabelId = useId();
 
     const isAdmin = userRole === "ADMIN";
-    const isSoleAdmin =
-        isAdmin && !isLoadingCandidates && candidates.length === 0;
+    const known =
+        members && members.length > 0 && currentUserId
+            ? members.filter(
+                  (m) => m.user.id !== currentUserId && m.id !== currentUserId,
+              )
+            : fetched;
+    const candidates = known ?? [];
+    // Derived rather than set on open: a refresh can turn a Member into an
+    // Admin while the dialog is already open.
+    const isLoadingCandidates =
+        open && isAdmin && known === null && loadError === null;
+    const isSoleAdmin = isAdmin && known !== null && known.length === 0;
+    const selectedMemberId = candidates.some((c) => c.id === pickedMemberId)
+        ? pickedMemberId
+        : (candidates[0]?.id ?? "");
     // Another admin stays on, so no one needs to be appointed.
     const otherAdmin = isAdmin
         ? candidates.find((candidate) => candidate.role === "ADMIN")
@@ -92,45 +107,29 @@ export function LeaveWorkspaceButton({
     const isTransfer = isAdmin && candidates.length > 0 && !otherAdmin;
     const leavesDirectly = !isAdmin || Boolean(otherAdmin);
 
-    const loadCandidates = useCallback(async () => {
-        if (!isAdmin) return;
+    useEffect(() => {
+        if (!isLoadingCandidates) return;
 
-        if (members && members.length > 0 && currentUserId) {
-            const filtered = members.filter(
-                (m) => m.user.id !== currentUserId && m.id !== currentUserId,
-            );
-            setCandidates(filtered);
-            if (filtered.length > 0) {
-                setSelectedMemberId(filtered[0].id);
-            }
-            return;
-        }
-
-        setIsLoadingCandidates(true);
-        setError(null);
-        try {
-            const res = await getTransferCandidatesAction(workspaceId);
-            if (res.success && res.data) {
-                setCandidates(res.data);
-                if (res.data.length > 0) {
-                    setSelectedMemberId(res.data[0].id);
-                }
-            } else if (res.error) {
-                setError(res.error);
-            }
-        } catch {
-            setError("Failed to load workspace members");
-        } finally {
-            setIsLoadingCandidates(false);
-        }
-    }, [isAdmin, members, currentUserId, workspaceId]);
+        let ignore = false;
+        getTransferCandidatesAction(workspaceId)
+            .then((res) => {
+                if (ignore) return;
+                if (res.success) setFetched(res.data);
+                else setLoadError(res.error);
+            })
+            .catch(() => {
+                if (!ignore) setLoadError("Failed to load workspace members");
+            });
+        return () => {
+            ignore = true;
+        };
+    }, [isLoadingCandidates, workspaceId]);
 
     const handleOpen = () => {
         setError(null);
+        setLoadError(null);
+        setFetched(null);
         setOpen(true);
-        if (isAdmin) {
-            loadCandidates();
-        }
     };
 
     const handleClose = () => {
@@ -159,8 +158,10 @@ export function LeaveWorkspaceButton({
 
             if (res.error) {
                 setError(res.error);
-                // The member list may be stale (another admin just left):
-                // refresh it so reopening the dialog offers the right choice.
+                // The role or the member list may be stale (another admin just
+                // left): reload both so the dialog offers the right choice.
+                setFetched(null);
+                setLoadError(null);
                 router.refresh();
             } else {
                 setOpen(false);
@@ -333,7 +334,7 @@ export function LeaveWorkspaceButton({
                                                     type="button"
                                                     key={candidate.id}
                                                     onClick={() =>
-                                                        setSelectedMemberId(
+                                                        setPickedMemberId(
                                                             candidate.id,
                                                         )
                                                     }
@@ -414,6 +415,26 @@ export function LeaveWorkspaceButton({
                             >
                                 Loading eligible workspace members...
                             </p>
+                        )}
+
+                        {isAdmin && known === null && loadError && (
+                            <div className="flex flex-col items-start gap-3">
+                                <p
+                                    role="alert"
+                                    className="m-0 text-sm font-semibold text-paddock-danger"
+                                >
+                                    {loadError}. You need the member list to
+                                    leave as an admin.
+                                </p>
+                                <PaddockButton
+                                    variant="outline"
+                                    voice="plain"
+                                    size="sm"
+                                    onClick={() => setLoadError(null)}
+                                >
+                                    Try again
+                                </PaddockButton>
+                            </div>
                         )}
 
                         {error && (

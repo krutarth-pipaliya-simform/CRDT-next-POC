@@ -1150,4 +1150,187 @@ test.describe("Workspace Management", () => {
         await db.workspace.deleteMany({ where: { id: ws.id } });
         await db.user.deleteMany({ where: { id: successorUser.id } });
     });
+
+    // A second person with their own signed-in page.
+    async function openAsNewUser(
+        page: import("@playwright/test").Page,
+        name: string,
+    ) {
+        const email = `${name.replaceAll(" ", "_").toLowerCase()}_${Date.now()}@example.com`;
+        const user = await db.user.create({
+            data: {
+                name,
+                email,
+                password: await bcrypt.hash("password123", 10),
+                emailVerified: new Date(),
+            },
+        });
+        const context = await page.context().browser()!.newContext();
+        const userPage = await context.newPage();
+        await userPage.goto("/login");
+        await userPage.getByLabel("Email").fill(email);
+        await userPage.getByLabel("Password").fill("password123");
+        await userPage
+            .getByRole("button", { name: "Sign in", exact: true })
+            .click();
+        await expect(
+            userPage.getByRole("heading", { name: "Your workspaces" }),
+        ).toBeVisible({ timeout: 15000 });
+        return { user, context, userPage };
+    }
+
+    test("FR-7: A Member link promotes a Guest and is used up", async ({
+        page,
+    }) => {
+        const { user, context, userPage } = await openAsNewUser(
+            page,
+            "Promoted Guest",
+        );
+        const ws = await db.workspace.create({
+            data: {
+                name: `Promotion Workspace ${Date.now()}`,
+                members: {
+                    create: [
+                        { userId: testUserId, role: "ADMIN" },
+                        { userId: user.id, role: "GUEST" },
+                    ],
+                },
+            },
+        });
+        const invitation = await db.workspaceInvitation.create({
+            data: {
+                workspaceId: ws.id,
+                createdById: testUserId,
+                role: "MEMBER",
+                expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+            },
+        });
+
+        await userPage.goto(`/invite/${invitation.token}`);
+        await userPage
+            .getByRole("button", { name: "Accept Invitation" })
+            .click();
+        await expect(userPage).toHaveURL(`/${ws.id}`, { timeout: 15000 });
+        await expect(userPage.getByTestId("workspace-role")).toHaveText(
+            "Member",
+        );
+
+        const memberships = await db.workspaceMember.findMany({
+            where: { workspaceId: ws.id, userId: user.id },
+            select: { role: true },
+        });
+        expect(memberships).toEqual([{ role: "MEMBER" }]);
+        const link = await db.workspaceInvitation.findUnique({
+            where: { id: invitation.id },
+        });
+        expect(link?.usedAt).not.toBeNull();
+
+        await context.close();
+        await db.workspace.deleteMany({ where: { id: ws.id } });
+        await db.user.deleteMany({ where: { id: user.id } });
+    });
+
+    test("FR-7: A link for a lower role changes nothing and stays unused", async ({
+        page,
+    }) => {
+        const { user, context, userPage } = await openAsNewUser(
+            page,
+            "Settled Member",
+        );
+        const ws = await db.workspace.create({
+            data: {
+                name: `Lower Link Workspace ${Date.now()}`,
+                members: {
+                    create: [
+                        { userId: testUserId, role: "ADMIN" },
+                        { userId: user.id, role: "MEMBER" },
+                    ],
+                },
+            },
+        });
+        const invitation = await db.workspaceInvitation.create({
+            data: {
+                workspaceId: ws.id,
+                createdById: testUserId,
+                role: "GUEST",
+                expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+            },
+        });
+
+        await userPage.goto(`/invite/${invitation.token}`);
+        await userPage
+            .getByRole("button", { name: "Accept Invitation" })
+            .click();
+        await expect(
+            userPage.getByText(
+                "You are already a Member of this workspace. This link gives Guest access, so nothing changed and the link is still unused.",
+            ),
+        ).toBeVisible();
+
+        const membership = await db.workspaceMember.findFirst({
+            where: { workspaceId: ws.id, userId: user.id },
+            select: { role: true },
+        });
+        expect(membership?.role).toBe("MEMBER");
+        const link = await db.workspaceInvitation.findUnique({
+            where: { id: invitation.id },
+        });
+        expect(link).not.toBeNull();
+        expect(link?.usedAt).toBeNull();
+
+        await context.close();
+        await db.workspace.deleteMany({ where: { id: ws.id } });
+        await db.user.deleteMany({ where: { id: user.id } });
+    });
+
+    test("Leave Workspace: One of two admins leaves directly, without a transfer", async ({
+        page,
+    }) => {
+        const otherAdmin = await db.user.create({
+            data: {
+                name: "Remaining Admin",
+                email: `remaining_admin_${Date.now()}@example.com`,
+                emailVerified: new Date(),
+            },
+        });
+        const wsName = `Two Admins Workspace ${Date.now()}`;
+        const ws = await db.workspace.create({
+            data: {
+                name: wsName,
+                members: {
+                    create: [
+                        { userId: testUserId, role: "ADMIN" },
+                        { userId: otherAdmin.id, role: "ADMIN" },
+                    ],
+                },
+            },
+        });
+
+        await loginAsTestUser(page);
+        await page.goto(`/${ws.id}/settings`);
+        await page
+            .locator("section")
+            .filter({ hasText: "Danger Zone" })
+            .getByRole("button", { name: `Leave ${wsName}` })
+            .click();
+
+        const dialog = page.locator("dialog[open]");
+        await expect(
+            dialog.getByText(/Remaining Admin\s+is also an admin/),
+        ).toBeVisible();
+        await expect(
+            dialog.getByRole("button", { name: "Transfer & Leave" }),
+        ).toHaveCount(0);
+        await dialog.getByRole("button", { name: "Leave Workspace" }).click();
+        await expect(page).toHaveURL("/dashboard");
+
+        const remaining = await db.workspaceMember.findMany({
+            where: { workspaceId: ws.id },
+            select: { userId: true, role: true },
+        });
+        expect(remaining).toEqual([{ userId: otherAdmin.id, role: "ADMIN" }]);
+
+        await db.workspace.deleteMany({ where: { id: ws.id } });
+        await db.user.deleteMany({ where: { id: otherAdmin.id } });
+    });
 });

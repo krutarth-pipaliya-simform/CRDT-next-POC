@@ -1,0 +1,126 @@
+import { joinWorkspaceAction } from "@/features/workspace/actions/join-workspace";
+import { auth, signInAs } from "@/test/mock-auth";
+import { db, resetDb } from "@/test/mock-db";
+
+jest.mock("@/lib/db", () => jest.requireActual("@/test/mock-db"));
+jest.mock("@/features/auth/lib/auth", () =>
+    jest.requireActual("@/test/mock-auth"),
+);
+jest.mock("@/features/activity/lib/record-activity", () => ({
+    recordActivity: jest.fn(),
+}));
+jest.mock("@/features/notification/lib/notify", () => ({ notify: jest.fn() }));
+jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+jest.mock("next/navigation", () => ({
+    redirect: jest.fn((url: string) => {
+        throw new Error(`REDIRECT:${url}`);
+    }),
+}));
+
+const GONE =
+    "This invitation link is invalid or no longer exists. Ask your workspace admin for a new one.";
+
+function outstandingLink(role: "MEMBER" | "GUEST") {
+    return {
+        id: "i1",
+        workspaceId: "w1",
+        role,
+        usedAt: null,
+        expiresAt: new Date(Date.now() + 60_000),
+    };
+}
+
+beforeEach(() => {
+    resetDb();
+    auth.mockReset();
+    signInAs("u1");
+    db.$transaction.mockImplementation((run) => run(db));
+});
+
+describe("joinWorkspaceAction", () => {
+    it.each(["", "   ", undefined, { not: "" }])(
+        "rejects a malformed token (%p) without a query",
+        async (token) => {
+            await expect(joinWorkspaceAction(token as string)).resolves.toEqual(
+                { error: GONE },
+            );
+            expect(db.workspaceInvitation.findUnique).not.toHaveBeenCalled();
+        },
+    );
+
+    it("says a revoked link no longer exists", async () => {
+        db.workspaceInvitation.findUnique.mockResolvedValue(null);
+        await expect(joinWorkspaceAction("t")).resolves.toEqual({
+            error: GONE,
+        });
+    });
+
+    it("promotes a Guest through a Member link", async () => {
+        db.workspaceInvitation.findUnique.mockResolvedValue(
+            outstandingLink("MEMBER"),
+        );
+        db.workspaceMember.findFirst.mockResolvedValue({
+            id: "m1",
+            role: "GUEST",
+        });
+        db.workspaceInvitation.updateMany.mockResolvedValue({ count: 1 });
+        db.workspaceMember.updateMany.mockResolvedValue({ count: 1 });
+
+        await expect(joinWorkspaceAction("t")).rejects.toThrow("REDIRECT:/w1");
+        expect(db.workspaceMember.updateMany).toHaveBeenCalledWith({
+            where: { id: "m1", role: "GUEST" },
+            data: { role: "MEMBER" },
+        });
+    });
+
+    it("leaves a link for less access unused", async () => {
+        db.workspaceInvitation.findUnique.mockResolvedValue(
+            outstandingLink("GUEST"),
+        );
+        db.workspaceMember.findFirst.mockResolvedValue({
+            id: "m1",
+            role: "MEMBER",
+        });
+
+        const result = await joinWorkspaceAction("t");
+        expect(result.error).toContain("still unused");
+        expect(db.$transaction).not.toHaveBeenCalled();
+    });
+
+    describe.each([
+        ["a Guest being promoted", { id: "m1", role: "GUEST" }],
+        ["a first join", null],
+    ])("when the claim is lost by %s", (_label, membership) => {
+        beforeEach(() => {
+            db.workspaceInvitation.findUnique.mockResolvedValueOnce(
+                outstandingLink("MEMBER"),
+            );
+            db.workspaceMember.findFirst.mockResolvedValueOnce(membership);
+            db.workspaceInvitation.updateMany.mockResolvedValue({ count: 0 });
+        });
+
+        it("succeeds if their other request already gave them the role", async () => {
+            db.workspaceInvitation.findUnique.mockResolvedValue({
+                usedAt: new Date(),
+            });
+            db.workspaceMember.findFirst.mockResolvedValue({ role: "MEMBER" });
+            await expect(joinWorkspaceAction("t")).rejects.toThrow(
+                "REDIRECT:/w1",
+            );
+        });
+
+        it.each([
+            [
+                "used",
+                { usedAt: new Date() },
+                "This invitation link has already been used",
+            ],
+            ["expired", { usedAt: null }, "This invitation link has expired"],
+            ["revoked", null, GONE],
+        ])("says the link was %s", async (_reason, link, error) => {
+            db.workspaceInvitation.findUnique.mockResolvedValue(link);
+            db.workspaceMember.findFirst.mockResolvedValue(membership);
+            await expect(joinWorkspaceAction("t")).resolves.toEqual({ error });
+        });
+    });
+});

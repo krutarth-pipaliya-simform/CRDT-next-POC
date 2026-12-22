@@ -10,17 +10,52 @@ import { db } from "@/lib/db";
 import {
     grantsMoreAccess,
     INVITABLE_ROLES,
+    joinWorkspaceSchema,
     toWorkspaceRole,
     WORKSPACE_ROLE_LABELS,
+    type WorkspaceRole,
 } from "@/schemas/workspace";
 
 /** Thrown to roll back the link claim when the role changed under us. */
 class RoleChangedError extends Error {}
 
+const UNKNOWN_LINK_ERROR =
+    "This invitation link is invalid or no longer exists. Ask your workspace admin for a new one.";
+const USED_LINK_ERROR = "This invitation link has already been used";
+const EXPIRED_LINK_ERROR = "This invitation link has expired";
+
 function isInvitableRole(
     role: string,
 ): role is (typeof INVITABLE_ROLES)[number] {
     return (INVITABLE_ROLES as readonly string[]).includes(role);
+}
+
+/**
+ * Why a link could not be claimed, or null when the person already has the
+ * access it grants: a double submit whose other request won is a success.
+ */
+async function getLostClaimError(
+    invitationId: string,
+    workspaceId: string,
+    userId: string,
+    invitedRole: WorkspaceRole,
+): Promise<string | null> {
+    const [invitation, membership] = await Promise.all([
+        db.workspaceInvitation.findUnique({
+            where: { id: invitationId },
+            select: { usedAt: true },
+        }),
+        db.workspaceMember.findFirst({
+            where: { workspaceId, userId },
+            select: { role: true },
+        }),
+    ]);
+    if (membership && !grantsMoreAccess(invitedRole, membership.role)) {
+        return null;
+    }
+    // Deleted: an admin revoked it by lowering a role or removing someone.
+    if (!invitation) return UNKNOWN_LINK_ERROR;
+    return invitation.usedAt ? USED_LINK_ERROR : EXPIRED_LINK_ERROR;
 }
 
 export async function joinWorkspaceAction(token: string) {
@@ -29,22 +64,27 @@ export async function joinWorkspaceAction(token: string) {
         return { error: "You must be signed in to join a workspace" };
     }
 
+    const validated = joinWorkspaceSchema.safeParse({ token });
+    if (!validated.success) {
+        return { error: UNKNOWN_LINK_ERROR };
+    }
+
     let workspaceId: string;
     try {
         const invitation = await db.workspaceInvitation.findUnique({
-            where: { token },
+            where: { token: validated.data.token },
         });
 
         if (!invitation) {
-            return { error: "Invalid invitation link" };
+            return { error: UNKNOWN_LINK_ERROR };
         }
 
         if (invitation.usedAt) {
-            return { error: "This invitation link has already been used" };
+            return { error: USED_LINK_ERROR };
         }
 
         if (invitation.expiresAt < new Date()) {
-            return { error: "This invitation link has expired" };
+            return { error: EXPIRED_LINK_ERROR };
         }
 
         // Links only ever grant Member or Guest. An Admin link (hand-made or
@@ -66,9 +106,9 @@ export async function joinWorkspaceAction(token: string) {
         const currentRole = existingMember
             ? toWorkspaceRole(existingMember.role)
             : null;
-        const invitedRole = toWorkspaceRole(invitation.role);
+        const invitedRole = invitation.role;
 
-        if (existingMember && currentRole && invitedRole) {
+        if (existingMember && currentRole) {
             if (grantsMoreAccess(invitedRole, currentRole)) {
                 // A Guest accepting a Member link is promoted, and the link
                 // is used up exactly as a first join would use it.
@@ -109,9 +149,13 @@ export async function joinWorkspaceAction(token: string) {
                     throw error;
                 }
                 if (!promoted) {
-                    return {
-                        error: "This invitation link has already been used",
-                    };
+                    const error = await getLostClaimError(
+                        invitation.id,
+                        workspaceId,
+                        session.user.id,
+                        invitedRole,
+                    );
+                    if (error) return { error };
                 }
                 revalidatePath(`/${workspaceId}`, "layout");
                 revalidatePath("/dashboard", "layout");
@@ -152,26 +196,13 @@ export async function joinWorkspaceAction(token: string) {
             });
 
             if (!joined) {
-                // Lost the claim. Say why; a double submit by this same
-                // person (the other request joined them) is a success.
-                const [current, membership] = await Promise.all([
-                    db.workspaceInvitation.findUnique({
-                        where: { id: invitation.id },
-                        select: { expiresAt: true },
-                    }),
-                    db.workspaceMember.findFirst({
-                        where: { workspaceId, userId },
-                        select: { id: true },
-                    }),
-                ]);
-                if (!membership) {
-                    return {
-                        error:
-                            current && current.expiresAt < new Date()
-                                ? "This invitation link has expired"
-                                : "This invitation link has already been used",
-                    };
-                }
+                const error = await getLostClaimError(
+                    invitation.id,
+                    workspaceId,
+                    userId,
+                    invitedRole,
+                );
+                if (error) return { error };
             } else {
                 await notify({
                     type: "MEMBER_JOINED",

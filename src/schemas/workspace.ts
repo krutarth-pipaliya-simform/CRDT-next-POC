@@ -85,6 +85,11 @@ export const createInvitationSchema = z.object({
     role: z.enum(INVITABLE_ROLES).default("MEMBER"),
 });
 
+/** The token in an invite link. */
+export const joinWorkspaceSchema = z.object({
+    token: z.string().trim().min(1).max(128),
+});
+
 export const leaveWorkspaceSchema = z.object({
     workspaceId: z.string().min(1, "Workspace ID is required"),
     transferToMemberId: z.string().optional(),
