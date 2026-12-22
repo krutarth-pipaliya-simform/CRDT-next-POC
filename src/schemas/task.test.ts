@@ -105,3 +105,27 @@ describe("task mutation schemas", () => {
         expect(deleteTaskSchema.safeParse({ taskId: "" }).success).toBe(false);
     });
 });
+
+describe("text PostgreSQL cannot store", () => {
+    it.each(["title", "description", "assigneeId", "workspaceId"])(
+        "is refused in %s of a new task",
+        (field) => {
+            const result = createTaskSchema.safeParse({
+                workspaceId: "w1",
+                title: "Plan",
+                [field]: "a\0b",
+            });
+            expect(result.success).toBe(false);
+        },
+    );
+
+    it.each(["title", "description"])(
+        "is refused in an updated %s",
+        (field) => {
+            expect(
+                updateTaskSchema.safeParse({ taskId: "t1", [field]: "a\0b" })
+                    .success,
+            ).toBe(false);
+        },
+    );
+});

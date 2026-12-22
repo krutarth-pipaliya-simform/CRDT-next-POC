@@ -10,6 +10,8 @@
  *   join the workspace.
  * - `?token=` on `/reset-password` and `/verify-email` resets a password or
  *   verifies an account.
+ * - A Web Push endpoint (`https://fcm.googleapis.com/fcm/send/<id>`) is all
+ *   it takes to address someone's browser.
  *
  * Error messages can also carry email addresses (a mail server's "recipient
  * rejected" reply quotes the address). Every string in an event, transaction
@@ -18,6 +20,8 @@
 
 const INVITE_PATH = /(\/invite\/)[^/?#\s"'<>]+/g;
 const TOKEN_QUERY = /([?&](?:token|code)=)[^&#\s"'<>]+/gi;
+const PUSH_ENDPOINT =
+    /(https:\/\/(?:fcm\.googleapis\.com|[\w.-]+\.(?:push\.services\.mozilla\.com|push\.apple\.com|notify\.windows\.com))\/)[^\s"'<>]+/gi;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
 /** Objects nested deeper than this are dropped rather than walked. */
@@ -26,6 +30,7 @@ const MAX_DEPTH = 12;
 export function scrubText(text: string): string {
     return text
         .replace(INVITE_PATH, "$1[token]")
+        .replace(PUSH_ENDPOINT, "$1[endpoint]")
         .replace(TOKEN_QUERY, "$1[Filtered]")
         .replace(EMAIL, "[email]");
 }

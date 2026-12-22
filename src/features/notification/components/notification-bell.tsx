@@ -1,12 +1,19 @@
 "use client";
 
-import { useCallback, useMemo, useRef, type KeyboardEvent } from "react";
+import {
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    type KeyboardEvent,
+} from "react";
 import { Bell } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
 
 import { Tag } from "@/components/paddock/tag";
+import { reconcilePushSubscription } from "@/features/push/lib/push-client";
 import { useOutsideClick } from "@/hooks/use-outside-click";
 import { cn } from "@/lib/cn";
 import { useShellPanel } from "@/stores/shell-ui-store";
@@ -58,6 +65,14 @@ export function NotificationBell({ muted = false }: NotificationBellProps) {
     // The bell is in every header, so it owns the live stream; the store it
     // feeds is shared with the activity feed.
     useNotificationStream({ onNotification: handleIncoming });
+
+    // It is also on every signed-in page, so it is where a push subscription
+    // left behind by another account's expired session gets dropped.
+    useEffect(() => {
+        reconcilePushSubscription().catch(() => {
+            // Offline or a server problem: checked again on the next visit.
+        });
+    }, []);
 
     const allNotifications = useNotificationStore((s) => s.notifications);
     const unreadCount = useNotificationStore((s) => s.unreadCount);

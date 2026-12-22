@@ -39,6 +39,12 @@ const envSchema = z.object({
     // development run without it; `collabSecret()` refuses production without it.
     COLLAB_SECRET: optionalText,
 
+    // Web Push (FR-22). All optional: `src/features/push/lib/vapid.ts` checks
+    // the three together and turns push off when any is missing or invalid.
+    VAPID_PUBLIC_KEY: optionalText,
+    VAPID_PRIVATE_KEY: optionalText,
+    VAPID_SUBJECT: optionalText,
+
     // Monitoring (Sentry). All optional: without a DSN the SDK is never
     // initialised. The SDK reads these through `src/lib/sentry-config.ts`
     // (tolerant of blanks and typos); they are listed here so the full set of

@@ -10,7 +10,7 @@ import {
 } from "@/components/paddock/menu-overlay";
 import { Tag } from "@/components/paddock/tag";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
-import { logoutAction } from "@/features/auth/actions/logout";
+import { LogoutForm } from "@/features/auth/components/logout-form";
 import { CONTENT_SECTIONS } from "@/features/cms/lib/content-sections";
 import { profileHref } from "@/features/profile/lib/profile-href";
 import { useCurrentWorkspace } from "@/hooks/use-current-workspace";
@@ -25,6 +25,8 @@ const MENU_ID = "app-menu";
 export interface AppMenuProps {
     workspaces: ShellWorkspace[];
     recentDocuments: ShellRecentDocument[];
+    /** Which sign-in "Log out" ends. */
+    sessionId: string | null;
 }
 
 const footerLink =
@@ -35,7 +37,11 @@ const footerLink =
  * lists that workspace's sections; elsewhere it lists the account pages. The
  * footer carries the theme control, so it is one tap away on every page.
  */
-export function AppMenu({ workspaces, recentDocuments }: AppMenuProps) {
+export function AppMenu({
+    workspaces,
+    recentDocuments,
+    sessionId,
+}: AppMenuProps) {
     const { open, toggle, close } = useShellPanel("menu");
     const pathname = usePathname();
     const { workspaceId, workspace } = useCurrentWorkspace(workspaces);
@@ -111,14 +117,14 @@ export function AppMenu({ workspaces, recentDocuments }: AppMenuProps) {
                                     {section.label}
                                 </Link>
                             ))}
-                            <form action={logoutAction}>
+                            <LogoutForm sessionId={sessionId}>
                                 <button
                                     type="submit"
                                     className={`${footerLink} cursor-pointer border-0 bg-transparent p-0`}
                                 >
                                     Log out
                                 </button>
-                            </form>
+                            </LogoutForm>
                         </div>
                         <ThemeToggle surface="night" className="mt-2" />
                     </>

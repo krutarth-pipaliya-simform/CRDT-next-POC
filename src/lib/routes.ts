@@ -16,6 +16,8 @@ export const publicRoutes: string[] = [
     "/forgot-password",
     "/reset-password",
     "/favicon.ico",
+    // What the service worker shows when there is no saved copy of a page.
+    "/offline",
     "/design-system/v2",
 ];
 

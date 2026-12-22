@@ -31,6 +31,8 @@ export const db = {
     notification: model(),
     activityEvent: model(),
     subscription: model(),
+    pushSubscription: model(),
+    task: model(),
     $transaction: jest.fn(),
 };
 

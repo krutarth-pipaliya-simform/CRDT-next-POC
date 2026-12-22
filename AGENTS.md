@@ -241,6 +241,25 @@ All TypeScript/React source files MUST strictly follow these ordering and naming
 - **The Tunnel Uses A Route Handler, Never A Plain Rewrite.** `src/app/sentry-tunnel/route.ts` must stay: without it the plugin falls back to a rewrite that forwards the session cookie to Sentry and relays to any Sentry project.
 - **The Tunnel Path Is Excluded From `proxy.ts`.** If `tunnelRoute` changes, change the matcher too. `/sentry-test` and `/api/sentry-test` are development-only and 404 in production.
 
+### Offline, Install & Service Worker (Binding)
+
+- **`public/sw.js` Is Hand-Written and Served As Is**: no imports, no build step. Names it shares with the app are repeated from `src/features/pwa/lib/constants.ts`; `service-worker.test.ts` runs the real file and fails when they differ. Bump `VERSION` when the shape of a cache changes. Push handlers live only in `public/sw-push.js`.
+- **It Runs in Production Builds Only**, or in `next dev` with `NEXT_PUBLIC_PWA_DEV="true"` (registered as `/sw.js?dev=1`, which never caches build assets). Playwright blocks service workers except in `e2e/pwa.spec.ts`.
+- **Saved Pages Belong to One Sign-In**: `auth.ts` gives each sign-in a random `sessionId`, `proxy.ts` puts it on private pages (`x-converge-session`; `none` on the sign-in pages), and the worker stores a page only for that id and wipes everything when another id or `none` answers. Only that header changes who is current; a message from a tab never does, because the tab may be older than the sign-in. Our own 401/403/404/410 or a redirect deletes the copy, and the workspace's copies when it led to `/unauthorized`. A signed-out id is retired and never stores again. Do not store a page without the header, and do not weaken these checks to fix a caching bug.
+- **Every Sign-Out Button Is a `LogoutForm`** (`src/features/auth/components/logout-form.tsx`): it wipes saved pages and the push subscription before `logoutAction()`. Never call `logoutAction` directly. `/login` and `/register` render `<PwaSignedOut />`; do not put it on a page signed-in people can open (`/reset-password`, `/verify-email`).
+- **Saving Is an Allow-List**: `isSavablePath` in `sw.js` (dashboard, profile, workspace pages except billing and single documents). **Never add `/documents/<id>`**: the editor starts from the text in the page and autosaves, so an old copy would overwrite newer work. Never save `/api/*`, invites, resets or anything with a secret in its URL.
+- **RSC Requests Are Not Handled**: offline they fail, Next.js falls back to a full navigation, and the worker answers that. Do not turn on `experimental.useOffline`: it would hold the navigation instead.
+- **New Tasks Have One Write Path**: `createTaskForUser()` (`src/features/task/lib/create-task.ts`), used by `createTaskAction` and `POST /api/sync/tasks`. `Task.clientKey` is unique and makes a repeat harmless; keep the key when the same text is sent again, and take a new one when it changed.
+- **Only the Worker Replays the Outbox**, one pass at a time. It removes an entry only on our own JSON success and refuses it only on `INVALID`/`FORBIDDEN` or after 10 `FAILED` answers. A refused task is never deleted: it stays on the board and the dashboard with Retry and Discard; signed-out and wrong-account entries wait, everything else is retried. Entries carry their author's id, which the route compares with the session.
+- **Cookie-Authenticated Route Handlers That Write Check the Origin** with `isSameOriginRequest()` (`src/lib/same-origin.ts`); Server Actions get this from Next.js. `api/sync` is excluded from the `proxy.ts` matcher so it can answer 401 instead of a redirect.
+- **An Action Called From a Page That Works Offline Goes Through `settleAction()`** (`src/features/pwa/lib/action-failure.ts`), or a lost connection ends in the error boundary.
+
+### Web Push (Binding)
+
+- **Push lives in `src/features/push/`.** `notify()` is the only caller of `queuePush()`; do not send pushes from features. Delivery runs in `after()`, is best effort, and removes subscriptions the push service answers 404/410 for.
+- **Endpoints are SSRF input.** The server POSTs to them, so every write goes through `pushSubscriptionSchema` (https and an allowlist of push-service hosts). Extend `PUSH_SERVICE_HOSTS`, never bypass it.
+- **A subscription belongs to one account.** Re-registering an endpoint moves it, only with the same keys. Every "Log out" control awaits `unsubscribeOnSignOut()` before `logoutAction()` (through `LogoutForm`); the header bell drops a subscription the signed-in account does not own, and rows not seen for 30 days (the session lifetime) are not sent to.
+
 ### Server & Monorepo Build Isolation Convention (Binding)
 
 - **Standalone `server/` Directory**: The Node.js Express collaboration server lives in `server/` with its own `package.json` and `tsconfig.json`.

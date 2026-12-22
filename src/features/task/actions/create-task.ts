@@ -1,15 +1,9 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-
 import { auth } from "@/features/auth/lib/auth";
-import { recordActivity } from "@/features/activity/lib/record-activity";
-import { notify } from "@/features/notification/lib/notify";
-import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
-import { db } from "@/lib/db";
 import { createTaskSchema } from "@/schemas/task";
 
-import { isWorkspaceMember } from "../lib/assignee";
+import { createTaskForUser } from "../lib/create-task";
 import type { TaskWithAssignee } from "../types";
 
 export type CreateTaskResult =
@@ -35,111 +29,8 @@ export async function createTaskAction(
         };
     }
 
-    const {
-        workspaceId,
-        title,
-        description,
-        status,
-        priority,
-        assigneeId,
-        dueDate,
-    } = validated.data;
-
-    const role = await getWorkspaceRole(workspaceId);
-    if (!role || (role !== "ADMIN" && role !== "MEMBER")) {
-        return {
-            success: false,
-            error: "You do not have permission to create tasks in this workspace",
-        };
-    }
-
-    const assignee = assigneeId?.trim() || null;
-    if (assignee && !(await isWorkspaceMember(assignee, workspaceId))) {
-        return {
-            success: false,
-            error: "The assignee is not a member of this workspace",
-        };
-    }
-
-    try {
-        const lastTask = await db.task.findFirst({
-            where: { workspaceId, status },
-            orderBy: { position: "desc" },
-            select: { position: true },
-        });
-        const position = (lastTask?.position ?? 0) + 1024;
-
-        let parsedDueDate: Date | null = null;
-        if (dueDate && dueDate.trim().length > 0) {
-            const d = new Date(dueDate);
-            if (!isNaN(d.getTime())) {
-                parsedDueDate = d;
-            }
-        }
-
-        const task = await db.task.create({
-            data: {
-                title,
-                description: description?.trim() || null,
-                status,
-                priority,
-                position,
-                dueDate: parsedDueDate,
-                assigneeId: assignee,
-                workspaceId,
-            },
-            include: {
-                assignee: {
-                    include: {
-                        user: {
-                            select: {
-                                id: true,
-                                name: true,
-                                email: true,
-                                image: true,
-                            },
-                        },
-                    },
-                },
-            },
-        });
-
-        if (task.assignee && task.assignee.userId !== session.user.id) {
-            await notify({
-                type: "TASK_ASSIGNED",
-                title: `You were assigned "${task.title}"`,
-                body: task.description,
-                href: `/${workspaceId}/tasks`,
-                workspaceId,
-                actorId: session.user.id,
-                recipientIds: [task.assignee.userId],
-            });
-        }
-
-        await recordActivity({
-            workspaceId,
-            kind: "TASK_CREATED",
-            actorId: session.user.id,
-            subject: task.title,
-            href: `/${workspaceId}/tasks`,
-            targetId: task.id,
-        });
-        if (task.assignee) {
-            await recordActivity({
-                workspaceId,
-                kind: "TASK_ASSIGNED",
-                actorId: session.user.id,
-                subject: task.title,
-                detail:
-                    task.assignee.user.name || task.assignee.user.email || null,
-                href: `/${workspaceId}/tasks`,
-                targetId: task.id,
-            });
-        }
-
-        revalidatePath(`/${workspaceId}/tasks`);
-        return { success: true, data: task };
-    } catch {
-        return { success: false, error: "Failed to create task" };
-    }
+    const outcome = await createTaskForUser(session.user.id, validated.data);
+    return outcome.success
+        ? { success: true, data: outcome.data }
+        : { success: false, error: outcome.error };
 }

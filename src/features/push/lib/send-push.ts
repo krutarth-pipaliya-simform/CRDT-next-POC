@@ -1,0 +1,186 @@
+import { suppressTracing } from "@sentry/nextjs";
+import { after } from "next/server";
+import { sendNotification } from "web-push";
+
+import { db } from "@/lib/db";
+
+import { getVapidDetails, type VapidDetails } from "./vapid";
+
+import "server-only";
+
+export interface PushNotification {
+    id: string;
+    recipientId: string;
+    title: string;
+    body: string | null;
+    href: string | null;
+}
+
+/** How long a push service may stay silent before the socket is closed. */
+const SOCKET_TIMEOUT_MS = 5_000;
+/**
+ * The most one send may take. web-push only times out an idle socket, and its
+ * promise never settles when the connection drops halfway through a response,
+ * so without this one bad connection would hold the whole batch.
+ */
+const SEND_DEADLINE_MS = 10_000;
+/** A push that could not be delivered for a day is old news. */
+const TTL_SECONDS = 24 * 60 * 60;
+const CONCURRENT_SENDS = 20;
+/**
+ * The session lifetime (Auth.js default). A browser that has not opened the
+ * app for this long is signed out, so it must not show the account's
+ * notifications any more, even though nobody pressed "Log out".
+ */
+const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
+
+function truncate(text: string, max: number): string {
+    const characters = Array.from(text);
+    return characters.length <= max
+        ? text
+        : `${characters.slice(0, max - 1).join("")}…`;
+}
+
+/** Push services cap payloads near 4 KB; the app has the full text anyway. */
+export function toPushPayload(notification: PushNotification): string {
+    const { id, title, body, href } = notification;
+    const isRelative = href !== null && /^\/(?![/\\])/.test(href);
+    return JSON.stringify({
+        id,
+        title: truncate(title, 120),
+        body: body ? truncate(body, 240) : null,
+        href: isRelative && href.length <= 1024 ? href : null,
+    });
+}
+
+interface StoredSubscription {
+    id: string;
+    userId: string;
+    endpoint: string;
+    p256dh: string;
+    auth: string;
+}
+
+async function withDeadline<T>(work: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+        return await Promise.race([
+            work,
+            new Promise<never>((_, reject) => {
+                timer = setTimeout(
+                    () => reject(new Error("Timed out")),
+                    SEND_DEADLINE_MS,
+                );
+            }),
+        ]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+/** Sends one push; true when the push service says the browser is gone. */
+async function sendOne(
+    subscription: StoredSubscription,
+    payload: string,
+    vapidDetails: VapidDetails,
+): Promise<boolean> {
+    try {
+        // Monitoring records the URL of outgoing requests, and an endpoint is
+        // a secret: suppressed, the request leaves no span or breadcrumb.
+        const sending = suppressTracing(() =>
+            sendNotification(
+                {
+                    endpoint: subscription.endpoint,
+                    keys: {
+                        p256dh: subscription.p256dh,
+                        auth: subscription.auth,
+                    },
+                },
+                payload,
+                { vapidDetails, TTL: TTL_SECONDS, timeout: SOCKET_TIMEOUT_MS },
+            ),
+        );
+        await withDeadline(sending);
+        return false;
+    } catch (error) {
+        const status =
+            error instanceof Error && "statusCode" in error
+                ? error.statusCode
+                : undefined;
+        if (status === 404 || status === 410) return true;
+        // Not the error itself: it carries the endpoint, which is a secret.
+        console.error(
+            `[push] Delivery failed (${status ?? (error instanceof Error ? error.message : "unknown error")})`,
+        );
+        return false;
+    }
+}
+
+export async function deliverPush(
+    notifications: PushNotification[],
+): Promise<void> {
+    const vapidDetails = getVapidDetails();
+    if (!vapidDetails) return;
+
+    try {
+        const subscriptions = await db.pushSubscription.findMany({
+            where: {
+                userId: { in: notifications.map((n) => n.recipientId) },
+                lastSeenAt: { gt: new Date(Date.now() - SESSION_LIFETIME_MS) },
+                // As the bell does for toasts: the notification still waits
+                // in the inbox, it just does not interrupt.
+                user: { status: { not: "DO_NOT_DISTURB" } },
+            },
+            select: {
+                id: true,
+                userId: true,
+                endpoint: true,
+                p256dh: true,
+                auth: true,
+            },
+        });
+
+        const sends = notifications.flatMap((notification) => {
+            const payload = toPushPayload(notification);
+            return subscriptions
+                .filter((s) => s.userId === notification.recipientId)
+                .map((subscription) => ({ subscription, payload }));
+        });
+
+        const gone: string[] = [];
+        for (let i = 0; i < sends.length; i += CONCURRENT_SENDS) {
+            await Promise.all(
+                sends
+                    .slice(i, i + CONCURRENT_SENDS)
+                    .map(async ({ subscription, payload }) => {
+                        if (await sendOne(subscription, payload, vapidDetails))
+                            gone.push(subscription.id);
+                    }),
+            );
+        }
+
+        if (gone.length > 0) {
+            await db.pushSubscription.deleteMany({
+                where: { id: { in: gone } },
+            });
+        }
+    } catch (error) {
+        console.error("[push] Could not deliver notifications:", error);
+    }
+}
+
+/**
+ * Schedules delivery for after the response, so a slow push service never
+ * delays the mutation. Never throws.
+ */
+export function queuePush(notifications: PushNotification[]): void {
+    if (notifications.length === 0 || !getVapidDetails()) return;
+
+    try {
+        after(() => deliverPush(notifications));
+    } catch {
+        // `after` only exists inside a request; a script or a timer has no
+        // response to wait for. deliverPush handles its own errors.
+        void deliverPush(notifications);
+    }
+}

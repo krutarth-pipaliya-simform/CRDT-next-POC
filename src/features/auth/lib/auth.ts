@@ -8,6 +8,8 @@ import Google from "next-auth/providers/google";
 import { db } from "@/lib/db";
 import { loginSchema } from "@/schemas/auth";
 
+import { sessionIdOf, startSession } from "./session-id";
+
 /**
  * How long a session may go between checks that its user still exists. A JWT
  * is never looked up on its own, so without this a deleted user stays signed
@@ -79,9 +81,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     callbacks: {
         async jwt({ token, user }) {
             if (user?.id) {
-                token.id = user.id;
-                token.userCheckedAt = Date.now();
-                return token;
+                return startSession(token, user.id);
             }
 
             const userId = token.id ?? token.sub;
@@ -126,6 +126,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                           : session.user.id;
                 if (userId) {
                     session.user.id = userId;
+                    session.sessionId = sessionIdOf(token, userId);
                 }
             }
             return session;

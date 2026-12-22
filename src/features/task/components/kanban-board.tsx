@@ -25,6 +25,8 @@ import { NotchedCard } from "@/components/paddock/notched-card";
 import { PaddockButton } from "@/components/paddock/paddock-button";
 import { paddockFieldClasses } from "@/components/paddock/paddock-styles";
 import { Tag } from "@/components/paddock/tag";
+import { useOutboxTasks } from "@/features/pwa/hooks/use-outbox-tasks";
+import { settleAction } from "@/features/pwa/lib/action-failure";
 import { cn } from "@/lib/cn";
 
 import { moveTaskAction } from "../actions/move-task";
@@ -52,6 +54,8 @@ import { TaskDetailDialog } from "./task-detail-dialog";
 export interface KanbanBoardProps {
     initialTasks: TaskWithAssignee[];
     workspaceId: string;
+    /** Whose tasks written offline are shown as waiting. */
+    currentUserId: string;
     members: MemberOption[];
     canEdit?: boolean;
     /** Small label above the hero title, e.g. "Halden Studio — Tasks". */
@@ -136,12 +140,18 @@ function BoardToolbar({ canEdit }: BoardToolbarProps) {
 
 interface BoardDialogsProps {
     workspaceId: string;
+    currentUserId: string;
     members: MemberOption[];
     canEdit: boolean;
 }
 
 /** The create and detail dialogs, driven by the store rather than by props. */
-function BoardDialogs({ workspaceId, members, canEdit }: BoardDialogsProps) {
+function BoardDialogs({
+    workspaceId,
+    currentUserId,
+    members,
+    canEdit,
+}: BoardDialogsProps) {
     const isCreateOpen = useBoardStore((s) => s.isCreateOpen);
     const createDefaultStatus = useBoardStore((s) => s.createDefaultStatus);
     const selectedTask = useBoardStore((s) => s.selectedTask);
@@ -158,6 +168,7 @@ function BoardDialogs({ workspaceId, members, canEdit }: BoardDialogsProps) {
             <CreateTaskDialog
                 key={createDefaultStatus}
                 workspaceId={workspaceId}
+                currentUserId={currentUserId}
                 members={members}
                 open={isCreateOpen}
                 onOpenChange={(open) => {
@@ -185,6 +196,7 @@ function BoardDialogs({ workspaceId, members, canEdit }: BoardDialogsProps) {
 function BoardView({
     initialTasks,
     workspaceId,
+    currentUserId,
     members,
     canEdit = false,
     eyebrow,
@@ -217,6 +229,13 @@ function BoardView({
             },
         }),
     );
+
+    const outboxEntries = useOutboxTasks(currentUserId, workspaceId);
+    // An entry whose task has already arrived is about to leave the outbox.
+    const unsentTasks = useMemo(() => {
+        const arrived = new Set(tasks.map((task) => task.clientKey));
+        return outboxEntries.filter((entry) => !arrived.has(entry.key));
+    }, [outboxEntries, tasks]);
 
     const filteredTasks = useMemo(
         () => filterTasks(tasks, searchQuery),
@@ -297,11 +316,13 @@ function BoardView({
         resetDrag();
 
         startTransition(async () => {
-            const result = await moveTaskAction({
-                taskId: activeId,
-                status: column,
-                position,
-            });
+            const result = await settleAction(
+                moveTaskAction({
+                    taskId: activeId,
+                    status: column,
+                    position,
+                }),
+            );
             if (!result.success) {
                 // Put the card back rather than leave the board lying.
                 if (previous) {
@@ -351,7 +372,7 @@ function BoardView({
 
             <div className={cn(PAGE_CONTAINER, "flex flex-col gap-6")}>
                 {/* Empty board: said once, above the columns, where it is seen */}
-                {initialTasks.length === 0 && (
+                {initialTasks.length === 0 && unsentTasks.length === 0 && (
                     <NotchedCard tone="sheet">
                         <div className="flex flex-wrap items-end justify-between gap-5">
                             <div className="max-w-[52ch]">
@@ -414,6 +435,11 @@ function BoardView({
                                         key={status}
                                         status={status}
                                         tasks={colTasks}
+                                        unsentTasks={unsentTasks.filter(
+                                            (entry) =>
+                                                (entry.task.status ??
+                                                    "TODO") === status,
+                                        )}
                                         canEdit={canEdit}
                                         isDropTarget={
                                             activeTask !== null &&
@@ -444,6 +470,7 @@ function BoardView({
 
             <BoardDialogs
                 workspaceId={workspaceId}
+                currentUserId={currentUserId}
                 members={members}
                 canEdit={canEdit}
             />
