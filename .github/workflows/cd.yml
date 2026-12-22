@@ -90,7 +90,7 @@ jobs:
             sentry_auth_token=${{ secrets.SENTRY_AUTH_TOKEN }}
 
       # One-shot schema-sync image used by docker-compose's `migrate` service.
-      - name: Build and push tools (prisma db push) image
+      - name: Build and push tools (prisma migrate deploy) image
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -172,7 +172,7 @@ jobs:
 
       # The host keeps its own `.env` in DEPLOY_PATH (AUTH_SECRET, APP_URL,
       # POSTGRES_PASSWORD, optional OAuth/SMTP/Stripe). The CI never sees it.
-      # `docker compose up -d` runs the `migrate` service (prisma db push) first.
+      # `docker compose up -d` runs the `migrate` service (prisma migrate deploy) first.
       - name: Pull images and restart
         if: steps.gate.outputs.enabled == 'true'
         env:

@@ -24,8 +24,8 @@ services:
       timeout: 5s
       retries: 10
 
-  # One-shot: create/update the schema. The checked-in migrations are behind
-  # schema.prisma, so the project uses `prisma db push` (same as CI).
+  # One-shot: apply the checked-in migrations (`prisma migrate deploy`, same
+  # as CI) before the app starts.
   migrate:
     image: ${APP_IMAGE:-crdt-app}-tools:${APP_TAG:-local}
     build:

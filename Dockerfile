@@ -11,7 +11,7 @@ ARG NODE_VERSION=24
 # ---- deps: install with the lockfile ---------------------------------------
 FROM node:${NODE_VERSION}-alpine AS deps
 WORKDIR /app
-# Prisma's schema engine (used by `prisma db push` in the tools image) links
+# Prisma's schema engine (used by `prisma migrate deploy` in the tools image) links
 # against OpenSSL, which Alpine does not ship by default.
 RUN apk add --no-cache openssl
 # The repo requires --legacy-peer-deps (Tiptap's strict @tiptap/core peer range).
@@ -54,12 +54,12 @@ RUN --mount=type=cache,target=/app/.next/cache \
     fi; \
     npm run build
 
-# ---- tools: schema management (prisma db push) ------------------------------
+# ---- tools: schema management (prisma migrate deploy) -----------------------
 # From deps, not builder: it needs the prisma CLI, schema and config, not a
 # Next build, and its own build must not run `next build` a second time.
 FROM deps AS tools
 ENV NODE_ENV=production
-CMD ["npx", "prisma", "db", "push"]
+CMD ["npx", "prisma", "migrate", "deploy"]
 
 # ---- runner: minimal runtime ------------------------------------------------
 FROM node:${NODE_VERSION}-alpine AS runner
