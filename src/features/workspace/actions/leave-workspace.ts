@@ -1,11 +1,28 @@
 "use server";
 
-import { Role } from "@prisma/client";
+import { Prisma, Role } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
+import {
+    CONFLICT_ERROR,
+    isSerializationConflict,
+} from "@/features/workspace/lib/serialization-conflict";
 import { db } from "@/lib/db";
 import { leaveWorkspaceSchema } from "@/schemas/workspace";
+
+const OUTCOME_ERRORS = {
+    "not-member": "You are not a member of this workspace",
+    "not-admin":
+        "You are no longer an admin, so you cannot appoint one. You can still leave the workspace.",
+    "only-member":
+        "You are the only member in this workspace. You cannot leave without appointing another admin. You can delete the workspace instead if you no longer need it.",
+    "needs-transfer":
+        "As an admin, you must transfer ownership to another member before leaving.",
+    self: "Cannot transfer ownership to yourself. Please select another eligible member.",
+    "bad-target":
+        "The selected member was not found or is not eligible for ownership transfer.",
+} as const;
 
 export type LeaveWorkspaceResult =
     { success: true; error?: never } | { success?: false; error: string };
@@ -33,90 +50,73 @@ export async function leaveWorkspaceAction(
             };
         }
 
-        // Fetch caller's membership record in this workspace
-        const currentMember = await db.workspaceMember.findFirst({
-            where: {
-                workspaceId,
-                userId: session.user.id,
-            },
-        });
+        // Serializable, with every membership read inside, like
+        // updateMemberRoleAction: a just-demoted admin must not appoint one,
+        // and two admins leaving at once must not both rely on the other
+        // staying (Postgres aborts one of them, P2034).
+        const userId = session.user.id;
+        let outcome: "ok" | keyof typeof OUTCOME_ERRORS;
+        try {
+            outcome = await db.$transaction(
+                async (tx) => {
+                    const caller = await tx.workspaceMember.findFirst({
+                        where: { workspaceId, userId },
+                        select: { id: true, role: true },
+                    });
+                    if (!caller) return "not-member" as const;
 
-        if (!currentMember) {
-            return { error: "You are not a member of this workspace" };
-        }
+                    if (caller.role !== Role.ADMIN) {
+                        // Leaving takes no admin away, so Members and Guests
+                        // may always go, even from a workspace without one.
+                        if (transferToMemberId) return "not-admin" as const;
+                    } else {
+                        const others = await tx.workspaceMember.findMany({
+                            where: { workspaceId, userId: { not: userId } },
+                            select: { id: true, userId: true, role: true },
+                        });
+                        if (others.length === 0) return "only-member" as const;
 
-        // If the caller is not an ADMIN (e.g. MEMBER or GUEST), they can leave directly
-        if (currentMember.role !== Role.ADMIN) {
-            await db.workspaceMember.delete({
-                where: { id: currentMember.id },
-            });
+                        if (transferToMemberId) {
+                            if (
+                                transferToMemberId === caller.id ||
+                                transferToMemberId === userId
+                            ) {
+                                return "self" as const;
+                            }
+                            const target = others.find(
+                                (m) =>
+                                    m.id === transferToMemberId ||
+                                    m.userId === transferToMemberId,
+                            );
+                            if (!target) return "bad-target" as const;
+                            await tx.workspaceMember.update({
+                                where: { id: target.id },
+                                data: { role: Role.ADMIN },
+                            });
+                        } else if (!others.some((m) => m.role === Role.ADMIN)) {
+                            return "needs-transfer" as const;
+                        }
+                    }
 
-            revalidatePath(`/${workspaceId}`);
-            revalidatePath(`/${workspaceId}`, "layout");
-            revalidatePath(`/${workspaceId}/settings`);
-            revalidatePath(`/${workspaceId}/settings/members`);
-            revalidatePath("/dashboard");
-            revalidatePath("/dashboard", "layout");
-
-            return { success: true };
-        }
-
-        // Caller is an ADMIN: Retrieve other members to validate transfer
-        const otherMembers = await db.workspaceMember.findMany({
-            where: {
-                workspaceId,
-                userId: {
-                    not: session.user.id,
+                    await tx.workspaceMember.delete({
+                        where: { id: caller.id },
+                    });
+                    return "ok" as const;
                 },
-            },
-        });
-
-        // Edge Case 1: Admin is the only member in the workspace
-        if (otherMembers.length === 0) {
-            return {
-                error: "You are the only member in this workspace. You cannot leave without appointing another admin. You can delete the workspace instead if you no longer need it.",
-            };
+                {
+                    isolationLevel:
+                        Prisma.TransactionIsolationLevel.Serializable,
+                },
+            );
+        } catch (error) {
+            if (isSerializationConflict(error))
+                return { error: CONFLICT_ERROR };
+            throw error;
         }
 
-        // Edge Case 2: No new admin member specified
-        if (!transferToMemberId) {
-            return {
-                error: "As an admin, you must transfer ownership to another member before leaving.",
-            };
+        if (outcome !== "ok") {
+            return { error: OUTCOME_ERRORS[outcome] };
         }
-
-        // Edge Case 3: Admin attempts to transfer to themselves
-        if (
-            transferToMemberId === currentMember.id ||
-            transferToMemberId === session.user.id
-        ) {
-            return {
-                error: "Cannot transfer ownership to yourself. Please select another eligible member.",
-            };
-        }
-
-        // Edge Case 4: Target member not found in this workspace
-        const targetMember = otherMembers.find(
-            (m) =>
-                m.id === transferToMemberId || m.userId === transferToMemberId,
-        );
-
-        if (!targetMember) {
-            return {
-                error: "The selected member was not found or is not eligible for ownership transfer.",
-            };
-        }
-
-        // Atomic transaction: Appoint new admin and remove original admin's membership
-        await db.$transaction([
-            db.workspaceMember.update({
-                where: { id: targetMember.id },
-                data: { role: Role.ADMIN },
-            }),
-            db.workspaceMember.delete({
-                where: { id: currentMember.id },
-            }),
-        ]);
 
         revalidatePath(`/${workspaceId}`);
         revalidatePath(`/${workspaceId}`, "layout");

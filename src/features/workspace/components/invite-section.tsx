@@ -80,7 +80,8 @@ export function InviteSection({ workspaceId, className }: InviteSectionProps) {
                     Each link works once and expires after 24 hours. Whoever
                     opens it joins with the role you pick:{" "}
                     {WORKSPACE_ROLE_LABELS[role].toLowerCase()}{" "}
-                    {ROLE_HINTS[role]}.
+                    {ROLE_HINTS[role]}. Removing someone cancels every unused
+                    link; lowering a role cancels those that grant more.
                 </p>
                 <fieldset className="m-0 flex flex-wrap items-center gap-2.5 border-0 p-0">
                     <legend className="sr-only">Invite as</legend>

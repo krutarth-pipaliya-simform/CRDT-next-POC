@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
+import { revokeInvitationsAbove } from "@/features/workspace/lib/revoke-invitations";
 import {
     CONFLICT_ERROR,
     isSerializationConflict,
@@ -47,6 +48,8 @@ export async function removeMemberAction(
                 // Prevent admin from removing themselves
                 if (member.userId === callerId) return "self" as const;
 
+                // Any outstanding link would let them straight back in.
+                await revokeInvitationsAbove(tx, workspaceId, null);
                 await tx.workspaceMember.delete({
                     where: { id: targetMemberId },
                 });

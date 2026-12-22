@@ -86,7 +86,8 @@ export function RemoveMemberButton({
                     <p className="m-0 text-base">
                         Remove <strong>{memberName}</strong> from this
                         workspace? They lose access to every document, task and
-                        message straight away.
+                        message straight away, and unused invite links stop
+                        working.
                     </p>
                     {error ? (
                         <p
