@@ -176,6 +176,7 @@ model WorkspaceMember {
   user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   assignedTasks Task[]
 
+  @@unique([workspaceId, userId])
   @@index([workspaceId, joinedAt])
 }
 
