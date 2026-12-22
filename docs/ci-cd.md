@@ -98,9 +98,27 @@ It covers code smells, security hotspots/vulnerabilities and coverage.
   fail. Compose refuses to start the app when it is unset.
 - **Schema**: the one-shot `migrate` service (image target `tools`) runs
   `prisma migrate deploy`. A database created earlier with `prisma db push`
-  already has the tables, so baseline it once before the first deploy:
-  `npx prisma migrate resolve --applied <name>` for each folder in
-  `prisma/migrations`, oldest first.
+  already has the tables, so `migrate deploy` stops with P3005 until it is
+  baselined once (see below).
+- **Migrations connect through `DIRECT_URL`** when it is set, else
+  `DATABASE_URL` (`prisma.config.ts`). Set it when `DATABASE_URL` is a
+  transaction pooler such as PgBouncer. Compose only sets `DATABASE_URL`.
+
+### Baseline a database created with `prisma db push`
+
+1. Check that the database already matches the schema. This must print
+   "No difference detected":
+   `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code`.
+   If it lists differences, run `npx prisma db push` from this commit first
+   (read its data-loss warnings). Baselining a database that is behind would
+   mark the missing tables as created, and the app would fail at runtime.
+2. For each folder in `prisma/migrations`, oldest first:
+   `npx prisma migrate resolve --applied <name>`.
+
+On a deploy host, where Postgres is not published and there is no checkout,
+run the same commands in the `migrate` container, with `APP_IMAGE` and
+`APP_TAG` set to the release being deployed:
+`docker compose run --rm migrate npx prisma ...`.
 
 ### Run locally
 
