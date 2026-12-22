@@ -22,9 +22,11 @@ import {
     Undo2,
     X,
 } from "lucide-react";
+import { toast } from "sonner";
 
 import { cn } from "@/lib/cn";
 
+import { applyLink, INVALID_LINK_MESSAGE } from "../lib/apply-link";
 import { HEADING_LEVELS, selectFormatState } from "../lib/editor-format-state";
 
 export interface EditorToolbarProps {
@@ -65,7 +67,9 @@ function Glyph({ children, className }: GlyphProps) {
 }
 
 /**
- * The night pill above the canvas. Active formats are lime fills.
+ * The night pill above the canvas. Active formats are lime fills. Below `md`
+ * the tools are one row that scrolls sideways, because the bar is sticky and
+ * wrapped it would cover a third of a phone's screen.
  *
  * WAI-ARIA toolbar pattern: the whole toolbar is one tab stop; arrow keys move
  * between tools, Home and End jump to the ends. In read-only mode every tool
@@ -92,15 +96,9 @@ export function EditorToolbar({
 
     const setLink = () => {
         if (disabled) return;
-        if (!linkUrl) {
-            editor.chain().focus().extendMarkRange("link").unsetLink().run();
-        } else {
-            editor
-                .chain()
-                .focus()
-                .extendMarkRange("link")
-                .setLink({ href: linkUrl })
-                .run();
+        if (!applyLink(editor, linkUrl)) {
+            toast.error(INVALID_LINK_MESSAGE);
+            return;
         }
         setIsLinkPromptOpen(false);
         setLinkUrl("");
@@ -361,14 +359,14 @@ export function EditorToolbar({
             aria-disabled={disabled}
             onKeyDown={handleKeyDown}
             className={cn(
-                "paddock-night mx-auto flex w-fit max-w-full flex-wrap items-center justify-center gap-y-0.5 rounded-[1.75rem] p-1.5 transition-opacity duration-150",
+                "paddock-night mx-auto no-scrollbar flex w-fit max-w-full flex-wrap items-center justify-center gap-y-0.5 rounded-[1.75rem] p-1.5 transition-opacity duration-150 max-md:flex-nowrap max-md:justify-start max-md:overflow-x-auto",
                 disabled && "pointer-events-none opacity-45",
             )}
         >
             {groups.map((group, groupIndex) => (
                 <div
                     key={group.map((tool) => tool.id).join("-")}
-                    className="flex flex-wrap items-center justify-center"
+                    className="flex flex-wrap items-center justify-center max-md:shrink-0 max-md:flex-nowrap"
                 >
                     {groupIndex > 0 ? (
                         <span
@@ -418,7 +416,7 @@ export function EditorToolbar({
             ))}
 
             {isLinkPromptOpen ? (
-                <div className="ml-1 flex items-center gap-1">
+                <div className="ml-1 flex shrink-0 items-center gap-1">
                     <input
                         type="url"
                         aria-label="Link address"
