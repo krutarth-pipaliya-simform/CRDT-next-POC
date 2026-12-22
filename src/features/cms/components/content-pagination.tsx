@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { PaddockLinkButton } from "@/components/paddock/paddock-button";
 import { paddockButtonClasses } from "@/components/paddock/paddock-styles";
 
+import { isPageOutOfRange, pageHref } from "../lib/pagination";
 import type { Pagination } from "../schemas/content";
 
 export interface ContentPaginationProps {
@@ -16,17 +17,16 @@ const DISABLED_PAGE = paddockButtonClasses({
     size: "sm",
 });
 
-function pageHref(basePath: string, page: number): string {
-    return page <= 1 ? basePath : `${basePath}?page=${page}`;
-}
-
-/** Server-rendered Previous/Next links; page 1 has no query string. */
+/**
+ * Server-rendered Previous/Next links. A page past the last one has no
+ * neighbours; `ContentPageMissing` links back from there.
+ */
 export function ContentPagination({
     basePath,
     pagination,
 }: ContentPaginationProps) {
     const { page, pageCount, total } = pagination;
-    if (pageCount <= 1) return null;
+    if (pageCount <= 1 || isPageOutOfRange(pagination)) return null;
 
     return (
         <nav

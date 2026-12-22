@@ -283,7 +283,7 @@ Open [http://localhost:3000](http://localhost:3000) with your browser. You will 
 
 - **Verified against a fixture, not a live Strapi.** The response shape and query syntax follow Strapi's v5 REST docs (flat attributes plus `documentId`, `meta.pagination`, `sort[0]`, `pagination[page]`, `filters[slug][$eq]`), but only `e2e/fixtures/cms-server.mjs` was exercised. The Blocks list `format` values (`ordered` / `unordered`) and block field names come from `@strapi/blocks-react-renderer`, whose README does not spell them all out.
 - **Unknown or malformed blocks are skipped silently** rather than failing the page.
-- **Missing slugs return HTTP 200** with the not-found page, because the route group streams a loading skeleton first (the page carries `noindex`). Remove `(content)/loading.tsx` if a true 404 status matters more than the skeleton.
+- **Articles and docs open without a loading skeleton**, because a missing slug must answer a real 404 and a `loading.tsx` above the page would start the response as a 200 first. The skeleton covers the list pages only (`(content)/(lists)/loading.tsx`). Next sends that 404 as an empty document (status, title and `noindex`) and draws the not-found page in the browser, so it is blank without JavaScript.
 - **No cover images, localisation, draft preview or search.** Body images work; articles have no cover field.
 - **Changes appear within five minutes** unless the revalidation webhook is wired up. The webhook invalidates every CMS response, not just the entry that changed.
 - **The CMS is a single origin trusted for content**: `ctaUrl` and links are restricted to http(s), mailto and site-relative paths, but content authors are assumed to be staff.

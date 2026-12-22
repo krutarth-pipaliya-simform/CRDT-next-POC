@@ -34,6 +34,18 @@ test.describe("CMS content (signed out)", () => {
         ).toBeVisible();
     });
 
+    test("a page past the last one says so and links back", async ({
+        page,
+    }) => {
+        await page.goto("/blog?page=99");
+        await expect(page.getByText("There is no page 99")).toBeVisible();
+        await expect(page.getByText("No articles yet")).toHaveCount(0);
+
+        await page.getByRole("link", { name: "Last page" }).click();
+        await expect(page).toHaveURL(/\/blog\?page=2$/);
+        await expect(page.getByRole("heading", { level: 2 })).toHaveCount(2);
+    });
+
     test("an article renders rich text safely and sets metadata", async ({
         page,
     }) => {
@@ -71,13 +83,17 @@ test.describe("CMS content (signed out)", () => {
     });
 
     test("an unknown slug renders the not-found page", async ({ page }) => {
-        await page.goto("/blog/does-not-exist");
+        const article = await page.goto("/blog/does-not-exist");
+        expect(article?.status()).toBe(404);
+        await expect(page).toHaveTitle("Page not found · Converge");
         await expect(
             page.getByRole("heading", { name: "Nothing here" }),
         ).toBeVisible();
         await expect(page.getByText("404 · Not found")).toBeVisible();
 
-        await page.goto("/docs/does-not-exist");
+        const doc = await page.goto("/docs/does-not-exist");
+        expect(doc?.status()).toBe(404);
+        await expect(page).toHaveTitle("Page not found · Converge");
         await expect(
             page.getByRole("heading", { name: "Nothing here" }),
         ).toBeVisible();

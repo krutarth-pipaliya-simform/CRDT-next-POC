@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { ContentArticle } from "@/features/cms/components/content-article";
 import { ContentNotice } from "@/features/cms/components/content-notice";
+import { MISSING_CONTENT_METADATA } from "@/features/cms/lib/missing-content";
 import { getArticleBySlug } from "@/features/cms/queries/get-content";
 import { formatCalendarDate } from "@/lib/format-time";
 
@@ -11,7 +12,8 @@ export async function generateMetadata({
 }: PageProps<"/blog/[slug]">): Promise<Metadata> {
     const { slug } = await params;
     const result = await getArticleBySlug(slug);
-    if (!result.success || !result.data) return { title: "Blog" };
+    if (!result.success) return { title: "Blog" };
+    if (!result.data) return MISSING_CONTENT_METADATA;
 
     const article = result.data;
     return {
