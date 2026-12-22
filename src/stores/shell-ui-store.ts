@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { create } from "zustand";
 import { devtools } from "zustand/middleware";
 
@@ -22,8 +22,8 @@ export type ShellUiStore = ShellUiState & ShellUiActions;
 /**
  * Purely client-side UI state, so a module store is safe here: it starts as
  * `null` on the server and on the first client render alike, it is never
- * seeded from server data, and only event handlers write to it, so nothing
- * from one request can reach another.
+ * seeded from server data, and only event handlers and unmounts write to it,
+ * so nothing from one request can reach another.
  */
 export const useShellUiStore = create<ShellUiStore>()(
     devtools(
@@ -53,7 +53,9 @@ export const useShellUiStore = create<ShellUiStore>()(
 
 /**
  * One header panel's open state. Opening it closes whichever other panel was
- * open, which separate `useState`s could not do.
+ * open, which separate `useState`s could not do. The panel also closes when
+ * its component unmounts: the store outlives the header, so a panel left open
+ * at sign-out would otherwise be open again after the next sign-in.
  */
 export function useShellPanel(panel: ShellPanel) {
     const open = useShellUiStore((s) => s.openPanel === panel);
@@ -62,6 +64,8 @@ export function useShellPanel(panel: ShellPanel) {
 
     const toggle = useCallback(() => togglePanel(panel), [togglePanel, panel]);
     const close = useCallback(() => closePanel(panel), [closePanel, panel]);
+
+    useEffect(() => close, [close]);
 
     return { open, toggle, close };
 }
