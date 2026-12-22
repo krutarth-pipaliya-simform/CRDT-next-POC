@@ -28,6 +28,7 @@ export const db = {
     workspace: model(),
     workspaceMember: model(),
     workspaceInvitation: model(),
+    message: model(),
     notification: model(),
     activityEvent: model(),
     subscription: model(),

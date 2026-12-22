@@ -2,6 +2,8 @@
 
 import { randomUUID } from "crypto";
 
+import { Prisma } from "@prisma/client";
+
 import { auth } from "@/features/auth/lib/auth";
 import { resolveMentionedUserIds } from "@/features/notification/lib/mentions";
 import { notify } from "@/features/notification/lib/notify";
@@ -66,6 +68,37 @@ async function storeAttachment(
     };
 }
 
+/**
+ * The row an earlier attempt at this message stored, when `error` is the
+ * duplicate-id refusal. Only the author's own message in this workspace
+ * counts; any other clash stays an error.
+ */
+async function findDelivered(
+    error: unknown,
+    messageId: string | undefined,
+    workspaceId: string,
+    authorId: string,
+): Promise<ChatBroadcast | null> {
+    if (
+        !messageId ||
+        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+        error.code !== "P2002"
+    ) {
+        return null;
+    }
+
+    try {
+        const row = await db.message.findFirst({
+            where: { id: messageId, workspaceId, authorId },
+            select: chatMessageSelect,
+        });
+        return row ? toChatBroadcast(row) : null;
+    } catch (lookupError) {
+        console.error("[Chat] Failed to read a sent message:", lookupError);
+        return null;
+    }
+}
+
 async function notifyMentions(
     workspaceId: string,
     authorId: string,
@@ -113,7 +146,12 @@ async function notifyMentions(
 /**
  * Persists a chat message, with at most one attached file, before the client
  * fans it out on the CRDT room. Accepts `FormData` (`workspaceId`, `body`,
- * optional `file`) or a plain object. A message may be attachment-only.
+ * optional `messageId` and `file`) or a plain object. A message may be
+ * attachment-only.
+ *
+ * Sending the same `messageId` again is safe: the row's primary key refuses
+ * the second insert and the first row is returned, so a client that never saw
+ * the answer can retry without posting twice or notifying anyone twice.
  */
 export async function sendMessageAction(
     input: unknown,
@@ -137,7 +175,7 @@ export async function sendMessageAction(
         };
     }
 
-    const { workspaceId, body, file } = validated.data;
+    const { workspaceId, messageId, body, file } = validated.data;
     const authorId = session.user.id;
 
     if (body.length === 0 && !file) {
@@ -171,6 +209,7 @@ export async function sendMessageAction(
     try {
         const row = await db.message.create({
             data: {
+                id: messageId,
                 workspaceId,
                 authorId,
                 body,
@@ -183,9 +222,18 @@ export async function sendMessageAction(
         });
         message = toChatBroadcast(row);
     } catch (error) {
-        console.error("[Chat] Failed to send message:", error);
         // No row points at the stored file, so nobody could ever fetch it
         await deleteUpload(attachment?.url ?? null);
+
+        const delivered = await findDelivered(
+            error,
+            messageId,
+            workspaceId,
+            authorId,
+        );
+        if (delivered) return { success: true, data: delivered };
+
+        console.error("[Chat] Failed to send message:", error);
         return { success: false, error: "Failed to send message" };
     }
 
