@@ -24,6 +24,17 @@ describe("scrubText", () => {
         );
     });
 
+    it("also finds them percent-encoded, and in a query without its ?", () => {
+        expect(scrubText("/login?callbackUrl=%2Finvite%2Fabc123&x=1")).toBe(
+            "/login?callbackUrl=%2Finvite%2F[token]&x=1",
+        );
+        expect(
+            scrubText("/login?callbackUrl=%2Freset%3Ftoken%3Da%2Bb%26next%3D1"),
+        ).toBe("/login?callbackUrl=%2Freset%3Ftoken%3D[Filtered]%26next%3D1");
+        expect(scrubText("token=abc&next=/a")).toBe("token=[Filtered]&next=/a");
+        expect(scrubText("/search?q=jane%40corp.io")).toBe("/search?q=[email]");
+    });
+
     it("replaces email addresses", () => {
         expect(
             scrubText(
@@ -74,10 +85,9 @@ describe("scrubSentryData", () => {
         expect(JSON.stringify(scrubSentryData(deep))).not.toContain("abc");
     });
 
-    it("is the hook for events, transactions and breadcrumbs", () => {
+    it("is the hook for events and breadcrumbs", () => {
         expect(SENTRY_SCRUB_HOOKS).toEqual({
             beforeSend: scrubSentryData,
-            beforeSendTransaction: scrubSentryData,
             beforeBreadcrumb: scrubSentryData,
         });
     });

@@ -6,7 +6,7 @@ import {
 } from "@sentry/nextjs";
 
 import { readSentryConfig, SENTRY_DATA_COLLECTION } from "@/lib/sentry-config";
-import { SENTRY_SCRUB_HOOKS } from "@/lib/sentry-scrub";
+import { SENTRY_SCRUB_HOOKS, sentryScrubIntegration } from "@/lib/sentry-scrub";
 
 // `NEXT_PUBLIC_*` values are inlined into the bundle only when written out
 // literally, so they are read here and handed to the config parser.
@@ -28,6 +28,7 @@ if (config.dsn) {
         release: config.release,
         // Page-load and navigation spans plus web vitals.
         integrations: [
+            sentryScrubIntegration,
             browserTracingIntegration(),
             ...(config.replayEnabled
                 ? [
