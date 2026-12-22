@@ -24,6 +24,7 @@ function task(overrides: {
         priority: "MEDIUM",
         position: 1,
         dueDate: null,
+        completedAt: null,
         workspaceId: "w1",
         assigneeId: assigneeUserId ? "m1" : null,
         createdAt: new Date(0),

@@ -10,6 +10,7 @@ import { db } from "@/lib/db";
 import { createTaskSchema } from "@/schemas/task";
 
 import { isWorkspaceMember } from "../lib/assignee";
+import { completedAtFor } from "../lib/completed-at";
 import type { TaskWithAssignee } from "../types";
 
 export type CreateTaskResult =
@@ -82,6 +83,7 @@ export async function createTaskAction(
                 title,
                 description: description?.trim() || null,
                 status,
+                completedAt: completedAtFor(status),
                 priority,
                 position,
                 dueDate: parsedDueDate,

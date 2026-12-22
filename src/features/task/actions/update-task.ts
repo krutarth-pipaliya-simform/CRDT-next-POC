@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { updateTaskSchema } from "@/schemas/task";
 
 import { isWorkspaceMember } from "../lib/assignee";
+import { completedAtFor } from "../lib/completed-at";
 import { notifyTaskChange } from "../lib/notify-task-change";
 import type { TaskWithAssignee } from "../types";
 
@@ -51,6 +52,7 @@ export async function updateTaskAction(
             id: true,
             workspaceId: true,
             status: true,
+            completedAt: true,
             assignee: { select: { userId: true } },
         },
     });
@@ -97,7 +99,15 @@ export async function updateTaskAction(
                 ...(description !== undefined
                     ? { description: description?.trim() || null }
                     : {}),
-                ...(status !== undefined ? { status } : {}),
+                ...(status !== undefined
+                    ? {
+                          status,
+                          completedAt: completedAtFor(
+                              status,
+                              existing.completedAt,
+                          ),
+                      }
+                    : {}),
                 ...(priority !== undefined ? { priority } : {}),
                 ...(assignee !== undefined ? { assigneeId: assignee } : {}),
                 ...(parsedDueDate !== undefined

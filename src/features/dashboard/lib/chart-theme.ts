@@ -12,7 +12,7 @@ import { topCategoryWindow } from "./category-window";
  *
  * Every chart sits on the night band, which stays dark in both themes, so the
  * palette is "on night" in both. Counts are not people: the series use lime,
- * paper and neutrals, never a presence hue.
+ * paper, neutrals and one blue, never a presence hue.
  */
 export interface ChartPalette {
     /** Lime: the series that matters most (created, done, progress). */
@@ -23,6 +23,8 @@ export interface ChartPalette {
     muted: string;
     /** A fourth series that should recede further than `muted`. */
     faint: string;
+    /** Blue: a series that must stay apart from the neutral ones. */
+    cool: string;
     /** Work still open, beside completed work. */
     open: string;
     warning: string;
@@ -46,6 +48,7 @@ const FALLBACKS: Record<ResolvedTheme, ChartPalette> = {
         strong: "#f4f4ed",
         muted: "#a8ad98",
         faint: "#8a9078",
+        cool: "#4c8dff",
         open: "#7b7e73",
         warning: "#baa56f",
         danger: "#ff8c7a",
@@ -60,6 +63,7 @@ const FALLBACKS: Record<ResolvedTheme, ChartPalette> = {
         strong: "#f4f4ed",
         muted: "#a8ad98",
         faint: "#8a9078",
+        cool: "#4c8dff",
         open: "#75786e",
         warning: "#e3b44c",
         danger: "#ff8c7a",
@@ -114,6 +118,7 @@ export function readChartPalette(theme: ResolvedTheme = "light"): ChartPalette {
         strong: color("strong"),
         muted: color("muted"),
         faint: color("faint"),
+        cool: color("cool"),
         open: color("open"),
         warning: color("warning"),
         danger: color("danger"),

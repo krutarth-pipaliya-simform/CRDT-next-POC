@@ -79,6 +79,7 @@ test.describe("Billing & Analytics Dashboard", () => {
                 {
                     title: "Analytics seed done task",
                     status: "DONE",
+                    completedAt: new Date(),
                     priority: "HIGH",
                     position: 1024,
                     workspaceId: freeWorkspaceId,
@@ -475,7 +476,7 @@ test.describe("Billing & Analytics Dashboard", () => {
             `/${freeWorkspaceId}/analytics?range=7d&assignee=none`,
         );
         await expect(page.getByTestId("stat-tasks-created")).toContainText(
-            "1 on the board",
+            "1 of 3 on the board match",
         );
         await expect(page.getByTestId("stat-completion-rate")).toContainText(
             "0 of 1 tasks done",

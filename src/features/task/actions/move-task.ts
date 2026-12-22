@@ -7,6 +7,7 @@ import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
 import { moveTaskSchema } from "@/schemas/task";
 
+import { completedAtFor } from "../lib/completed-at";
 import { notifyTaskChange } from "../lib/notify-task-change";
 
 export type MoveTaskResult =
@@ -34,6 +35,7 @@ export async function moveTaskAction(input: unknown): Promise<MoveTaskResult> {
             id: true,
             workspaceId: true,
             status: true,
+            completedAt: true,
             assignee: { select: { userId: true } },
         },
     });
@@ -53,7 +55,11 @@ export async function moveTaskAction(input: unknown): Promise<MoveTaskResult> {
     try {
         const moved = await db.task.update({
             where: { id: taskId },
-            data: { status, position },
+            data: {
+                status,
+                position,
+                completedAt: completedAtFor(status, task.completedAt),
+            },
             include: {
                 assignee: {
                     include: {
