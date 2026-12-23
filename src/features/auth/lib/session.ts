@@ -2,6 +2,7 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 
 import { auth } from "@/features/auth/lib/auth";
+import { withReturnPath } from "@/lib/return-path";
 import { DEFAULT_UNAUTHENTICATED_REDIRECT } from "@/lib/routes";
 
 import "server-only";
@@ -21,13 +22,9 @@ export const requireUserId = cache(
         const userId = session?.user?.id;
 
         if (!userId) {
-            const target =
-                returnTo &&
-                returnTo.startsWith("/") &&
-                !returnTo.startsWith("//")
-                    ? `${DEFAULT_UNAUTHENTICATED_REDIRECT}?callbackUrl=${encodeURIComponent(returnTo)}`
-                    : DEFAULT_UNAUTHENTICATED_REDIRECT;
-            redirect(target);
+            redirect(
+                withReturnPath(DEFAULT_UNAUTHENTICATED_REDIRECT, returnTo),
+            );
         }
 
         return userId;

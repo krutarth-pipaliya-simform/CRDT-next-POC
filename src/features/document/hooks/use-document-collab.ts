@@ -103,6 +103,9 @@ export function useDocumentCollab({
     // The edit version the server refused for good; saving it again would only
     // be refused again, so autosave waits for another edit.
     const rejectedVersionRef = useRef<number>(-1);
+    // The document changed while another tab of this person was the editor.
+    // That tab may have closed before saving, so this one saves if it takes over.
+    const changedWhileReadOnlyRef = useRef<boolean>(false);
     // False until this tab first has everything the live room holds.
     const hasSyncedRef = useRef<boolean>(false);
 
@@ -222,10 +225,13 @@ export function useDocumentCollab({
 
     useEffect(() => {
         isReadOnlyRef.current = isLocked;
-        if (isLocked) {
-            isDirtyRef.current = false;
-        }
     }, [isLocked]);
+
+    const markDirty = useCallback(() => {
+        isDirtyRef.current = true;
+        changeVersionRef.current += 1;
+        setSaveState((prev) => (prev === "offline" ? "offline" : "pending"));
+    }, []);
 
     /** The document or the edit access is gone: lock the editor, keep the text. */
     const endEditing = useCallback(
@@ -243,9 +249,11 @@ export function useDocumentCollab({
     // Save procedure. One save runs at a time: a request made while one is
     // in flight joins it, and edits typed meanwhile stay dirty for the next.
     // The server merges, so saving is safe even before this tab has synced.
+    // A tab that another one took over still saves what it had typed; only
+    // people who may not edit never save.
     const performSave = useCallback((): Promise<void> => {
         if (saveInFlightRef.current) return saveInFlightRef.current;
-        if (!isDirtyRef.current || isReadOnlyRef.current) {
+        if (!isDirtyRef.current || !mayEditRef.current) {
             return Promise.resolve();
         }
 
@@ -522,9 +530,18 @@ export function useDocumentCollab({
 
             // Now, not after the next render: the first sync, which may save,
             // can come right behind this message.
+            const wasReadOnly = isReadOnlyRef.current;
             isReadOnlyRef.current = !verdict.editing || !mayEditRef.current;
 
             if (verdict.editing) {
+                if (
+                    wasReadOnly &&
+                    !isReadOnlyRef.current &&
+                    changedWhileReadOnlyRef.current
+                ) {
+                    changedWhileReadOnlyRef.current = false;
+                    markDirty();
+                }
                 setIsReadOnly((prev) => {
                     // Not for a guest, or once access is gone, whichever tab wins.
                     if (prev && mayEditRef.current) {
@@ -541,10 +558,14 @@ export function useDocumentCollab({
                 });
                 setReadOnlyReason(null);
             } else {
-                isDirtyRef.current = false;
                 setSaveState((prev) =>
                     prev === "offline" ? "offline" : "saved",
                 );
+                // The other tab takes this one's text for a peer's edit and
+                // does not save it. If this fails, the interval repeats it.
+                if (!wasReadOnly) {
+                    void saveUntilClean(performSave, () => isDirtyRef.current);
+                }
                 setIsReadOnly(true);
                 setReadOnlyReason(verdict.reason);
             }
@@ -575,12 +596,16 @@ export function useDocumentCollab({
         currentUser.name,
         currentUser.image,
         performSave,
+        markDirty,
     ]);
 
     // Mark document dirty on Y.Doc updates ONLY if active editor
     useEffect(() => {
         const handleUpdate = (_update: Uint8Array, origin: unknown) => {
-            if (isReadOnlyRef.current) return;
+            if (isReadOnlyRef.current) {
+                changedWhileReadOnlyRef.current = true;
+                return;
+            }
             // Peers save their own edits. What arrives before the first sync
             // does count, from the room or from IndexedDB: it only fires for
             // edits the stored copy lacked, whose author may have closed or
@@ -588,18 +613,14 @@ export function useDocumentCollab({
             if (origin instanceof WebsocketProvider && hasSyncedRef.current) {
                 return;
             }
-            isDirtyRef.current = true;
-            changeVersionRef.current += 1;
-            setSaveState((prev) =>
-                prev === "offline" ? "offline" : "pending",
-            );
+            markDirty();
         };
 
         ydoc.on("update", handleUpdate);
         return () => {
             ydoc.off("update", handleUpdate);
         };
-    }, [ydoc]);
+    }, [ydoc, markDirty]);
 
     // FR-10: 5-second dirty-checked autosave interval, plus a flush whenever
     // the editor is about to stop being seen: leaving it in-app (unmount),
@@ -639,10 +660,7 @@ export function useDocumentCollab({
             window.removeEventListener("pagehide", flush);
             // Leaving the editor: a save already in flight would be joined
             // and the edits typed during it dropped, so save until clean.
-            void saveUntilClean(
-                performSave,
-                () => isDirtyRef.current && !isReadOnlyRef.current,
-            );
+            void saveUntilClean(performSave, () => isDirtyRef.current);
         };
     }, [performSave, provider]);
 

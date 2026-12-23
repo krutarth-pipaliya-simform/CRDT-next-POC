@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { ContentArticle } from "@/features/cms/components/content-article";
 import { ContentNotice } from "@/features/cms/components/content-notice";
+import { MISSING_CONTENT_METADATA } from "@/features/cms/lib/missing-content";
 import { getDocBySlug } from "@/features/cms/queries/get-content";
 
 export async function generateMetadata({
@@ -10,7 +11,8 @@ export async function generateMetadata({
 }: PageProps<"/docs/[slug]">): Promise<Metadata> {
     const { slug } = await params;
     const result = await getDocBySlug(slug);
-    if (!result.success || !result.data) return { title: "Documentation" };
+    if (!result.success) return { title: "Documentation" };
+    if (!result.data) return MISSING_CONTENT_METADATA;
 
     return {
         title: result.data.title,

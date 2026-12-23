@@ -6,6 +6,7 @@ import Credentials from "next-auth/providers/credentials";
 import GitHub from "next-auth/providers/github";
 import Google from "next-auth/providers/google";
 
+import { findUserByEmail } from "@/features/auth/lib/find-user";
 import { db } from "@/lib/db";
 import { loginSchema } from "@/schemas/auth";
 
@@ -21,7 +22,16 @@ const USER_RECHECK_MS = 60_000;
 type SessionUserCheck = "exists" | "gone" | "unknown";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
-    adapter: PrismaAdapter(db),
+    adapter: {
+        ...PrismaAdapter(db),
+        // Links a Google or GitHub sign-in to the account with that address
+        // whatever its letter case. Auth.js lower-cases the provider's address
+        // before asking, and before creating a new user.
+        async getUserByEmail(email) {
+            const user = await findUserByEmail(email);
+            return user?.email ? { ...user, email: user.email } : null;
+        },
+    },
     pages: {
         signIn: "/login",
     },
@@ -54,9 +64,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                 }
 
                 const { email, password } = validated.data;
-                const user = await db.user.findUnique({
-                    where: { email },
-                });
+                // As typed: it tells apart two old accounts whose addresses
+                // differ only by letter case (see `findUserByEmail`).
+                const user = await findUserByEmail(
+                    typeof credentials.email === "string"
+                        ? credentials.email
+                        : email,
+                );
 
                 if (!user || !user.password) {
                     return null;

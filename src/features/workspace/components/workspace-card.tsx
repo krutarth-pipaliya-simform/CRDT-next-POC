@@ -14,7 +14,7 @@ import { toWorkspaceRole } from "@/schemas/workspace";
 export interface WorkspaceCardMember {
     role: string;
     userId: string;
-    user?: { name: string | null; email: string | null; image: string | null };
+    user?: { name: string; image: string | null };
 }
 
 export interface WorkspaceCardItem {
@@ -74,7 +74,7 @@ export function WorkspaceCard({
             ? [
                   {
                       id: member.userId,
-                      name: member.user.name || member.user.email || "Member",
+                      name: member.user.name,
                       image: member.user.image,
                   },
               ]
@@ -89,7 +89,9 @@ export function WorkspaceCard({
     const tab =
         mode === "public"
             ? isMember
-                ? "You are a member"
+                ? myRole === "GUEST"
+                    ? "You are a guest"
+                    : "You are a member"
                 : undefined
             : workspace.visibility === "PUBLIC"
               ? "Public"

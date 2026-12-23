@@ -52,7 +52,7 @@ export default async function DocsPage() {
                                 as="section"
                                 tone="sheet"
                                 tab={section.name}
-                                bodyClassName="p-6"
+                                bodyClassName="px-6 pt-6 pb-12"
                             >
                                 <h2 className="paddock-heavy m-0 mb-4 text-xl">
                                     {section.name}

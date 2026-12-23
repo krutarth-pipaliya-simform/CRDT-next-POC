@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { auth } from "@/features/auth/lib/auth";
 import { InviteSection } from "@/features/workspace/components/invite-section";
 import { MembersList } from "@/features/workspace/components/members-list";
-import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
+import { verifyWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { getWorkspace } from "@/features/workspace/queries/get-workspace";
 
 export interface MembersSettingsPageProps {
@@ -14,9 +14,11 @@ export default async function MembersSettingsPage({
     params,
 }: MembersSettingsPageProps) {
     const { workspaceId } = await params;
+    // The settings layout checks this too, but a layout does not re-run on
+    // navigation, and this page lists email addresses.
+    const role = await verifyWorkspaceRole(workspaceId, ["ADMIN"]);
     const workspace = await getWorkspace(workspaceId);
     const session = await auth();
-    const role = await getWorkspaceRole(workspaceId);
 
     if (!workspace) {
         notFound();
@@ -52,7 +54,7 @@ export default async function MembersSettingsPage({
                     workspaceId={workspaceId}
                     members={workspace.members}
                     currentUserId={session?.user?.id}
-                    currentUserRole={role || undefined}
+                    currentUserRole={role}
                 />
             </section>
 

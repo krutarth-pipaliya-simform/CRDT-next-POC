@@ -142,7 +142,6 @@ export const markChatReadSchema = z.object({
 const chatAuthorSchema = z.object({
     id: z.string().min(1),
     name: z.string().nullable(),
-    email: z.string().nullable(),
     image: z.string().nullable(),
 });
 

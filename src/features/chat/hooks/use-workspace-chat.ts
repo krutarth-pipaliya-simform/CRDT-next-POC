@@ -36,7 +36,6 @@ export interface UseWorkspaceChatOptions {
     currentUser: {
         id: string;
         name: string;
-        email?: string | null;
         image?: string | null;
     };
     /** GUEST members read the channel without contributing presence noise or messages. */
@@ -558,7 +557,6 @@ export function useWorkspaceChat({
                         author: {
                             id: currentUser.id,
                             name: currentUser.name,
-                            email: currentUser.email ?? null,
                             image: currentUser.image ?? null,
                         },
                         // No URL until the server has stored the file

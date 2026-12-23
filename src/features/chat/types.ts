@@ -1,6 +1,10 @@
 import type { User } from "@prisma/client";
 
-export type ChatAuthor = Pick<User, "id" | "name" | "email" | "image">;
+/**
+ * Someone in the channel. The shared room and the history are open to visitors
+ * of a public workspace, so an email address must never be added here.
+ */
+export type ChatAuthor = Pick<User, "id" | "name" | "image">;
 
 /** One shared file on a message. `url` is served by `/api/uploads/chat/…` to members only. */
 export interface ChatAttachment {

@@ -226,11 +226,7 @@ export function useChatReadReceipts({
         });
 
         seenBy.forEach((readers) =>
-            readers.sort((a, b) =>
-                (a.name ?? a.email ?? "").localeCompare(
-                    b.name ?? b.email ?? "",
-                ),
-            ),
+            readers.sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "")),
         );
         return seenBy;
     }, [messages, receipts, currentUserId]);
