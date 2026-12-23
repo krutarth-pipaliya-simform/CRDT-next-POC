@@ -19,19 +19,20 @@ export const proxy = auth((req) => {
         return;
     }
 
+    // A Server Action is a POST the page's client code reads as an action
+    // result, not as a document; answering it with a redirect makes the page
+    // fall into its error boundary with no explanation. Let it through: every
+    // action checks auth() itself and reports an expired session, and someone
+    // may sign in here after another tab already did.
+    const isServerAction =
+        req.method === "POST" && req.headers.has("next-action");
+
     if (isAuthRoute) {
-        if (isLoggedIn) {
+        if (isLoggedIn && !isServerAction) {
             return Response.redirect(new URL(DEFAULT_LOGIN_REDIRECT, nextUrl));
         }
         return;
     }
-
-    // A Server Action is a POST the page's client code reads as an action
-    // result, not as a document; answering it with a redirect to /login makes
-    // the page fall into its error boundary with no explanation. Every action
-    // checks auth() itself, so let it through to report the expired session.
-    const isServerAction =
-        req.method === "POST" && req.headers.has("next-action");
 
     if (!isLoggedIn && !isPublicRoute && !isServerAction) {
         const callbackUrl = nextUrl.pathname + nextUrl.search;

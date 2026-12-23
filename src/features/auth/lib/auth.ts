@@ -1,12 +1,15 @@
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import bcrypt from "bcryptjs";
 import NextAuth from "next-auth";
+import { decode } from "next-auth/jwt";
 import Credentials from "next-auth/providers/credentials";
 import GitHub from "next-auth/providers/github";
 import Google from "next-auth/providers/google";
 
 import { db } from "@/lib/db";
 import { loginSchema } from "@/schemas/auth";
+
+import { beginSignIn, isSignedOut, markSignedOut } from "./sign-out-marker";
 
 /**
  * How long a session may go between checks that its user still exists. A JWT
@@ -76,12 +79,28 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     session: {
         strategy: "jwt",
     },
+    jwt: {
+        // Auth.js also reads the cookie without the `jwt` callback: an OAuth
+        // sign-in links the new account to the user it names. A signed-out
+        // session therefore decodes to a token that names nobody.
+        async decode(params) {
+            const token = await decode(params);
+            return token && (await isSignedOut(token)) ? {} : token;
+        },
+    },
     callbacks: {
         async jwt({ token, user }) {
             if (user?.id) {
+                token.signedInAt = await beginSignIn();
                 token.id = user.id;
                 token.userCheckedAt = Date.now();
                 return token;
+            }
+
+            // A late response can bring back the cookie of a session that
+            // signed out; it must not count, wherever the session is read.
+            if (await isSignedOut(token)) {
+                return null;
             }
 
             const userId = token.id ?? token.sub;
@@ -129,6 +148,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                 }
             }
             return session;
+        },
+    },
+    events: {
+        // Runs on every sign-out, before the session cookie is cleared.
+        async signOut(message) {
+            await markSignedOut("token" in message ? message.token : null);
         },
     },
 });
