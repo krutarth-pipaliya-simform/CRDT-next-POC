@@ -9,7 +9,7 @@ export interface BoardChange {
 
 /**
  * Per-workspace hub behind the board's live updates. Every task write
- * publishes here once it is committed; the workspace activity stream reads it
+ * publishes here once it is committed; the live stream reads it
  * (see `subscribeBoardFeed`).
  */
 class BoardBus extends KeyedBus<BoardChange> {

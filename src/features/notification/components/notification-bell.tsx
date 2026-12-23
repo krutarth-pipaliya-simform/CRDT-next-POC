@@ -52,10 +52,19 @@ export function NotificationBell({ muted = false }: NotificationBellProps) {
     useOutsideClick(dropdownRef, close, isOpen);
 
     const handleIncoming = useCallback(
-        (notification: NotificationPayload) => {
-            if (muted) return;
-            toast(notification.title, {
-                description: notification.body ?? undefined,
+        (incoming: NotificationPayload[]) => {
+            const [latest, ...others] = incoming;
+            if (muted || !latest) return;
+            // Several at once came while this page was hidden or offline.
+            if (others.length > 0) {
+                toast(`${incoming.length} new notifications`, {
+                    description: `Latest: ${latest.title}`,
+                    duration: 5000,
+                });
+                return;
+            }
+            toast(latest.title, {
+                description: latest.body ?? undefined,
                 duration: 5000,
             });
         },
@@ -64,7 +73,7 @@ export function NotificationBell({ muted = false }: NotificationBellProps) {
 
     // The bell is in every header, so it owns the live stream; the store it
     // feeds is shared with the activity feed.
-    useNotificationStream({ onNotification: handleIncoming });
+    useNotificationStream({ onNotifications: handleIncoming });
 
     // It is also on every signed-in page, so it is where a push subscription
     // left behind by another account's expired session gets dropped.

@@ -2,6 +2,7 @@ import { subscribeBoardFeed } from "@/features/task/lib/board-feed";
 import { getWorkspaceRoleForUser } from "@/features/workspace/lib/rbac";
 import { boardBus } from "@/lib/board-bus";
 import { reportError } from "@/lib/report-error";
+import type { SseFeed } from "@/lib/sse-stream";
 import { boardFrameSchema } from "@/schemas/task";
 import { makeTask } from "@/test/factories";
 import { db, resetDb } from "@/test/mock-db";
@@ -15,10 +16,10 @@ jest.mock("@/features/workspace/lib/rbac", () => ({
 const role = jest.mocked(getWorkspaceRoleForUser);
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-let stop = () => {};
+let feed: SseFeed | null = null;
 function open() {
-    const channel = { send: jest.fn(), close: jest.fn(() => stop()) };
-    stop = subscribeBoardFeed(channel, "u1", "w1");
+    const channel = { send: jest.fn(), close: jest.fn(() => feed?.stop()) };
+    feed = subscribeBoardFeed(channel, "u1", "w1");
     return channel;
 }
 
@@ -27,7 +28,7 @@ beforeEach(() => {
     role.mockReset().mockResolvedValue("GUEST");
     db.task.findMany.mockResolvedValue([makeTask()]);
 });
-afterEach(() => stop());
+afterEach(() => feed?.stop());
 
 describe("subscribeBoardFeed", () => {
     it("opens with the whole board, then sends each change", async () => {
@@ -61,7 +62,7 @@ describe("subscribeBoardFeed", () => {
         });
     });
 
-    it("sends no task to someone who lost access, and ends", async () => {
+    it("sends no task to someone who lost access, and ends itself only", async () => {
         const channel = open();
         await settle();
         channel.send.mockClear();
@@ -72,7 +73,30 @@ describe("subscribeBoardFeed", () => {
         expect(channel.send.mock.calls).toEqual([
             ["revoked", { workspaceId: "w1" }],
         ]);
-        expect(channel.close).toHaveBeenCalled();
+        expect(channel.close).not.toHaveBeenCalled();
+        expect(boardBus.subscriberCount("w1")).toBe(0);
+    });
+
+    it("checks access on request, without reading tasks", async () => {
+        const channel = open();
+        await settle();
+        channel.send.mockClear();
+        // A failed check is not a revocation.
+        role.mockRejectedValueOnce(new Error("down"));
+        feed?.recheck();
+        await settle();
+        feed?.recheck();
+        await settle();
+        expect(channel.send).not.toHaveBeenCalled();
+        expect(channel.close).not.toHaveBeenCalled();
+        expect(db.task.findMany).toHaveBeenCalledTimes(1);
+
+        role.mockResolvedValue(null);
+        feed?.recheck();
+        await settle();
+        expect(channel.send).toHaveBeenCalledWith("revoked", {
+            workspaceId: "w1",
+        });
         expect(boardBus.subscriberCount("w1")).toBe(0);
     });
 

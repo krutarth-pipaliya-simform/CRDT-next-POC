@@ -1,0 +1,26 @@
+import type { LiveEvent, LiveStatus, LiveSubscriber } from "@/lib/live-stream";
+
+const subscribers = new Set<LiveSubscriber>();
+
+/**
+ * Stands in for `@/lib/live-stream` in tests of what subscribes to it:
+ * `jest.mock("@/lib/live-stream", () => jest.requireActual("@/test/fake-live-stream"))`.
+ */
+export const liveStream = {
+    subscribe(subscriber: LiveSubscriber): () => void {
+        subscribers.add(subscriber);
+        return () => subscribers.delete(subscriber);
+    },
+};
+
+export const feeds = () => [...subscribers].map(({ feed }) => feed);
+
+export function emit(event: LiveEvent, data: unknown): void {
+    for (const { on } of [...subscribers]) {
+        on[event]?.(JSON.parse(JSON.stringify(data)));
+    }
+}
+
+export function setStatus(status: LiveStatus): void {
+    for (const { onStatus } of [...subscribers]) onStatus?.(status);
+}

@@ -1,0 +1,14 @@
+import { z } from "zod";
+
+const workspaceIdParam = z.string().min(1).max(64).optional();
+
+/** The query of `/api/live`: what the stream carries beside the inbox. */
+export const liveQuerySchema = z.object({
+    board: workspaceIdParam,
+    activity: workspaceIdParam,
+});
+
+/** The `revoked` frame: the reader can no longer open this workspace. */
+export const revokedFrameSchema = z.object({
+    workspaceId: z.string().min(1),
+});

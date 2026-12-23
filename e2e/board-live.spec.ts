@@ -3,6 +3,8 @@ import bcrypt from "bcryptjs";
 
 import { db } from "@/lib/db";
 
+import { openingFrames } from "./fixtures/live-frames";
+
 /**
  * FR-15: two people on one board. Every change reaches the other board
  * without a reload, and nobody's edit is overwritten without them knowing.
@@ -69,7 +71,7 @@ test.describe("Live board", () => {
             page.getByRole("heading", { name: "Your workspaces" }),
         ).toBeVisible({ timeout: 15000 });
         const stream = page.waitForResponse((response) =>
-            response.url().includes("/activity/stream?board=1"),
+            response.url().includes("/api/live?board="),
         );
         await page.goto(`/${workspaceId}/tasks`);
         await stream;
@@ -210,11 +212,41 @@ test.describe("Live board", () => {
             .click();
 
         await expect(bob).toHaveURL(/\/unauthorized/, { timeout: 15000 });
-        const response = await bob.request.get(
-            `/api/workspaces/${workspaceId}/activity/stream?board=1`,
-        );
-        expect(response.status()).toBe(403);
+        expect(await openingFrames(bob, `board=${workspaceId}`)).toEqual([
+            "inbox",
+            "revoked",
+        ]);
 
         for (const page of [ada, bob]) await page.context().close();
+    });
+
+    // Over HTTP/1.1 a browser opens six connections per site for all its tabs
+    // together. Playwright's pages all count as visible, like windows side by
+    // side, so without a limit seven boards would leave none for a request.
+    test("seven open boards leave room for requests", async ({ browser }) => {
+        const ada = await openBoard(browser, "ada");
+        const boards = [ada];
+        while (boards.length < 7) {
+            const page = await ada.context().newPage();
+            await page.goto(`/${workspaceId}/tasks`);
+            await expect(
+                page.getByRole("button", { name: "New task" }).first(),
+            ).toBeVisible();
+            boards.push(page);
+        }
+
+        const last = boards[6];
+        await last.getByRole("button", { name: "New task" }).first().click();
+        await dialog(last).getByLabel("Task title").fill("Seen by seven");
+        await dialog(last)
+            .getByRole("button", { name: "Create task", exact: true })
+            .click();
+        for (const page of boards) {
+            await expect(card(page, "Seen by seven")).toBeVisible({
+                timeout: 15000,
+            });
+        }
+
+        await ada.context().close();
     });
 });

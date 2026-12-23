@@ -3,6 +3,8 @@ import bcrypt from "bcryptjs";
 
 import { db } from "@/lib/db";
 
+import { openingFrames } from "./fixtures/live-frames";
+
 /**
  * FR-13: the workspace activity stream. One member watches the activity
  * page while another creates a document, and the event arrives over SSE
@@ -128,10 +130,10 @@ test.describe("Workspace activity stream (FR-13)", () => {
         });
         const page = await signIn(browser, outsiderEmail);
 
-        const response = await page.request.get(
-            `/api/workspaces/${workspaceId}/activity/stream`,
-        );
-        expect(response.status()).toBe(403);
+        expect(await openingFrames(page, `activity=${workspaceId}`)).toEqual([
+            "inbox",
+            "revoked",
+        ]);
 
         await page.context().close();
         await db.user.deleteMany({ where: { id: outsider.id } });

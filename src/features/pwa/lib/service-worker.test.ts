@@ -458,9 +458,7 @@ describe("what is never saved", () => {
 
     it("leaves API, streams, RSC and other origins to the browser", async () => {
         const worker = startWorker();
-        expect(
-            await worker.request("/api/notifications/stream"),
-        ).toBeUndefined();
+        expect(await worker.request("/api/live")).toBeUndefined();
         expect(await worker.navigate("/api/uploads/chat/x")).toBeUndefined();
         expect(await worker.request(`${BOARD}?_rsc=1`)).toBeUndefined();
         expect(await worker.request(BOARD, "POST")).toBeUndefined();

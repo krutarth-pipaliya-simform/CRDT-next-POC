@@ -23,6 +23,13 @@ export interface SseChannel {
     close: () => void;
 }
 
+/** One of several sources that share a stream and can end on their own. */
+export interface SseFeed {
+    stop: () => void;
+    /** Checks again that the reader may have it; called on every heartbeat. */
+    recheck: () => void;
+}
+
 export interface SseStreamOptions {
     /** The request's abort signal: a client that leaves ends the stream. */
     signal: AbortSignal;

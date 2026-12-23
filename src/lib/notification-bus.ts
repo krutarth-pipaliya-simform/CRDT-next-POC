@@ -6,7 +6,7 @@ import "server-only";
 export type NotificationListener = KeyedListener<NotificationPayload>;
 
 /**
- * Per-user hub behind `/api/notifications/stream`: `notify` publishes each
+ * Per-user hub behind `/api/live`: `notify` publishes each
  * freshly written row under its recipient's id.
  */
 class NotificationBus extends KeyedBus<NotificationPayload> {
