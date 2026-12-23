@@ -19,12 +19,17 @@ export function Input({
     hint,
     id,
     ref,
+    "aria-invalid": ariaInvalid,
     ...props
 }: InputProps) {
     const generatedId = useId();
     const inputId = id ?? generatedId;
     const errorId = `${inputId}-error`;
     const hintId = `${inputId}-hint`;
+
+    // `aria-invalid` alone marks the field, for a wrapper such as `FormField`
+    // that prints the message itself.
+    const invalid = error ? "true" : ariaInvalid;
 
     const describedBy =
         [error ? errorId : null, hint && !error ? hintId : null]
@@ -44,12 +49,12 @@ export function Input({
             <input
                 ref={ref}
                 id={inputId}
-                aria-invalid={error ? "true" : undefined}
+                aria-invalid={invalid}
                 aria-describedby={describedBy}
                 className={cn(
                     "w-full bg-brand-surface text-brand-ink placeholder:text-brand-subtle/70",
                     "h-10 px-3 text-sm border rounded-brand transition-colors",
-                    error
+                    invalid && invalid !== "false"
                         ? "border-brand-danger"
                         : "border-brand-line hover:border-brand-ink",
                     className,

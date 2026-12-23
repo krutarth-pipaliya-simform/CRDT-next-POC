@@ -30,6 +30,7 @@ import { getUserColor } from "@/lib/presence";
 
 import { useDocumentCollab } from "../hooks/use-document-collab";
 import { EditorLink } from "../lib/editor-link";
+import { caretScrollRoom, trackShortViewport } from "../lib/short-viewport";
 import { lowlight } from "../lib/syntax-highlighter";
 import type { DocumentDetail } from "../types";
 import { EditorBubbleMenu } from "./bubble-menu";
@@ -229,9 +230,10 @@ export function CollaborativeEditor({
             editorProps: {
                 // The site header, the toolbar and, in a table, its controls
                 // stick over the top of the page (down to 209px); keep the
-                // line being edited clear of them.
-                scrollThreshold: { top: 215, right: 0, bottom: 24, left: 0 },
-                scrollMargin: { top: 215, right: 5, bottom: 24, left: 5 },
+                // line being edited clear of them. On a short viewport they
+                // do not stick, and the room shrinks to match.
+                scrollThreshold: caretScrollRoom(0),
+                scrollMargin: caretScrollRoom(5),
                 attributes: {
                     class: "min-h-[500px] max-w-none px-5 pt-14 pb-12 text-paddock-ink sm:px-16 sm:pt-16 sm:pb-14",
                 },
@@ -239,6 +241,8 @@ export function CollaborativeEditor({
         },
         [ydoc, provider],
     );
+
+    useEffect(() => trackShortViewport(), []);
 
     // Keep editor editable state in sync when multi-session lock changes
     useEffect(() => {
@@ -320,8 +324,11 @@ export function CollaborativeEditor({
                 <ContourBackground pattern="band" />
 
                 {/* The toolbar floats over the top edge of the canvas and
-                    sticks below the site header (81px) while you scroll. */}
-                <div className="sticky top-[5.5625rem] z-20 -mb-6 flex flex-col items-center gap-2">
+                    sticks below the site header (81px) while you scroll, except
+                    on a short viewport, where both would hide the text. There
+                    it sticks (at the top) only while focus is inside it, so
+                    the link field does not leave with the page. */}
+                <div className="sticky top-[5.5625rem] z-20 -mb-6 flex flex-col items-center gap-2 short-viewport:top-2 short-viewport:not-focus-within:relative short-viewport:not-focus-within:top-auto">
                     <EditorToolbar
                         editor={editor}
                         onOpenImageDialog={() => setIsImageDialogOpen(true)}
