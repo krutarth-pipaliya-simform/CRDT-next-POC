@@ -1,5 +1,9 @@
 import { ShellNotice } from "@/components/layout/shell-notice";
 import { PaddockLinkButton } from "@/components/paddock/paddock-button";
+import { MISSING_CONTENT_METADATA } from "@/features/cms/lib/missing-content";
+
+// On a real 404 Next takes the title from here, not from the page.
+export const metadata = MISSING_CONTENT_METADATA;
 
 /** A `notFound()` from a blog post, doc or other content page. */
 export default function ContentNotFound() {

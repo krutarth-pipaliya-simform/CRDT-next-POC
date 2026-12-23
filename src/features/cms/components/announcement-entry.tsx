@@ -23,7 +23,7 @@ export function AnnouncementEntry({ announcement }: AnnouncementEntryProps) {
         <NotchedCard
             as="article"
             tone="sheet"
-            bodyClassName="flex flex-col gap-4 p-6 sm:p-8"
+            bodyClassName="flex flex-col gap-4 px-6 pt-6 pb-14 sm:px-8 sm:pt-8"
         >
             {date ? <Tag as="p">{date}</Tag> : null}
             <h2 className="m-0 text-2xl font-bold">{announcement.title}</h2>
