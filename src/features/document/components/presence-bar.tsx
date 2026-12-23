@@ -82,7 +82,9 @@ export function PresenceBar({
                 ) : (
                     <>
                         <WifiOff className="size-3.5" aria-hidden="true" />
-                        Offline — edits are saved here
+                        {isReadOnly
+                            ? "Offline"
+                            : "Offline — edits are saved here"}
                     </>
                 )}
             </span>

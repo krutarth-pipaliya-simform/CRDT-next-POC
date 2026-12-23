@@ -75,6 +75,7 @@ export function CollaborativeEditor({
         ydoc,
         provider,
         saveState,
+        saveError,
         lastSavedAt,
         collaborators,
         connectionStatus,
@@ -263,7 +264,7 @@ export function CollaborativeEditor({
 
                 <div className="min-w-0 flex-[1_1_20rem]">
                     <DocumentTitle
-                        initialTitle={title}
+                        title={title}
                         onTitleChange={setTitle}
                         disabled={isReadOnly}
                     />
@@ -279,6 +280,7 @@ export function CollaborativeEditor({
 
                     <SaveStatusIndicator
                         saveState={saveState}
+                        saveError={saveError}
                         lastSavedAt={lastSavedAt}
                         onSaveNow={saveNow}
                         isReadOnly={isReadOnly}
@@ -345,7 +347,10 @@ export function CollaborativeEditor({
                         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1.5 pt-3.5 text-[0.8125rem] text-paddock-subtle">
                             <span>
                                 {isReadOnly
-                                    ? "Read-only mode (spectating live changes)"
+                                    ? readOnlyReason === "deleted" ||
+                                      readOnlyReason === "no_edit_access"
+                                        ? "Editing has ended; your text is still here to copy"
+                                        : "Read-only mode (spectating live changes)"
                                     : "Markdown shortcuts and slash commands work here"}
                             </span>
                             <DocumentStats editor={editor} />
