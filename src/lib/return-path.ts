@@ -1,3 +1,5 @@
+import { DEFAULT_LOGIN_REDIRECT } from "@/lib/routes";
+
 /** Longest path carried through sign-in; it also travels in an email link. */
 const MAX_LENGTH = 2048;
 
@@ -38,4 +40,22 @@ export function withReturnPath(path: string, returnTo: unknown): string {
     if (!safe) return path;
     const separator = path.includes("?") ? "&" : "?";
     return `${path}${separator}callbackUrl=${encodeURIComponent(safe)}`;
+}
+
+/** The workspace a path on this site belongs to, or null. */
+export function workspaceIdOf(path: string): string | null {
+    // Ids are cuids; no other first segment looks like one (`sw.js` relies
+    // on the same).
+    return /^\/(c[a-z0-9]{20,})(?=[/?#]|$)/.exec(path)?.[1] ?? null;
+}
+
+/**
+ * Where a sign-in should lead for this `callbackUrl`. A link into a workspace
+ * may come from whoever used the browser before, so it goes through
+ * `/continue`, which knows who signed in and whether they can open it.
+ */
+export function afterSignInPath(returnTo: unknown): string {
+    const safe = safeReturnPath(returnTo);
+    if (!safe) return DEFAULT_LOGIN_REDIRECT;
+    return workspaceIdOf(safe) ? withReturnPath("/continue", safe) : safe;
 }

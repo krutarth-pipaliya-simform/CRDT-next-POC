@@ -73,6 +73,13 @@ describe("return paths", () => {
         },
     );
 
+    it("lets /continue decide about an address in a workspace", () => {
+        const board = "%2Fcmabcdefghij0123456789xyz%2Ftasks";
+        expect(location(`/login?callbackUrl=${board}`, "s1")).toBe(
+            `http://app.test/continue?callbackUrl=${board}`,
+        );
+    });
+
     it("remembers where a signed-out visitor was going", () => {
         expect(location("/invite/abc")).toBe(
             "http://app.test/login?callbackUrl=%2Finvite%2Fabc",
