@@ -1,12 +1,14 @@
 "use client";
 
-import { useState, type CSSProperties, type MouseEvent } from "react";
+import { type CSSProperties, type MouseEvent } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 
 import { PaddockAvatar } from "@/components/paddock/paddock-avatar";
 import { paddockPresenceVar } from "@/components/paddock/paddock-presence";
+import { useViewerToday } from "@/hooks/use-viewer-today";
 import { cn } from "@/lib/cn";
+import { formatDueDate, isPastDueDate } from "@/lib/due-date";
 
 import type { TaskWithAssignee } from "../types";
 import { PriorityBadge } from "./priority-badge";
@@ -24,7 +26,7 @@ export function TaskCard({
     onOpenDetail,
     isOverlay = false,
 }: TaskCardProps) {
-    const [now] = useState(() => Date.now());
+    const today = useViewerToday();
     const {
         attributes,
         listeners,
@@ -61,18 +63,14 @@ export function TaskCard({
         onOpenDetail?.(task);
     }
 
-    const formattedDueDate = task.dueDate
-        ? new Date(task.dueDate).toLocaleDateString(undefined, {
-              month: "short",
-              day: "numeric",
-          })
-        : null;
+    const formattedDueDate = task.dueDate ? formatDueDate(task.dueDate) : null;
 
     const assignee = task.assignee?.user ?? null;
 
     const isPastDue =
-        task.dueDate &&
-        new Date(task.dueDate).getTime() < now &&
+        task.dueDate !== null &&
+        today !== null &&
+        isPastDueDate(task.dueDate, today) &&
         task.status !== "DONE";
 
     return (
@@ -161,7 +159,6 @@ export function TaskCard({
                             ·
                         </span>
                         <time
-                            suppressHydrationWarning
                             className={cn(
                                 "paddock-mono text-xs",
                                 isPastDue
