@@ -16,15 +16,22 @@ function parse(url: string, base?: string): URL | null {
     }
 }
 
-/** `example.com/a` typed without a scheme, as an https address. */
+/** This computer, by the hostname as `URL` normalizes it. */
+const LOCAL_HOST = /^(?:(?:.+\.)?localhost|127\.0\.0\.1|\[::1\])$/;
+
+/**
+ * `example.com/a` typed without a scheme, as an https address, or as http when
+ * the host is this computer: a development server rarely has a certificate.
+ */
 function parseBareHost(value: string): URL | null {
     if (/\s/.test(value)) return null;
-    const url = parse(`https://${value.replace(/^[/\\]+/, "")}`);
+    const address = value.replace(/^[/\\]+/, "");
+    const url = parse(`https://${address}`);
+    if (url === null) return null;
+    // Parsed again, not edited: the https parse drops a typed `:443`.
+    if (LOCAL_HOST.test(url.hostname)) return parse(`http://${address}`);
     // One word is a typo or a relative path, not a site.
-    const isHost =
-        url !== null &&
-        (url.hostname.includes(".") || url.hostname === "localhost");
-    return isHost ? url : null;
+    return url.hostname.includes(".") ? url : null;
 }
 
 /** A path or fragment that is still on this site once a browser resolves it. */
@@ -38,8 +45,9 @@ function isSitePath(value: string): boolean {
 /**
  * The address to store for a link someone typed, or `null` if it is not one.
  * A bare domain gets `https://` (stored as typed it would be a path on this
- * site) and an email address gets `mailto:`. Only web, mail and phone schemes
- * pass, so `javascript:` never becomes a link.
+ * site), this computer's own addresses get `http://`, and an email address gets
+ * `mailto:`. Only web, mail and phone schemes pass, so `javascript:` never
+ * becomes a link.
  */
 export function normalizeLinkUrl(input: string): string | null {
     const value = input.trim();
