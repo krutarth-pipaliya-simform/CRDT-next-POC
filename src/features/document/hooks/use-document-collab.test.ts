@@ -2,7 +2,11 @@
  * @jest-environment jsdom
  */
 import { act, renderHook } from "@testing-library/react";
-import { Awareness } from "y-protocols/awareness";
+import {
+    Awareness,
+    applyAwarenessUpdate,
+    encodeAwarenessUpdate,
+} from "y-protocols/awareness";
 import * as Y from "yjs";
 
 import { useCollabTicketRenewal } from "@/features/collab/hooks/use-collab-ticket-renewal";
@@ -251,6 +255,65 @@ describe("useDocumentCollab saving", () => {
         expect(lastSavedDoc().getText("default").toString()).toBe(
             "stored offline",
         );
+    });
+});
+
+describe("useDocumentCollab opening a room ahead of the stored copy", () => {
+    /** The room's content arrives, then the sync completes. */
+    const joinRoom = (hook: Hook, meanwhile = () => {}) =>
+        act(async () => {
+            const peer = new Y.Doc();
+            peer.getText("default").insert(0, "typed, then reloaded");
+            FakeProvider.last.open();
+            meanwhile();
+            Y.applyUpdate(
+                hook.current.ydoc,
+                Y.encodeStateAsUpdate(peer),
+                FakeProvider.last,
+            );
+            FakeProvider.last.sync();
+        });
+
+    it("saves what only the room had, and later leaves peers' edits to them", async () => {
+        const hook = render();
+        await joinRoom(hook);
+        expect(mockSave).toHaveBeenCalledTimes(1);
+        expect(lastSavedDoc().getText("default").toString()).toBe(
+            "typed, then reloaded",
+        );
+
+        const peer = new Y.Doc();
+        peer.getText("default").insert(0, "live");
+        act(() =>
+            Y.applyUpdate(
+                hook.current.ydoc,
+                Y.encodeStateAsUpdate(peer),
+                FakeProvider.last,
+            ),
+        );
+        await wait(10_000);
+        expect(mockSave).toHaveBeenCalledTimes(1);
+    });
+
+    it("saves nothing from a second tab", async () => {
+        const hook = render();
+        await joinRoom(hook, () => {
+            const { awareness } = FakeProvider.last;
+            const other = new Awareness(new Y.Doc());
+            other.setLocalState({
+                user: { id: "u1", name: "Ada" },
+                session: { sessionId: "first", joinedAt: 1 },
+            });
+            applyAwarenessUpdate(
+                awareness,
+                encodeAwarenessUpdate(other, [other.clientID]),
+                null,
+            );
+            other.destroy();
+        });
+        await wait(10_000);
+        expect(hook.current.isReadOnly).toBe(true);
+        expect(mockSave).not.toHaveBeenCalled();
     });
 });
 

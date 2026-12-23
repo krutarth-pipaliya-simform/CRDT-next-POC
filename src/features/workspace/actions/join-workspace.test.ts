@@ -1,3 +1,5 @@
+import { Prisma } from "@prisma/client";
+
 import { joinWorkspaceAction } from "@/features/workspace/actions/join-workspace";
 import { auth, signInAs } from "@/test/mock-auth";
 import { db, resetDb } from "@/test/mock-db";
@@ -121,6 +123,39 @@ describe("joinWorkspaceAction", () => {
             db.workspaceInvitation.findUnique.mockResolvedValue(link);
             db.workspaceMember.findFirst.mockResolvedValue(membership);
             await expect(joinWorkspaceAction("t")).resolves.toEqual({ error });
+        });
+    });
+
+    describe("when another join of the same person wins the insert", () => {
+        beforeEach(() => {
+            db.workspaceInvitation.findUnique.mockResolvedValue(
+                outstandingLink("MEMBER"),
+            );
+            db.workspaceInvitation.updateMany.mockResolvedValue({ count: 1 });
+            db.workspaceMember.create.mockRejectedValue(
+                new Prisma.PrismaClientKnownRequestError("duplicate", {
+                    code: "P2002",
+                    clientVersion: "test",
+                }),
+            );
+        });
+
+        it("succeeds if that gave them the access", async () => {
+            db.workspaceMember.findFirst
+                .mockResolvedValueOnce(null)
+                .mockResolvedValueOnce({ role: "MEMBER" });
+            await expect(joinWorkspaceAction("t")).rejects.toThrow(
+                "REDIRECT:/w1",
+            );
+        });
+
+        it("asks for a retry, not a new link, if it gave them less", async () => {
+            db.workspaceMember.findFirst
+                .mockResolvedValueOnce(null)
+                .mockResolvedValueOnce({ role: "GUEST" });
+            await expect(joinWorkspaceAction("t")).resolves.toEqual({
+                error: expect.stringContaining("the link is still unused"),
+            });
         });
     });
 });

@@ -103,6 +103,8 @@ export function useDocumentCollab({
     // The edit version the server refused for good; saving it again would only
     // be refused again, so autosave waits for another edit.
     const rejectedVersionRef = useRef<number>(-1);
+    // False until this tab first has everything the live room holds.
+    const hasSyncedRef = useRef<boolean>(false);
 
     const [isReadOnly, setIsReadOnly] = useState<boolean>(false);
     const [readOnlyReason, setReadOnlyReason] = useState<ReadOnlyReason>(null);
@@ -393,6 +395,7 @@ export function useDocumentCollab({
         const handleSync = (isSynced: boolean) => {
             if (isSynced) {
                 setConnectionStatus("synced");
+                hasSyncedRef.current = true;
                 // Edits made offline: save them now that this tab has also
                 // received what everyone else did meanwhile.
                 void performSave();
@@ -501,6 +504,10 @@ export function useDocumentCollab({
                 joinedAt: joinedAtRef.current,
             });
 
+            // Now, not after the next render: the first sync, which may save,
+            // can come right behind this message.
+            isReadOnlyRef.current = !verdict.editing || !mayEditRef.current;
+
             if (verdict.editing) {
                 setIsReadOnly((prev) => {
                     // Not for a guest, or once access is gone, whichever tab wins.
@@ -558,10 +565,13 @@ export function useDocumentCollab({
     useEffect(() => {
         const handleUpdate = (_update: Uint8Array, origin: unknown) => {
             if (isReadOnlyRef.current) return;
-            // Peers save their own edits. An update from IndexedDB does count:
-            // it only fires for edits the server's copy lacked, such as ones
-            // typed offline before the tab was closed.
-            if (origin instanceof WebsocketProvider) return;
+            // Peers save their own edits. What arrives before the first sync
+            // does count, from the room or from IndexedDB: it only fires for
+            // edits the stored copy lacked, whose author may have closed or
+            // reloaded the tab before saving them.
+            if (origin instanceof WebsocketProvider && hasSyncedRef.current) {
+                return;
+            }
             isDirtyRef.current = true;
             changeVersionRef.current += 1;
             setSaveState((prev) =>
