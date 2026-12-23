@@ -29,7 +29,7 @@ it.each([
     mockRole.mockResolvedValue(role);
     expect(await getCollabTicketAction(target)).toMatchObject({
         success: true,
-        data: { readOnly },
+        data: { readOnly, userId: "u1" },
     });
 });
 

@@ -1,6 +1,10 @@
 @import url("https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css");
 @import "tailwindcss";
 
+/* The document editor is open and little height is left, for example above an
+   on-screen keyboard (src/features/document/lib/short-viewport.ts). */
+@custom-variant short-viewport ([data-short-viewport] &);
+
 /* ─── Brand Tokens ─────────────────────────────────────── */
 @theme {
     /* ── Neutrals ──────────────────────────────────────────
@@ -759,13 +763,12 @@ time,
     --color-paddock-caret-8: #7a6448;
     /* Charts, read by `readChartPalette()` with getComputedStyle. They are
        drawn on the night band, which stays dark in both themes, so these are
-       "on night" values. Counts are not people: lime, paper, neutrals and
-       one blue (`cool`) that no presence hue uses. Plain rgb()/rgba() so ECharts can parse every one of them. */
+       "on night" values. Counts are not people: lime, paper and neutrals
+       only. Plain rgb()/rgba() so ECharts can parse every one of them. */
     --color-paddock-chart-accent: #d2ff00;
     --color-paddock-chart-strong: #f4f4ed;
     --color-paddock-chart-muted: #a8ad98;
     --color-paddock-chart-faint: #8a9078;
-    --color-paddock-chart-cool: #4c8dff;
     --color-paddock-chart-open: #7b7e73;
     --color-paddock-chart-warning: #baa56f;
     --color-paddock-chart-danger: #ff8c7a;
@@ -828,7 +831,6 @@ time,
     --color-paddock-chart-strong: #f4f4ed;
     --color-paddock-chart-muted: #a8ad98;
     --color-paddock-chart-faint: #8a9078;
-    --color-paddock-chart-cool: #4c8dff;
     --color-paddock-chart-open: #75786e;
     --color-paddock-chart-warning: #e3b44c;
     --color-paddock-chart-danger: #ff8c7a;

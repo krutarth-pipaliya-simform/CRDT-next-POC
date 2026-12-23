@@ -206,7 +206,13 @@ export async function getWorkspaceAnalytics(
             increment(buckets, task.createdAt, "tasksCreated");
         }
 
-        if (task.completedAt && task.completedAt >= since) {
+        // An app version from before `completedAt` can reopen a task without
+        // clearing it, so the status must agree.
+        if (
+            task.status === "DONE" &&
+            task.completedAt &&
+            task.completedAt >= since
+        ) {
             increment(buckets, task.completedAt, "tasksCompleted");
         }
 

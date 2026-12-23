@@ -74,6 +74,8 @@ describe.each([
 ])("completedAt on %s", (_name, write) => {
     it.each([
         ["enters DONE", "REVIEW", null, "DONE", NOW],
+        // An older app version reopens a task without clearing its date.
+        ["enters DONE with a stale date", "TODO", EARLIER, "DONE", NOW],
         ["stays in DONE", "DONE", EARLIER, "DONE", EARLIER],
         ["leaves DONE", "DONE", EARLIER, "TODO", null],
         ["moves between open columns", "TODO", null, "REVIEW", null],

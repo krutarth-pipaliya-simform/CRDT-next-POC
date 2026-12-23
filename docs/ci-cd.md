@@ -117,17 +117,53 @@ It covers code smells, security hotspots/vulnerabilities and coverage.
 3. `normalize_user_email` changes rows, not tables, so marking it applied
    skips its work. Run it once by hand (it is safe to repeat):
    `npx prisma db execute --file prisma/migrations/20261222120000_normalize_user_email/migration.sql`.
+4. `user_email_lower_index` adds an index that Prisma cannot describe, so
+   neither `db push` nor the check in step 1 notices that it is missing. Create
+   it by hand too (also safe to repeat):
+   `npx prisma db execute --file prisma/migrations/20261223120000_user_email_lower_index/migration.sql`.
 
-Exception: if step 1 lists only the missing unique index on `WorkspaceMember`
-(`workspaceId`, `userId`), do not run `db push`: it cannot build the index over
-duplicate memberships and never merges them. Mark only the migrations before
-`20261222090000_unique_workspace_member` as applied, then run
-`npx prisma migrate deploy`, which merges the duplicates and adds the index.
+Exception: if the differences in step 1 include the missing unique index on
+`WorkspaceMember` (`workspaceId`, `userId`), alone or among others, do not
+start with `db push`: it cannot build the index over duplicate memberships and
+never merges them. First run the migration that merges the duplicates and adds
+the index:
+`npx prisma db execute --file prisma/migrations/20261222090000_unique_workspace_member/migration.sql`.
+Then start again at step 1: `db push` can now apply whatever is left, and step
+2 marks every migration as applied, this one included.
+
+An older database can lack two columns which that migration reads, and it then
+stops with `column "joinedAt" does not exist` (or `assigneeId`) and changes
+nothing. Add them, then run it again:
+
+```bash
+npx prisma db execute --stdin <<'SQL'
+ALTER TABLE "WorkspaceMember" ADD COLUMN IF NOT EXISTS "joinedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE "Task" ADD COLUMN IF NOT EXISTS "assigneeId" TEXT;
+SQL
+```
+
+If `db push` then warns that `Task.status` would be dropped and recreated, do
+not accept that: every task would lose its status. Convert the column in place,
+as `20261218090000_sync_schema` does, and run `db push` again:
+
+```bash
+npx prisma db execute --stdin <<'SQL'
+BEGIN;
+CREATE TYPE "TaskStatus" AS ENUM ('BACKLOG', 'TODO', 'IN_PROGRESS', 'REVIEW', 'DONE');
+ALTER TABLE "Task" ALTER COLUMN "status" DROP DEFAULT;
+ALTER TABLE "Task" ALTER COLUMN "status" TYPE "TaskStatus" USING (
+    CASE WHEN "status" IN ('BACKLOG', 'TODO', 'IN_PROGRESS', 'REVIEW', 'DONE')
+         THEN "status"::"TaskStatus" ELSE 'TODO'::"TaskStatus" END
+), ALTER COLUMN "status" SET DEFAULT 'TODO';
+COMMIT;
+SQL
+```
 
 On a deploy host, where Postgres is not published and there is no checkout,
 run the same commands in the `migrate` container, with `APP_IMAGE` and
 `APP_TAG` set to the release being deployed:
-`docker compose run --rm migrate npx prisma ...`.
+`docker compose run --rm migrate npx prisma ...` (add `-T` after `--rm` for the
+commands that read SQL from standard input).
 
 ### Accounts that differ only by letter case
 

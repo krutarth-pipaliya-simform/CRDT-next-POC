@@ -148,10 +148,7 @@ export async function updateTaskAction(
                     ...(status !== undefined
                         ? {
                               status,
-                              completedAt: completedAtFor(
-                                  status,
-                                  before.completedAt,
-                              ),
+                              completedAt: completedAtFor(status, before),
                           }
                         : {}),
                     ...(priority !== undefined ? { priority } : {}),

@@ -9,6 +9,10 @@ import { PaddockStatTile } from "@/components/paddock/paddock-stat-tile";
 import { PlanBadge } from "@/features/billing/components/plan-badge";
 import { PlanUpsell } from "@/features/billing/components/plan-upsell";
 import {
+    outstandingPayment,
+    type OutstandingPayment,
+} from "@/features/billing/lib/outstanding-payment";
+import {
     cheapestPlanWithPerk,
     cheapestPlanWithRange,
     planAllowsRange,
@@ -77,6 +81,7 @@ export default async function AnalyticsPage({
     // plan falls back to the included window rather than serving paid history.
     const plan = subscription.effectivePlan;
     const canManageBilling = role === "ADMIN";
+    const outstanding = outstandingPayment(subscription);
     const rangeLocked = !planAllowsRange(plan, requestedRange);
     // Paid reporting perks: a locked chart is not rendered, so its series
     // never reach the browser. The board itself still shows every task's
@@ -121,6 +126,7 @@ export default async function AnalyticsPage({
                                 plan={cheapestPlanWithRange("30d")}
                                 workspaceId={workspaceId}
                                 canManageBilling={canManageBilling}
+                                outstanding={outstanding}
                                 className="max-w-[22rem] sm:text-right"
                                 data-testid="analytics-range-lock"
                             />
@@ -297,6 +303,7 @@ export default async function AnalyticsPage({
                                             perk="priorityMix"
                                             workspaceId={workspaceId}
                                             canManageBilling={canManageBilling}
+                                            outstanding={outstanding}
                                             testId="chart-priority-locked"
                                         />
                                     )}
@@ -314,6 +321,7 @@ export default async function AnalyticsPage({
                                             perk="contributorLeaderboard"
                                             workspaceId={workspaceId}
                                             canManageBilling={canManageBilling}
+                                            outstanding={outstanding}
                                             testId="chart-contributors-locked"
                                         />
                                     ) : analytics.contributors.length > 0 ? (
@@ -358,6 +366,7 @@ interface LockedChartProps {
     perk: PlanPerk;
     workspaceId: string;
     canManageBilling: boolean;
+    outstanding: OutstandingPayment | null;
     testId: string;
 }
 
@@ -366,6 +375,7 @@ function LockedChart({
     perk,
     workspaceId,
     canManageBilling,
+    outstanding,
     testId,
 }: LockedChartProps) {
     return (
@@ -374,6 +384,7 @@ function LockedChart({
             plan={cheapestPlanWithPerk(perk)}
             workspaceId={workspaceId}
             canManageBilling={canManageBilling}
+            outstanding={outstanding}
             surface="night"
             className="py-10 text-center"
             data-testid={testId}

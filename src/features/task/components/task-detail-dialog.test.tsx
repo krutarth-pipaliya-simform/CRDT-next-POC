@@ -210,3 +210,92 @@ it("does not close while a save is running", async () => {
     expect(screen.getByText("No luck")).toBeInTheDocument();
     expect(description()).toHaveValue("Mine");
 });
+
+describe("TaskDetailDialog due date", () => {
+    const unshowable = new Date("2206-06-01T00:00:00.000Z");
+    const normal = new Date("2026-12-22T00:00:00.000Z");
+
+    beforeEach(() => {
+        update.mockReset().mockResolvedValue({ success: false, error: "stop" });
+    });
+
+    function open(dueDate: Date | null) {
+        render(
+            <TaskDetailDialog
+                task={makeTask({ dueDate })}
+                members={[]}
+                open
+                canEdit
+                onOpenChange={() => {}}
+            />,
+        );
+    }
+
+    /** The `dueDate` that saving sends; undefined when it sends none. */
+    async function savedDueDate() {
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole("button", { name: "Save changes" }),
+            );
+        });
+        expect(update).toHaveBeenCalledTimes(1);
+        return (update.mock.calls[0][0] as { dueDate?: string }).dueDate;
+    }
+
+    const setDate = (value: string) =>
+        fireEvent.change(screen.getByLabelText("Due date"), {
+            target: { value },
+        });
+
+    it.each([
+        ["a date the field cannot show", unshowable],
+        ["a normal date", normal],
+        // Prisma cannot read a year past 9999, so it arrives as no date.
+        ["a date that did not reach the browser", null],
+    ])("leaves %s alone when another field is edited", async (_name, date) => {
+        open(date);
+        fireEvent.change(screen.getByLabelText("Task title"), {
+            target: { value: "Renamed" },
+        });
+        expect(await savedDueDate()).toBeUndefined();
+    });
+
+    it("saves a new date over one the field cannot show", async () => {
+        open(unshowable);
+        setDate("2027-06-01");
+        expect(await savedDueDate()).toBe("2027-06-01");
+    });
+
+    it("clears a date that did not reach the browser once one was typed", async () => {
+        open(null);
+        setDate("2027-06-01");
+        setDate("");
+        expect(await savedDueDate()).toBe("");
+    });
+
+    it("clears a normal date", async () => {
+        open(normal);
+        setDate("");
+        expect(await savedDueDate()).toBe("");
+    });
+
+    it("names a date the field cannot show, and removes it on request", async () => {
+        open(unshowable);
+        expect(screen.getByText(/Jun 1, 2206/)).toBeInTheDocument();
+        const remove = screen.getByRole("button", { name: "Remove date" });
+        expect(remove).toHaveAccessibleDescription(/Saved as Jun 1, 2206/);
+        fireEvent.click(remove);
+        expect(
+            screen.getByRole("button", { name: "Keep date" }),
+        ).toHaveAccessibleDescription(/will be removed when you save/);
+        expect(await savedDueDate()).toBe("");
+    });
+
+    it("takes the removal back", async () => {
+        open(unshowable);
+        fireEvent.click(screen.getByRole("button", { name: "Remove date" }));
+        fireEvent.click(screen.getByRole("button", { name: "Keep date" }));
+        fireEvent.change(title(), { target: { value: "Renamed" } });
+        expect(await savedDueDate()).toBeUndefined();
+    });
+});

@@ -63,7 +63,7 @@ class FakeProvider {
 class FakeIndexeddb {
     static last: FakeIndexeddb;
     constructor(
-        _name: string,
+        readonly name: string,
         readonly doc: Y.Doc,
     ) {
         FakeIndexeddb.last = this;
@@ -96,6 +96,9 @@ const SAVED = {
     data: { id: "d1", updatedAt: new Date(0) },
 };
 
+/** The page refreshed after this person changed their name. */
+let refreshAs: (name: string) => void;
+
 function render(initial?: Y.Doc, canEdit = true) {
     const props = {
         documentId: "d1",
@@ -104,11 +107,21 @@ function render(initial?: Y.Doc, canEdit = true) {
         initialContentBase64: initial
             ? Buffer.from(Y.encodeStateAsUpdate(initial)).toString("base64")
             : null,
-        currentUser: { id: "u1", name: "Ada" },
-        collabTicket: { token: "t", lifetimeMs: 1000, readOnly: false },
+        collabTicket: {
+            token: "t",
+            userId: "u1",
+            lifetimeMs: 1000,
+            readOnly: false,
+        },
         canEdit,
     };
-    return renderHook(() => useDocumentCollab(props)).result;
+    const { result, rerender } = renderHook(
+        (name: string) =>
+            useDocumentCollab({ ...props, currentUser: { id: "u1", name } }),
+        { initialProps: "Ada" },
+    );
+    refreshAs = rerender;
+    return result;
 }
 type Hook = ReturnType<typeof render>;
 
@@ -317,10 +330,137 @@ describe("useDocumentCollab opening a room ahead of the stored copy", () => {
     });
 });
 
+describe("useDocumentCollab with two tabs of one person", () => {
+    /** What this tab hears from the other one; null once it closed. */
+    let other: Awareness;
+    const hearOtherTab = (session: { takeoverTimestamp?: number } | null) =>
+        act(async () => {
+            other.setLocalState(
+                session && {
+                    user: { id: "u1", name: "Ada" },
+                    session: { sessionId: "other", joinedAt: 1, ...session },
+                },
+            );
+            applyAwarenessUpdate(
+                FakeProvider.last.awareness,
+                encodeAwarenessUpdate(other, [other.clientID]),
+                null,
+            );
+        });
+    const hearPeerText = (hook: Hook, text: string) =>
+        act(() => {
+            const peer = new Y.Doc();
+            peer.getText("default").insert(0, text);
+            Y.applyUpdate(
+                hook.current.ydoc,
+                Y.encodeStateAsUpdate(peer),
+                FakeProvider.last,
+            );
+        });
+    const savedText = () => lastSavedDoc().getText("default").toString();
+
+    beforeEach(() => {
+        other = new Awareness(new Y.Doc());
+    });
+    afterEach(() => other.destroy());
+
+    it("saves what was just typed when another tab takes over, once", async () => {
+        const hook = render();
+        await connect();
+        type(hook, "just typed");
+        await hearOtherTab({ takeoverTimestamp: Date.now() + 1 });
+        expect(hook.current.readOnlyReason).toBe("taken_over");
+        expect(savedText()).toBe("just typed");
+
+        hearPeerText(hook, "from the other tab");
+        await wait(20_000);
+        expect(mockSave).toHaveBeenCalledTimes(1);
+    });
+
+    it("saves what was typed during a save that the takeover interrupts", async () => {
+        const hook = render();
+        await connect();
+        let answer: (result: typeof SAVED) => void = () => {};
+        mockSave.mockReturnValueOnce(
+            new Promise((resolve) => {
+                answer = resolve;
+            }),
+        );
+        type(hook, "one");
+        await wait(5000);
+        type(hook, "two ");
+        await hearOtherTab({ takeoverTimestamp: Date.now() + 1 });
+        await act(async () => answer(SAVED));
+        expect(mockSave).toHaveBeenCalledTimes(2);
+        expect(savedText()).toBe("two one");
+    });
+
+    it("retries the last save of a tab that was taken over", async () => {
+        jest.spyOn(console, "error").mockImplementation(() => {});
+        const hook = render();
+        await connect();
+        mockSave.mockRejectedValue(new Error("boom"));
+        type(hook, "just typed");
+        await hearOtherTab({ takeoverTimestamp: Date.now() + 1 });
+        await hearOtherTab({ takeoverTimestamp: Date.now() + 1 });
+        expect(hook.current).toMatchObject({
+            isReadOnly: true,
+            saveState: "failed",
+        });
+
+        mockSave.mockReset().mockResolvedValue(SAVED);
+        await wait(20_000);
+        expect(hook.current.saveState).toBe("saved");
+        expect(mockSave).toHaveBeenCalledTimes(1);
+        expect(savedText()).toBe("just typed");
+    });
+
+    it.each([
+        ["closes", () => hearOtherTab(null)],
+        ["is taken over from here", null],
+    ])("saves the first tab's text once that tab %s", async (_, closeOther) => {
+        const hook = render();
+        await hearOtherTab({});
+        await connect();
+        hearPeerText(hook, "typed in the first tab");
+        await wait(10_000);
+        expect(mockSave).not.toHaveBeenCalled();
+
+        if (closeOther) await closeOther();
+        else act(() => hook.current.takeOverEditing());
+        expect(hook.current.isReadOnly).toBe(false);
+        await wait(20_000);
+        expect(mockSave).toHaveBeenCalledTimes(1);
+        expect(savedText()).toBe("typed in the first tab");
+    });
+
+    it("saves nothing when the first tab closes without having changed anything", async () => {
+        const hook = render();
+        await hearOtherTab({});
+        await connect();
+        await hearOtherTab(null);
+        await wait(10_000);
+        expect(hook.current.isReadOnly).toBe(false);
+        expect(mockSave).not.toHaveBeenCalled();
+    });
+
+    it("never saves for a guest", async () => {
+        const hook = render(undefined, false);
+        await hearOtherTab({});
+        await connect();
+        hearPeerText(hook, "from a member");
+        act(() => hook.current.takeOverEditing());
+        await hearOtherTab(null);
+        await wait(10_000);
+        expect(mockSave).not.toHaveBeenCalled();
+    });
+});
+
 describe("useDocumentCollab losing the document", () => {
     it.each([
         ["deleted", "deleted"],
         ["forbidden", "no_edit_access"],
+        ["other_user", "other_user"],
     ] as const)(
         "stops editing when a save answers %s",
         async (code, readOnlyReason) => {
@@ -335,7 +475,7 @@ describe("useDocumentCollab losing the document", () => {
             });
             expect(hook.current.saveState).not.toBe("failed");
             expect(FakeProvider.last.disconnect).toHaveBeenCalledTimes(
-                code === "deleted" ? 1 : 0,
+                code === "forbidden" ? 0 : 1,
             );
             await wait(20_000);
             expect(mockSave).toHaveBeenCalledTimes(1);
@@ -349,6 +489,7 @@ describe("useDocumentCollab when the ticket renews", () => {
         jest.mocked(useCollabTicketRenewal).mock.lastCall![3]!;
     const ticket = (readOnly: boolean) => ({
         token: "t2",
+        userId: "u1",
         lifetimeMs: 1000,
         readOnly,
     });
@@ -384,6 +525,46 @@ describe("useDocumentCollab when the ticket renews", () => {
             });
         },
     );
+
+    it("ends for good when someone else logs in after the sign-out", async () => {
+        const hook = render();
+        await connect();
+        act(() => {
+            FakeProvider.last.drop();
+            renewal().onRefused?.("signed_out");
+        });
+        type(hook, "mine");
+        act(() => renewal().onRefused?.("other_user"));
+        expect(hook.current).toMatchObject({
+            isSignedOut: false,
+            isReadOnly: true,
+            readOnlyReason: "other_user",
+        });
+        await wait(20_000);
+        expect(mockSave).not.toHaveBeenCalled();
+        expect(hook.current.ydoc.getText("default").toString()).toBe("mine");
+    });
+
+    it("does not reconnect after that, whatever a refresh brings", async () => {
+        render();
+        await connect();
+        act(() => renewal().onRefused?.("other_user"));
+        expect(jest.mocked(useCollabTicketRenewal).mock.lastCall?.[4]).toBe(
+            true,
+        );
+        FakeProvider.last.connect.mockClear();
+        refreshAs("Ada L.");
+        expect(FakeProvider.last.connect).not.toHaveBeenCalled();
+    });
+
+    it("saves as, and keeps offline text for, the person who opened the page", async () => {
+        const hook = render();
+        await connect();
+        type(hook, "x");
+        await wait(5000);
+        expect(mockSave.mock.lastCall?.[0]).toMatchObject({ userId: "u1" });
+        expect(FakeIndexeddb.last.name).toContain("u1");
+    });
 
     it("keeps unsaved text through a sign-out and saves it after the login", async () => {
         const hook = render();

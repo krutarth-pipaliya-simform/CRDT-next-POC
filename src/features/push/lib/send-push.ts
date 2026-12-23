@@ -11,6 +11,7 @@ import "server-only";
 export interface PushNotification {
     id: string;
     recipientId: string;
+    workspaceId: string;
     title: string;
     body: string | null;
     href: string | null;
@@ -24,8 +25,12 @@ const SOCKET_TIMEOUT_MS = 5_000;
  * so without this one bad connection would hold the whole batch.
  */
 const SEND_DEADLINE_MS = 10_000;
-/** A push that could not be delivered for a day is old news. */
-const TTL_SECONDS = 24 * 60 * 60;
+/**
+ * How long the push service holds a push for an offline device. It cannot be
+ * recalled, so keep it short: the recipient may leave the workspace meanwhile.
+ * The notification itself still waits in the inbox.
+ */
+const TTL_SECONDS = 60 * 60;
 const CONCURRENT_SENDS = 20;
 /**
  * The session lifetime (Auth.js default). A browser that has not opened the
@@ -116,6 +121,25 @@ async function sendOne(
     }
 }
 
+/** Drops notifications whose recipient has left the workspace since. */
+async function forCurrentMembers(
+    notifications: PushNotification[],
+): Promise<PushNotification[]> {
+    const members = await db.workspaceMember.findMany({
+        where: {
+            workspaceId: { in: notifications.map((n) => n.workspaceId) },
+            userId: { in: notifications.map((n) => n.recipientId) },
+        },
+        select: { workspaceId: true, userId: true },
+    });
+    return notifications.filter((n) =>
+        members.some(
+            (m) =>
+                m.workspaceId === n.workspaceId && m.userId === n.recipientId,
+        ),
+    );
+}
+
 export async function deliverPush(
     notifications: PushNotification[],
 ): Promise<void> {
@@ -140,7 +164,10 @@ export async function deliverPush(
             },
         });
 
-        const sends = notifications.flatMap((notification) => {
+        if (subscriptions.length === 0) return;
+
+        const current = await forCurrentMembers(notifications);
+        const sends = current.flatMap((notification) => {
             const payload = toPushPayload(notification);
             return subscriptions
                 .filter((s) => s.userId === notification.recipientId)

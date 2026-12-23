@@ -17,6 +17,8 @@ export const collabRooms = {
  */
 export interface CollabTicket {
     token: string;
+    /** Whom it was signed for: whoever was logged in at that moment. */
+    userId: string;
     /**
      * How long the ticket lasts from now. A duration, not a time of day: the
      * browser's clock may be wrong.

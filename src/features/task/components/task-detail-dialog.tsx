@@ -84,6 +84,13 @@ function TaskDetailForm({
 
     const current = toTaskValues(task);
     const values = { ...current, ...drafts };
+    // The field is blank for a stored date it cannot show, so say what is
+    // stored and offer to remove it: a blank field cannot be cleared.
+    const unshownDueDate =
+        task.dueDate && !values.dueDate && !current.dueDate
+            ? formatDueDate(task.dueDate)
+            : null;
+    const removesDueDate = drafts.dueDate === "";
     const clashes = TASK_EDIT_FIELDS.filter(
         (field) =>
             conflictingFields(current, bases, drafts).includes(field) ||
@@ -94,7 +101,10 @@ function TaskDetailForm({
 
     function edit<F extends TaskEditField>(field: F, value: TaskValues[F]) {
         const base = bases[field] ?? current[field];
-        if (value === base && !refused.includes(field)) {
+        // An emptied date is saved even where the form showed none: the
+        // stored one may be a date it cannot show.
+        const removesDate = field === "dueDate" && value === "";
+        if (value === base && !removesDate && !refused.includes(field)) {
             discard(field);
             return;
         }
@@ -141,7 +151,9 @@ function TaskDetailForm({
     async function handleSave() {
         const changed = TASK_EDIT_FIELDS.filter(
             (field) =>
-                drafts[field] !== undefined && drafts[field] !== current[field],
+                (drafts[field] !== undefined &&
+                    drafts[field] !== current[field]) ||
+                (field === "dueDate" && removesDueDate),
         );
         if (changed.length === 0) {
             onClose();
@@ -361,16 +373,41 @@ function TaskDetailForm({
                 )}
 
                 {canEdit ? (
-                    <PaddockInput
-                        id="detail-due-date"
-                        type="date"
-                        label="Due date"
-                        min={DUE_DATE_MIN}
-                        max={DUE_DATE_MAX}
-                        value={values.dueDate}
-                        onChange={(e) => edit("dueDate", e.target.value)}
-                        className="cursor-pointer"
-                    />
+                    <div className="flex flex-col items-start gap-1.5">
+                        <PaddockInput
+                            id="detail-due-date"
+                            type="date"
+                            label="Due date"
+                            min={DUE_DATE_MIN}
+                            max={DUE_DATE_MAX}
+                            value={values.dueDate}
+                            onChange={(e) => edit("dueDate", e.target.value)}
+                            className="cursor-pointer"
+                            wrapperClassName="w-full"
+                            hint={
+                                unshownDueDate
+                                    ? removesDueDate
+                                        ? `${unshownDueDate} will be removed when you save.`
+                                        : `Saved as ${unshownDueDate}, which this field cannot show. Pick a new date or remove it.`
+                                    : undefined
+                            }
+                        />
+                        {unshownDueDate ? (
+                            <PaddockButton
+                                variant="outline"
+                                voice="plain"
+                                size="sm"
+                                aria-describedby="detail-due-date-hint"
+                                onClick={() =>
+                                    removesDueDate
+                                        ? discard("dueDate")
+                                        : edit("dueDate", "")
+                                }
+                            >
+                                {removesDueDate ? "Keep date" : "Remove date"}
+                            </PaddockButton>
+                        ) : null}
+                    </div>
                 ) : (
                     <TaskField label="Due date">
                         <span className="paddock-mono text-sm">

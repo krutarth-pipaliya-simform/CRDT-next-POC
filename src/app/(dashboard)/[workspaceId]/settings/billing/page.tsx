@@ -5,6 +5,7 @@ import { BillingHistory } from "@/features/billing/components/billing-history";
 import { BillingPanel } from "@/features/billing/components/billing-panel";
 import { getBillingHistory } from "@/features/billing/queries/get-billing-history";
 import { getWorkspaceSubscription } from "@/features/billing/queries/get-workspace-subscription";
+import { verifyWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { getWorkspace } from "@/features/workspace/queries/get-workspace";
 import { isEnterpriseConfigured, isStripeConfigured } from "@/lib/stripe";
 import { billingSearchParamsSchema } from "@/schemas/billing";
@@ -28,8 +29,10 @@ export default async function BillingSettingsPage({
     const { checkout, plan: checkoutPlan } =
         billingSearchParamsSchema.parse(rawSearchParams);
 
-    // The settings layout already restricts this route to admins; the query
-    // re-verifies membership independently so billing data cannot leak.
+    // The settings layout checks this too, but a layout does not re-run on
+    // navigation, and the subscription says whether a payment failed.
+    await verifyWorkspaceRole(workspaceId, ["ADMIN"]);
+
     const [subscription, workspace, history] = await Promise.all([
         getWorkspaceSubscription(workspaceId),
         getWorkspace(workspaceId),

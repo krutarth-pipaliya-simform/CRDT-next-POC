@@ -101,7 +101,8 @@ export function useWorkspacePresence({
         providerRef.current?.awareness.setLocalStateField("presence", state);
     }, [userId, status, statusAt, idle]);
 
-    // The room: created, followed and destroyed here, once per workspace
+    // The room: created, followed and destroyed here, once per workspace and
+    // user (a refresh can render the open page for whoever logged in since)
     useEffect(() => {
         const firstTicket = ticketRef.current;
         if (!hasTicket || !firstTicket) return;
@@ -154,7 +155,7 @@ export function useWorkspacePresence({
             provider.destroy();
             doc.destroy();
         };
-    }, [hasTicket, workspaceId, router]);
+    }, [hasTicket, workspaceId, userId, router]);
 
     if (!hasTicket) {
         // Offline: the caller is still here, as far as their own screen goes

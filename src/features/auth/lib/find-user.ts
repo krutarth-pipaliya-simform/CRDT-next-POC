@@ -1,25 +1,43 @@
-import type { Prisma, User } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 
 import { db } from "@/lib/db";
 import { normalizeEmail } from "@/schemas/auth";
 
 /** The app's client or a transaction's. */
-type UserReader = Pick<Prisma.TransactionClient, "user">;
+type UserReader = Pick<Prisma.TransactionClient, "user" | "$queryRaw">;
 
-/** Every account whose address differs from `email` only by letter case. */
-async function findCaseVariants(
+/** What sign-in and email flows need. Never the password hash. */
+const ACCOUNT_FIELDS = {
+    id: true,
+    name: true,
+    email: true,
+    emailVerified: true,
+    image: true,
+} satisfies Prisma.UserSelect;
+
+export type AccountByEmail = Prisma.UserGetPayload<{
+    select: typeof ACCOUNT_FIELDS;
+}>;
+
+/**
+ * The ids of accounts whose address differs from `email` only by letter case:
+ * at most two, enough to tell "none", "one" and "several" apart.
+ *
+ * Raw SQL because Prisma's insensitive `equals` is an ILIKE: "_" and "%" in an
+ * address match other people's accounts, and it cannot use an index. The
+ * expression must stay exactly the one in `User_email_lower_idx`, which lives
+ * only in its migration. COLLATE "C" lower-cases ASCII only, as in
+ * `normalize_user_email`; the address rule allows nothing else.
+ */
+async function findCaseVariantIds(
     email: string,
     client: UserReader,
-): Promise<User[]> {
-    const normalized = normalizeEmail(email);
-    const candidates = await client.user.findMany({
-        where: { email: { equals: normalized, mode: "insensitive" } },
-    });
-    // Insensitive `equals` is an ILIKE, where "_" matches any character:
-    // "a_b@x.co" would also return "acb@x.co". Compare the addresses here.
-    return candidates.filter(
-        (user) => user.email && normalizeEmail(user.email) === normalized,
-    );
+): Promise<string[]> {
+    const rows = await client.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "User"
+        WHERE lower("email" COLLATE "C") = ${normalizeEmail(email)}
+        LIMIT 2`;
+    return rows.map((row) => row.id);
 }
 
 /**
@@ -36,24 +54,25 @@ async function findCaseVariants(
 export async function findUserByEmail(
     typedEmail: string,
     client: UserReader = db,
-): Promise<User | null> {
+): Promise<AccountByEmail | null> {
+    const find = (where: Prisma.UserWhereUniqueInput) =>
+        client.user.findUnique({ where, select: ACCOUNT_FIELDS });
+
     const typed = typedEmail.trim();
-    const exact = await client.user.findUnique({ where: { email: typed } });
+    const exact = await find({ email: typed });
     if (exact) return exact;
 
     const normalized = normalizeEmail(typed);
     if (normalized !== typed) {
-        const lowerCase = await client.user.findUnique({
-            where: { email: normalized },
-        });
+        const lowerCase = await find({ email: normalized });
         if (lowerCase) return lowerCase;
     }
 
-    const variants = await findCaseVariants(typed, client);
-    return variants.length === 1 ? variants[0] : null;
+    const variants = await findCaseVariantIds(typed, client);
+    return variants.length === 1 ? find({ id: variants[0] }) : null;
 }
 
 /** Whether any account already uses this address, whatever its letter case. */
 export async function isEmailTaken(email: string): Promise<boolean> {
-    return (await findCaseVariants(email, db)).length > 0;
+    return (await findCaseVariantIds(email, db)).length > 0;
 }

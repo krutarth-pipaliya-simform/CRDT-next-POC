@@ -176,7 +176,7 @@ describe("consumePasswordResetToken", () => {
         record();
         db.verificationToken.deleteMany.mockResolvedValue({ count: 1 });
         db.user.findUnique.mockResolvedValue(null);
-        db.user.findMany.mockResolvedValue([]);
+        db.$queryRaw.mockResolvedValue([]);
 
         await expect(consumePasswordResetToken("raw", "hash")).resolves.toEqual(
             { success: false, error: INVALID },
@@ -195,9 +195,9 @@ describe("consumePasswordResetToken", () => {
             consumePasswordResetToken("raw", "new-hash"),
         ).resolves.toEqual({ success: true });
 
-        expect(db.user.findUnique).toHaveBeenCalledWith({
-            where: { email: "a@b.co" },
-        });
+        expect(db.user.findUnique).toHaveBeenCalledWith(
+            expect.objectContaining({ where: { email: "a@b.co" } }),
+        );
         const update = db.user.update.mock.calls[0]?.[0];
         expect(update.where).toEqual({ id: "u1" });
         expect(update.data.password).toBe("new-hash");

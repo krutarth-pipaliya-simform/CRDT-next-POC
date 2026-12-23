@@ -23,14 +23,19 @@ const LIFETIME = 5 * 60_000;
 const RENEWAL = 3 * 60_000;
 const target = { kind: "chat" as const, workspaceId: "ws1" };
 
-const ticket = (token: string, readOnly = false): CollabTicket => ({
+const ticket = (
+    token: string,
+    readOnly = false,
+    userId = "ada",
+): CollabTicket => ({
     token,
+    userId,
     lifetimeMs: LIFETIME,
     readOnly,
 });
-const grant = (token: string, readOnly = false) => ({
+const grant = (token: string, readOnly = false, userId = "ada") => ({
     success: true as const,
-    data: ticket(token, readOnly),
+    data: ticket(token, readOnly, userId),
 });
 const refusal = (reason: TicketRefusal) => ({
     success: false as const,
@@ -172,6 +177,30 @@ it("disconnects after a sign-out and reconnects after the next login", async () 
     expect(provider.params.token).toBe("t1");
     expect(onTicket).toHaveBeenCalledTimes(1);
 });
+
+it.each([false, true])(
+    "stops for good when someone else logged in (seen signed out first: %s)",
+    async (signedOutFirst) => {
+        onTicket.mockClear();
+        onRefused.mockClear();
+        if (signedOutFirst)
+            mockAction.mockResolvedValueOnce(refusal("signed_out"));
+        mockAction.mockResolvedValue(grant("bens", false, "ben"));
+        start();
+        provider.open();
+        await wait(RENEWAL + SIGNED_OUT_RETRY_MS);
+
+        expect(provider.params.token).toBe("t0");
+        expect(provider.sent).toEqual([]);
+        expect(provider.disconnect).toHaveBeenCalled();
+        expect(provider.connect).not.toHaveBeenCalled();
+        expect(onTicket).not.toHaveBeenCalled();
+        expect(onRefused).toHaveBeenLastCalledWith("other_user");
+        const asked = mockAction.mock.calls.length;
+        await wait(60 * 60_000);
+        expect(mockAction).toHaveBeenCalledTimes(asked);
+    },
+);
 
 it.each([
     ["a failed request", () => Promise.reject(new Error("offline"))],

@@ -6,6 +6,10 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { logoutAction } from "@/features/auth/actions/logout";
 import { LogoutForm } from "@/features/auth/components/logout-form";
 import {
+    forgetSavedPages,
+    resumeSavingPages,
+} from "@/features/pwa/lib/saved-pages";
+import {
     installPushBrowser,
     makeBrowserSubscription,
     removePushBrowser,
@@ -15,13 +19,15 @@ jest.mock("@/features/auth/actions/logout", () => ({
     logoutAction: jest.fn(),
 }));
 jest.mock("@/features/pwa/lib/saved-pages", () => ({
-    forgetSavedPages: jest.fn().mockResolvedValue(undefined),
-    resumeSavingPages: jest.fn().mockResolvedValue(undefined),
+    forgetSavedPages: jest.fn(),
+    resumeSavingPages: jest.fn(),
 }));
 // The real unsubscribeOnSignOut runs; it only shares a module with these.
 jest.mock("@/features/push/actions/push-subscription", () => ({}));
 
 const logout = jest.mocked(logoutAction);
+const forget = jest.mocked(forgetSavedPages);
+const resume = jest.mocked(resumeSavingPages);
 let browser: ReturnType<typeof installPushBrowser>;
 let current: ReturnType<typeof makeBrowserSubscription>;
 
@@ -34,6 +40,8 @@ beforeEach(() => {
         fetch: jest.fn().mockResolvedValue({ status: 204 }),
     });
     logout.mockReset().mockResolvedValue(undefined);
+    forget.mockReset().mockResolvedValue(undefined);
+    resume.mockReset().mockResolvedValue(undefined);
 });
 afterEach(() => {
     removePushBrowser();
@@ -85,4 +93,28 @@ it("still signs out when the browser never answers", async () => {
     expect(logout).not.toHaveBeenCalled();
     await wait(3_000);
     expect(logout).toHaveBeenCalledTimes(1);
+});
+
+it("ends the session only once the saved pages are forgotten", async () => {
+    let finish: () => void = () => {};
+    forget.mockReturnValue(
+        new Promise((resolve) => {
+            finish = resolve;
+        }),
+    );
+    await pressLogOut();
+    expect(forget).toHaveBeenCalledWith("s1");
+    expect(logout).not.toHaveBeenCalled();
+
+    finish();
+    await wait(0);
+    expect(logout).toHaveBeenCalledTimes(1);
+    expect(resume).not.toHaveBeenCalled();
+});
+
+it("saves pages again when signing out fails", async () => {
+    logout.mockRejectedValue(new Error("offline"));
+    await pressLogOut();
+    expect(forget).toHaveBeenCalledTimes(1);
+    expect(resume).toHaveBeenCalledTimes(1);
 });

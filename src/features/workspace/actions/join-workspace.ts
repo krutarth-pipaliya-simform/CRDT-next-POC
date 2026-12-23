@@ -243,8 +243,8 @@ export async function joinWorkspaceAction(token: string) {
             }
         }
 
-        revalidatePath(`/${workspaceId}`);
-        revalidatePath("/dashboard");
+        revalidatePath(`/${workspaceId}`, "layout");
+        revalidatePath("/dashboard", "layout");
     } catch {
         return { error: "Failed to join workspace" };
     }

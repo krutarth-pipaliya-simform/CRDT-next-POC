@@ -6,12 +6,18 @@ it("makes a different id each time, in the form the server accepts", () => {
     expect(new Set(ids).size).toBe(50);
     for (const messageId of ids) {
         expect(
-            sendMessageSchema.safeParse({ workspaceId: "w1", messageId })
-                .success,
+            sendMessageSchema.safeParse({
+                workspaceId: "w1",
+                userId: "u1",
+                messageId,
+            }).success,
         ).toBe(true);
     }
     expect(
-        sendMessageSchema.safeParse({ workspaceId: "w1", messageId: "mine" })
-            .success,
+        sendMessageSchema.safeParse({
+            workspaceId: "w1",
+            userId: "u1",
+            messageId: "mine",
+        }).success,
     ).toBe(false);
 });

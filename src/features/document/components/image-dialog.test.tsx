@@ -31,6 +31,7 @@ function open() {
             onClose={onClose}
             onInsert={onInsert}
             workspaceId="w1"
+            userId="u1"
         />,
     );
     return { onInsert, onClose, container };
@@ -84,6 +85,7 @@ it("inserts the stored file's address", async () => {
             alt: "fake.png",
         }),
     );
+    expect(upload.mock.lastCall?.[0].get("userId")).toBe("u1");
 });
 
 it("refuses an image address that is not one", () => {

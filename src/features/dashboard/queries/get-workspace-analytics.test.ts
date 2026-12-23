@@ -66,3 +66,24 @@ it("dates completions by completedAt, not by the last edit", async () => {
     expect(completed).toEqual([["2026-12-20", 1]]);
     expect(analytics?.totals.tasksDone).toBe(2);
 });
+
+it("does not count a reopened task that kept its completedAt", async () => {
+    signInAs("u1");
+    db.workspaceMember.findFirst.mockResolvedValue({ role: "MEMBER" });
+    db.workspaceMember.findMany.mockResolvedValue([]);
+    db.task.findMany.mockResolvedValue([
+        {
+            status: "TODO",
+            priority: "LOW",
+            createdAt: new Date("2026-10-01T00:00:00.000Z"),
+            completedAt: new Date("2026-12-20T23:00:00.000Z"),
+            assigneeId: null,
+        },
+    ]);
+
+    const analytics = await getWorkspaceAnalytics("w1", "7d");
+
+    expect(analytics?.activity.some((point) => point.tasksCompleted > 0)).toBe(
+        false,
+    );
+});

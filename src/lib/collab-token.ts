@@ -58,6 +58,7 @@ export function signCollabTicket(
 
     return {
         token: `${payload}.${signature}`,
+        userId: grant.userId,
         lifetimeMs: lifetimeSeconds * 1000,
         readOnly: grant.access === "read-only",
     };

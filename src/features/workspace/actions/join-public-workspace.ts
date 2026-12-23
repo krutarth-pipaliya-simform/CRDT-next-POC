@@ -100,8 +100,8 @@ export async function joinPublicWorkspaceAction(workspaceId: string) {
             });
         }
 
-        revalidatePath("/dashboard");
-        revalidatePath(`/${workspaceId}`);
+        revalidatePath("/dashboard", "layout");
+        revalidatePath(`/${workspaceId}`, "layout");
 
         return { success: true };
     } catch (error) {
