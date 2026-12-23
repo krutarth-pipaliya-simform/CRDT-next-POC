@@ -7,7 +7,6 @@ import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
 import Highlight from "@tiptap/extension-highlight";
 import Image from "@tiptap/extension-image";
-import Link from "@tiptap/extension-link";
 import Placeholder from "@tiptap/extension-placeholder";
 import Table from "@tiptap/extension-table";
 import TableCell from "@tiptap/extension-table-cell";
@@ -30,6 +29,7 @@ import { cn } from "@/lib/cn";
 import { getUserColor } from "@/lib/presence";
 
 import { useDocumentCollab } from "../hooks/use-document-collab";
+import { EditorLink } from "../lib/editor-link";
 import { lowlight } from "../lib/syntax-highlighter";
 import type { DocumentDetail } from "../types";
 import { EditorBubbleMenu } from "./bubble-menu";
@@ -112,7 +112,7 @@ export function CollaborativeEditor({
             }),
             Underline,
             Highlight.configure({ multicolor: true }),
-            Link.configure({
+            EditorLink.configure({
                 openOnClick: false,
                 defaultProtocol: "https",
                 HTMLAttributes: {

@@ -111,7 +111,7 @@ Every page of the product is built in Paddock: off-white paper, olive ink, one a
     - **Rich Text Editing Engine (FR-8)**: TipTap v2 over ProseMirror with structured schema support for headings (H1–H4), lists (bullet, ordered, and nested task list / checklist with interactive checkboxes), blockquotes, horizontal rules, inline formatting (bold, italic, underline, strikethrough, inline code, highlight, links), syntax-highlighted code blocks (`lowlight`), and resizable/aligned images.
     - **Interactive UI & Keyboard Navigation**:
         - Formatting toolbar that sticks under the site header while the page scrolls, with active state reflection and accessible ARIA roles; below 768px it is one row that scrolls sideways.
-        - Links: a typed `example.com` is stored as `https://example.com/` and an email address as `mailto:`; anything but web, mail, phone or on-site addresses is refused (`src/features/document/lib/editor-urls.ts`).
+        - Links: a typed `example.com` is stored as `https://example.com/`, this computer's own addresses (`localhost:3000`, `*.localhost`, `127.0.0.1`, `[::1]`) as `http://`, and an email address as `mailto:`; anything but web, mail, phone or on-site addresses is refused (`src/features/document/lib/editor-urls.ts`).
         - Images: a file the server refuses shows its reason and inserts nothing (never a data URL, which every save would carry), and "Image URL" takes only web addresses.
         - Selection-aware floating bubble menu (`EditorBubbleMenu`) for instant inline formatting.
         - Slash Command menu (`/` trigger) supporting keyboard navigation and instant block insertion. It opens above the line when there is no room below, and Escape closes it until the next `/`.
