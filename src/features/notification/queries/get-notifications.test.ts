@@ -6,7 +6,7 @@ jest.mock("@/features/auth/lib/auth", () =>
     jest.requireActual("@/test/mock-auth"),
 );
 
-it("reads the list and the count from one snapshot", async () => {
+it("asks for the list and the count in one repeatable-read transaction", async () => {
     resetDb();
     db.notification.findMany.mockResolvedValue([]);
     db.notification.count.mockResolvedValue(2);
