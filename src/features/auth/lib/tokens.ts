@@ -1,5 +1,6 @@
 import crypto from "crypto";
 
+import { findUserByEmail } from "@/features/auth/lib/find-user";
 import { db } from "@/lib/db";
 
 export async function generateVerificationToken(email: string) {
@@ -36,9 +37,7 @@ export async function verifyToken(token: string) {
         return { error: "Token has expired!" };
     }
 
-    const existingUser = await db.user.findUnique({
-        where: { email: existingToken.identifier },
-    });
+    const existingUser = await findUserByEmail(existingToken.identifier);
 
     if (!existingUser) {
         return { error: "User not found!" };

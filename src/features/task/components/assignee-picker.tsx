@@ -7,15 +7,12 @@ import { paddockFieldClasses } from "@/components/paddock/paddock-styles";
 import { cn } from "@/lib/cn";
 import { WORKSPACE_ROLE_LABELS, type WorkspaceRole } from "@/schemas/workspace";
 
+import type { BoardPerson } from "../types";
+
 export interface MemberOption {
     id: string;
     role: string;
-    user: {
-        id: string;
-        name: string | null;
-        email: string | null;
-        image: string | null;
-    };
+    user: BoardPerson;
 }
 
 export interface AssigneePickerProps {
@@ -31,10 +28,6 @@ export interface AssigneePickerProps {
 
 function isWorkspaceRole(role: string): role is WorkspaceRole {
     return role in WORKSPACE_ROLE_LABELS;
-}
-
-function memberName(member: MemberOption): string {
-    return member.user.name || member.user.email || "Unnamed member";
 }
 
 /**
@@ -58,11 +51,7 @@ export function AssigneePicker({
             {selectedMember && (
                 <span className="pointer-events-none absolute left-3 z-10 flex items-center">
                     <PaddockAvatar
-                        person={{
-                            id: selectedMember.user.id,
-                            name: memberName(selectedMember),
-                            image: selectedMember.user.image,
-                        }}
+                        person={selectedMember.user}
                         size="sm"
                         decorative
                     />
@@ -88,8 +77,8 @@ export function AssigneePicker({
                 {members.map((member) => (
                     <option key={member.id} value={member.id}>
                         {isWorkspaceRole(member.role)
-                            ? `${memberName(member)} · ${WORKSPACE_ROLE_LABELS[member.role]}`
-                            : memberName(member)}
+                            ? `${member.user.name} · ${WORKSPACE_ROLE_LABELS[member.role]}`
+                            : member.user.name}
                     </option>
                 ))}
             </select>

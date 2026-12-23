@@ -22,6 +22,17 @@ describe("toActivityPayload", () => {
         });
         expect(payload.createdAt).toBe("2026-01-01T00:00:00.000Z");
     });
+
+    it("drops an email address stored as the assignee, but keeps a name", () => {
+        const detail = (value: string) =>
+            toActivityPayload({
+                ...event("a", ""),
+                detail: value,
+                createdAt: new Date(0),
+            }).detail;
+        expect(detail("secret@x.co")).toBeNull();
+        expect(detail("Ada Lovelace")).toBe("Ada Lovelace");
+    });
 });
 
 describe("mergeActivity", () => {

@@ -89,6 +89,22 @@ describe("sendVerificationEmail", () => {
         expect(mockNodemailer.createTestAccount).toHaveBeenCalledTimes(1);
     });
 
+    it("carries a valid return path and drops one to another site", async () => {
+        const send = async (returnTo: string) => {
+            await sendVerificationEmail(
+                "a@b.co",
+                "t",
+                "https://x.test",
+                returnTo,
+            );
+            return sendMail.mock.lastCall?.[0].html;
+        };
+        expect(await send("/invite/abc")).toContain(
+            'href="https://x.test/verify-email?token=t&amp;callbackUrl=%2Finvite%2Fabc"',
+        );
+        expect(await send("//evil.example")).not.toContain("evil");
+    });
+
     it("falls back to Ethereal, reusing its test account, and logs the preview in dev", async () => {
         await sendVerificationEmail("a@b.co", "tok", "http://localhost:3000");
 

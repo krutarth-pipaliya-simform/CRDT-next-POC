@@ -114,6 +114,9 @@ It covers code smells, security hotspots/vulnerabilities and coverage.
    mark the missing tables as created, and the app would fail at runtime.
 2. For each folder in `prisma/migrations`, oldest first:
    `npx prisma migrate resolve --applied <name>`.
+3. `normalize_user_email` changes rows, not tables, so marking it applied
+   skips its work. Run it once by hand (it is safe to repeat):
+   `npx prisma db execute --file prisma/migrations/20261222120000_normalize_user_email/migration.sql`.
 
 Exception: if the differences in step 1 include the missing unique index on
 `WorkspaceMember` (`workspaceId`, `userId`), alone or among others, do not
@@ -128,6 +131,28 @@ On a deploy host, where Postgres is not published and there is no checkout,
 run the same commands in the `migrate` container, with `APP_IMAGE` and
 `APP_TAG` set to the release being deployed:
 `docker compose run --rm migrate npx prisma ...`.
+
+### Accounts that differ only by letter case
+
+Email addresses are stored in lower case. The `normalize_user_email`
+migration converts older rows, except where two accounts would end up with the
+same address (`Ada@x.co` and `ada@x.co`): it never merges or deletes accounts.
+Those keep working when the address is typed exactly as it was registered. After
+the migration, list them with:
+
+```sql
+SELECT lower(btrim("email")) AS address,
+       count(*) AS accounts,
+       array_agg("email" || ' (' || "id" || ')' ORDER BY "email") AS spellings
+FROM "User"
+WHERE "email" IS NOT NULL
+GROUP BY 1
+HAVING count(*) > 1
+ORDER BY 1;
+```
+
+No rows means nothing is left to do. Otherwise ask the owner which account to
+keep and change the other one's address by hand.
 
 ### Run locally
 

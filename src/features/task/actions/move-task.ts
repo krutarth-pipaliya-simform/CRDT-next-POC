@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { moveTaskSchema } from "@/schemas/task";
 
 import { notifyTaskChange } from "../lib/notify-task-change";
+import { taskAssigneeInclude, toBoardTask } from "../lib/task-select";
 
 export type MoveTaskResult =
     { success: true } | { success: false; error: string };
@@ -54,24 +55,11 @@ export async function moveTaskAction(input: unknown): Promise<MoveTaskResult> {
         const moved = await db.task.update({
             where: { id: taskId },
             data: { status, position },
-            include: {
-                assignee: {
-                    include: {
-                        user: {
-                            select: {
-                                id: true,
-                                name: true,
-                                email: true,
-                                image: true,
-                            },
-                        },
-                    },
-                },
-            },
+            include: taskAssigneeInclude,
         });
 
         await notifyTaskChange({
-            task: moved,
+            task: toBoardTask(moved),
             previousStatus: task.status,
             previousAssigneeUserId: task.assignee?.userId ?? null,
             actorId: session.user.id,
