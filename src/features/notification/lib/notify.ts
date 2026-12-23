@@ -1,5 +1,6 @@
 import type { NotificationType } from "@prisma/client";
 
+import { queuePush } from "@/features/push/lib/send-push";
 import { db } from "@/lib/db";
 import { notificationBus } from "@/lib/notification-bus";
 
@@ -47,7 +48,8 @@ async function resolveRecipients(input: NotifyInput): Promise<string[]> {
 
 /**
  * Persists one notification per recipient, then pushes each row onto the in-process
- * bus so any open SSE stream for that user receives it immediately.
+ * bus so any open SSE stream for that user receives it immediately, and queues a
+ * system notification (Web Push) for the devices they turned that on for.
  *
  * Notification delivery is best-effort: failures are logged and swallowed so that a
  * notification problem can never fail the mutation that triggered it.
@@ -82,6 +84,8 @@ export async function notify(input: NotifyInput): Promise<void> {
                 toNotificationPayload({ ...notification, actor }),
             );
         });
+
+        queuePush(created);
     } catch (error) {
         console.error(
             "[Notifications] Failed to dispatch notification:",

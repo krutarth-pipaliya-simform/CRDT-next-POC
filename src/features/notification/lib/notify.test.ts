@@ -1,8 +1,10 @@
 import { notify } from "@/features/notification/lib/notify";
+import { queuePush } from "@/features/push/lib/send-push";
 import { notificationBus } from "@/lib/notification-bus";
 import { db, resetDb } from "@/test/mock-db";
 
 jest.mock("@/lib/db", () => jest.requireActual("@/test/mock-db"));
+jest.mock("@/features/push/lib/send-push", () => ({ queuePush: jest.fn() }));
 
 const BASE = {
     type: "MENTION",
@@ -107,6 +109,15 @@ describe("notify", () => {
 
         expect(received).toEqual(["n-notify-u1"]);
         off();
+    });
+
+    it("queues a push for the rows it created", async () => {
+        const rows = [createdRow("u1"), createdRow("u2")];
+        db.notification.createManyAndReturn.mockResolvedValue(rows);
+
+        await notify({ ...BASE, recipientIds: ["u1", "u2"] });
+
+        expect(queuePush).toHaveBeenCalledWith(rows);
     });
 
     it("never fails the caller: errors are logged and swallowed", async () => {

@@ -12,6 +12,8 @@ import type { init } from "@sentry/nextjs";
  *   join the workspace.
  * - `?token=` on `/reset-password` and `/verify-email` resets a password or
  *   verifies an account.
+ * - A Web Push endpoint (`https://fcm.googleapis.com/fcm/send/<id>`) is all
+ *   it takes to address someone's browser.
  *
  * Error messages can also carry email addresses (a mail server's "recipient
  * rejected" reply quotes the address). Every string in anything sent goes
@@ -29,6 +31,8 @@ type Integration = Extract<
 const INVITE_PATH = /((?:\/|%2F)invite(?:\/|%2F))[^/?#&%\s"'<>]+/gi;
 const TOKEN_QUERY =
     /((?:^|[?&]|%3F|%26)(?:token|code)(?:=|%3D))(?:(?!%26)[^&#\s"'<>])+/gi;
+const PUSH_ENDPOINT =
+    /(https:\/\/(?:fcm\.googleapis\.com|[\w.-]+\.(?:push\.services\.mozilla\.com|push\.apple\.com|notify\.windows\.com))\/)[^\s"'<>]+/gi;
 // Bounded to the lengths an address can have: without a limit, the time to scan
 // one long unbroken word (anyone can request such a URL) grows with its square.
 const EMAIL =
@@ -40,6 +44,7 @@ const MAX_DEPTH = 12;
 export function scrubText(text: string): string {
     const scrubbed = text
         .replace(INVITE_PATH, "$1[token]")
+        .replace(PUSH_ENDPOINT, "$1[endpoint]")
         .replace(TOKEN_QUERY, "$1[Filtered]");
     // The slowest pattern by far on long text, such as an inlined image.
     return /@|%40/.test(scrubbed)

@@ -31,6 +31,11 @@ export default defineConfig({
         /* Base URL to use in actions like `await page.goto('/')`. */
         baseURL: BASE_URL,
 
+        /* The dev server below runs with the service worker enabled for
+           e2e/pwa.spec.ts, which allows it for itself; every other spec talks
+           to the network directly. */
+        serviceWorkers: "block",
+
         /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
         trace: "on-first-retry",
     },
@@ -62,6 +67,7 @@ export default defineConfig({
                 CMS_API_URL: `http://localhost:${CMS_PORT}`,
                 CMS_API_TOKEN: CMS_FIXTURE_TOKEN,
                 CMS_REVALIDATE_SECRET: CMS_FIXTURE_REVALIDATE_SECRET,
+                NEXT_PUBLIC_PWA_DEV: "true",
             },
         },
         {

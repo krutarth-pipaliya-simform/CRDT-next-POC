@@ -171,7 +171,7 @@ jobs:
             "${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}/docker-compose.yml"
 
       # The host keeps its own `.env` in DEPLOY_PATH (AUTH_SECRET, APP_URL,
-      # POSTGRES_PASSWORD, optional OAuth/SMTP/Stripe). The CI never sees it.
+      # POSTGRES_PASSWORD, optional OAuth/SMTP/Stripe/VAPID). The CI never sees it.
       # `docker compose up -d` runs the `migrate` service (prisma migrate deploy) first.
       - name: Pull images and restart
         if: steps.gate.outputs.enabled == 'true'

@@ -1,9 +1,11 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist_Mono, Newsreader, Schibsted_Grotesk } from "next/font/google";
 
 import { PaddockRoot } from "@/components/paddock/paddock-root";
 import { AppToaster } from "@/components/theme/app-toaster";
 import { ThemeProvider } from "@/components/theme/theme-provider";
+import { PwaShell } from "@/features/pwa/components/pwa-shell";
+import { APP_BACKGROUND, APP_NAME } from "@/features/pwa/lib/app-identity";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 
 import "./globals.css";
@@ -47,6 +49,19 @@ export const metadata: Metadata = {
     },
     description:
         "Documents, boards and chat that merge every keystroke, so no one has to resolve a conflict by hand.",
+    applicationName: APP_NAME,
+    appleWebApp: { capable: true, title: APP_NAME, statusBarStyle: "default" },
+    icons: {
+        icon: "/icons/icon-192.png",
+        apple: "/icons/apple-touch-icon.png",
+    },
+};
+
+export const viewport: Viewport = {
+    themeColor: [
+        { media: "(prefers-color-scheme: light)", color: APP_BACKGROUND.light },
+        { media: "(prefers-color-scheme: dark)", color: APP_BACKGROUND.dark },
+    ],
 };
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
@@ -71,6 +86,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                     <PaddockRoot className="flex-1 flex flex-col w-full max-w-full min-w-0">
                         {children}
                         <AppToaster />
+                        <PwaShell />
                     </PaddockRoot>
                 </ThemeProvider>
             </body>

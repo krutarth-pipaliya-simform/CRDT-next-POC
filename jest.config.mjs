@@ -130,7 +130,17 @@ const config = {
 // createJestConfig is async so next/jest can load next.config.ts. It builds a
 // `transformIgnorePatterns` that skips all of node_modules; the packages below
 // ship ES modules only, so they must go through the transformer.
-const ESM_ONLY_PACKAGES = ["lowlight", "devlop", "fault", "format"];
+const ESM_ONLY_PACKAGES = [
+    "lowlight",
+    "devlop",
+    "fault",
+    "format",
+    "web-push",
+    // web-push brings these along.
+    "https-proxy-agent",
+    "agent-base",
+    "proxy-agent-negotiate",
+];
 
 export default async function jestConfig() {
     const resolved = await createJestConfig(config)();

@@ -25,6 +25,7 @@ function task(overrides: {
         position: 1,
         dueDate: null,
         completedAt: null,
+        clientKey: null,
         workspaceId: "w1",
         assigneeId: assigneeUserId ? "m1" : null,
         createdAt: new Date(0),

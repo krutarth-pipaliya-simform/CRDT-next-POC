@@ -104,7 +104,9 @@ test.describe("Collaborative Document Editor (FR-8, FR-9, FR-10)", () => {
         ).toBeVisible();
 
         // Verify save status indicator
-        await expect(page.getByRole("status")).toBeVisible();
+        await expect(
+            page.getByRole("status").filter({ hasText: /Sav(ed|ing)/ }),
+        ).toBeVisible();
 
         // Type inside editor ProseMirror content
         const editorContent = page.locator(".ProseMirror");

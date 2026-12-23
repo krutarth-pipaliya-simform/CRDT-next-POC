@@ -5,6 +5,7 @@ import type { TaskPriority } from "@prisma/client";
 import { toast } from "sonner";
 
 import { PriorityLabel } from "@/components/paddock/paddock-pills";
+import { settleAction } from "@/features/pwa/lib/action-failure";
 import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
 import { cn } from "@/lib/cn";
 
@@ -54,10 +55,9 @@ export function PriorityBadge({
                 return;
             }
             startTransition(async () => {
-                const result = await setTaskPriorityAction({
-                    taskId,
-                    priority: target,
-                });
+                const result = await settleAction(
+                    setTaskPriorityAction({ taskId, priority: target }),
+                );
                 if (!result.success) {
                     setPending(null);
                     toast.error(result.error);

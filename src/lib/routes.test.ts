@@ -7,12 +7,15 @@ import {
 } from "@/lib/routes";
 
 describe("isPublicPath", () => {
-    it.each(["/", "/verify-email", "/forgot-password", "/reset-password"])(
-        "treats %s as public",
-        (path) => {
-            expect(isPublicPath(path)).toBe(true);
-        },
-    );
+    it.each([
+        "/",
+        "/verify-email",
+        "/forgot-password",
+        "/reset-password",
+        "/offline",
+    ])("treats %s as public", (path) => {
+        expect(isPublicPath(path)).toBe(true);
+    });
 
     it("treats CMS sections and their children as public", () => {
         expect(isPublicPath("/blog")).toBe(true);

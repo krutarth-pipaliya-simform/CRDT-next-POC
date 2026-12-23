@@ -12,10 +12,11 @@ import { usePathname } from "next/navigation";
 import { toast } from "sonner";
 
 import { PaddockAvatar } from "@/components/paddock/paddock-avatar";
-import { logoutAction } from "@/features/auth/actions/logout";
+import { LogoutForm } from "@/features/auth/components/logout-form";
 import { updateUserStatusAction } from "@/features/presence/actions/update-user-status";
 import { StatusBadge } from "@/features/presence/components/status-badge";
 import { profileHref } from "@/features/profile/lib/profile-href";
+import { InstallAppItem } from "@/features/pwa/components/install-app-item";
 import { useOutsideClick } from "@/hooks/use-outside-click";
 import { cn } from "@/lib/cn";
 import {
@@ -34,6 +35,8 @@ export interface AccountMenuProps {
     };
     /** The saved status (FR-12); without it the menu has no status picker. */
     status?: UserStatusValue;
+    /** Which sign-in "Log out" ends. */
+    sessionId: string | null;
 }
 
 const itemClasses =
@@ -44,7 +47,7 @@ const itemClasses =
  * signed in, their status, their profile and logging out, so leaving never
  * depends on finding the full-screen menu.
  */
-export function AccountMenu({ user, status }: AccountMenuProps) {
+export function AccountMenu({ user, status, sessionId }: AccountMenuProps) {
     const { open, toggle, close } = useShellPanel("account");
     const pathname = usePathname();
     const containerRef = useRef<HTMLDivElement>(null);
@@ -156,8 +159,9 @@ export function AccountMenu({ user, status }: AccountMenuProps) {
                         />
                         Profile
                     </Link>
-                    <form
-                        action={logoutAction}
+                    <InstallAppItem className={itemClasses} />
+                    <LogoutForm
+                        sessionId={sessionId}
                         className="border-t border-paddock-rule"
                     >
                         <button type="submit" className={itemClasses}>
@@ -168,7 +172,7 @@ export function AccountMenu({ user, status }: AccountMenuProps) {
                             />
                             Log out
                         </button>
-                    </form>
+                    </LogoutForm>
                 </div>
             ) : null}
         </div>

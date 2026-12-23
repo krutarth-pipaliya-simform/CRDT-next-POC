@@ -11,6 +11,7 @@ jest.mock("@/features/auth/lib/auth", () =>
 );
 jest.mock("@/features/workspace/lib/rbac", () => ({
     getWorkspaceRole: jest.fn().mockResolvedValue("MEMBER"),
+    getWorkspaceRoleForUser: jest.fn().mockResolvedValue("MEMBER"),
 }));
 jest.mock("@/features/activity/lib/record-activity", () => ({
     recordActivity: jest.fn(),

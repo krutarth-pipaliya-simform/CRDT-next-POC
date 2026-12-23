@@ -10,6 +10,7 @@ import { findUserByEmail } from "@/features/auth/lib/find-user";
 import { db } from "@/lib/db";
 import { loginSchema } from "@/schemas/auth";
 
+import { sessionIdOf, startSession } from "./session-id";
 import { beginSignIn, isSignedOut, markSignedOut } from "./sign-out-marker";
 
 /**
@@ -106,9 +107,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         async jwt({ token, user }) {
             if (user?.id) {
                 token.signedInAt = await beginSignIn();
-                token.id = user.id;
-                token.userCheckedAt = Date.now();
-                return token;
+                return startSession(token, user.id);
             }
 
             // A late response can bring back the cookie of a session that
@@ -159,6 +158,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                           : session.user.id;
                 if (userId) {
                     session.user.id = userId;
+                    session.sessionId = sessionIdOf(token, userId);
                 }
             }
             return session;

@@ -1,7 +1,10 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useActionState, useRef, useState } from "react";
 import type { TaskPriority, TaskStatus } from "@prisma/client";
+
+import { unstable_rethrow } from "next/navigation";
+import { toast } from "sonner";
 
 import { PaddockButton } from "@/components/paddock/paddock-button";
 import { PaddockDialog } from "@/components/paddock/paddock-dialog";
@@ -10,8 +13,19 @@ import {
     PaddockSelect,
     PaddockTextarea,
 } from "@/components/paddock/paddock-field";
+import { isNetworkError } from "@/features/pwa/lib/action-failure";
+import { queueTask } from "@/features/pwa/lib/outbox";
+import {
+    canQueueOffline,
+    requestReplay,
+} from "@/features/pwa/lib/worker-client";
+import { createUuid } from "@/lib/create-uuid";
 import { DUE_DATE_MAX, DUE_DATE_MIN } from "@/lib/due-date";
-import { taskPrioritySchema, taskStatusSchema } from "@/schemas/task";
+import {
+    taskPrioritySchema,
+    taskStatusSchema,
+    type CreateTaskFormInput,
+} from "@/schemas/task";
 
 import { createTaskAction } from "../actions/create-task";
 import type { TaskWithAssignee } from "../types";
@@ -25,6 +39,8 @@ import {
 
 export interface CreateTaskDialogProps {
     workspaceId: string;
+    /** Whose offline outbox keeps the task when there is no connection. */
+    currentUserId: string;
     members: MemberOption[];
     open: boolean;
     onOpenChange: (open: boolean) => void;
@@ -32,8 +48,68 @@ export interface CreateTaskDialogProps {
     onTaskCreated?: (task: TaskWithAssignee) => void;
 }
 
+/** Handed back after a failure: React empties the form after every submit. */
+interface TypedFields {
+    title: string;
+    description: string;
+    dueDate: string;
+}
+
+const NOTHING_TYPED: TypedFields = { title: "", description: "", dueDate: "" };
+
+type SubmitResult =
+    | { status: "created"; task: TaskWithAssignee }
+    | { status: "queued" }
+    | { status: "error"; error: string };
+
+/**
+ * Creates the task, or keeps it in the offline outbox when the request never
+ * got an answer. The same `clientKey` goes with both, so a task the server
+ * did create before the connection dropped is not created twice.
+ */
+async function submitTask(
+    userId: string,
+    input: CreateTaskFormInput & { clientKey: string },
+): Promise<SubmitResult> {
+    if (navigator.onLine) {
+        try {
+            const result = await createTaskAction(input);
+            return result.success
+                ? { status: "created", task: result.data }
+                : { status: "error", error: result.error };
+        } catch (error) {
+            unstable_rethrow(error);
+            if (!isNetworkError(error)) {
+                console.error("[task] create failed", error);
+                return {
+                    status: "error",
+                    error: "The task could not be created because of a server problem. Try again in a moment.",
+                };
+            }
+        }
+    }
+
+    if (!(await canQueueOffline().catch(() => false))) {
+        return {
+            status: "error",
+            error: "You are offline. Your text is still here; try again when you are connected.",
+        };
+    }
+    const queued = await queueTask(userId, input);
+    if (!queued.success) return { status: "error", error: queued.error };
+
+    void requestReplay(userId).catch(() => undefined);
+    return { status: "queued" };
+}
+
+function textField(formData: FormData, name: string): string {
+    const value = formData.get(name);
+    return typeof value === "string" ? value : "";
+}
+
 export function CreateTaskDialog({
     workspaceId,
+    currentUserId,
     members,
     open,
     onOpenChange,
@@ -45,25 +121,52 @@ export function CreateTaskDialog({
     );
     const [priority, setPriority] = useState<TaskPriority>("MEDIUM");
     const [status, setStatus] = useState<TaskStatus>(defaultStatus);
+    const attemptRef = useRef<{ content: string; clientKey: string } | null>(
+        null,
+    );
 
     const [state, formAction, isPending] = useActionState(
         async (
-            prev: { error: string | null; key: number },
+            prev: { error: string | null; key: number; typed: TypedFields },
             formData: FormData,
         ) => {
-            formData.set("workspaceId", workspaceId);
-            formData.set("status", status);
-            formData.set("priority", priority);
-            if (selectedAssignee) {
-                formData.set("assigneeId", selectedAssignee);
+            const typed: TypedFields = {
+                title: textField(formData, "title"),
+                description: textField(formData, "description"),
+                dueDate: textField(formData, "dueDate"),
+            };
+            const input = {
+                ...typed,
+                workspaceId,
+                status,
+                priority,
+                assigneeId: selectedAssignee ?? "",
+            };
+            // Sending the same text again is the same task; anything else is
+            // a new one, even if the last attempt failed.
+            const content = JSON.stringify(input);
+            if (attemptRef.current?.content !== content) {
+                attemptRef.current = {
+                    content,
+                    clientKey: createUuid(),
+                };
+            }
+            const result = await submitTask(currentUserId, {
+                ...input,
+                clientKey: attemptRef.current.clientKey,
+            });
+            if (result.status === "error") {
+                return { error: result.error, key: prev.key, typed };
             }
 
-            const result = await createTaskAction(formData);
-            if (!result.success) {
-                return { error: result.error, key: prev.key };
+            attemptRef.current = null;
+            if (result.status === "created") {
+                onTaskCreated?.(result.task);
+            } else {
+                toast("Task saved on this device", {
+                    description: "It will be created when you are back online.",
+                });
             }
-
-            onTaskCreated?.(result.data);
             setSelectedAssignee(null);
             setPriority("MEDIUM");
             setStatus(defaultStatus);
@@ -72,9 +175,9 @@ export function CreateTaskDialog({
                 onOpenChange(false);
             });
 
-            return { error: null, key: prev.key + 1 };
+            return { error: null, key: prev.key + 1, typed: NOTHING_TYPED };
         },
-        { error: null, key: 0 },
+        { error: null, key: 0, typed: NOTHING_TYPED },
     );
 
     function handleClose() {
@@ -99,6 +202,7 @@ export function CreateTaskDialog({
                     <PaddockInput
                         id="task-title"
                         name="title"
+                        defaultValue={state.typed.title}
                         label="Task title"
                         placeholder="e.g. Implement real-time notifications"
                         required
@@ -110,6 +214,7 @@ export function CreateTaskDialog({
                     <PaddockTextarea
                         id="task-description"
                         name="description"
+                        defaultValue={state.typed.description}
                         label="Description"
                         rows={3}
                         placeholder="Add context, details, or checklist..."
@@ -155,6 +260,7 @@ export function CreateTaskDialog({
                     <PaddockInput
                         id="task-due-date"
                         name="dueDate"
+                        defaultValue={state.typed.dueDate}
                         type="date"
                         label="Due date"
                         min={DUE_DATE_MIN}

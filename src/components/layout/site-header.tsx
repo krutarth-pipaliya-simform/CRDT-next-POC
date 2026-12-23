@@ -23,6 +23,7 @@ import { WorkspaceSwitcher } from "./workspace-switcher";
 export async function SiteHeader() {
     const session = await auth();
     const userId = session?.user?.id;
+    const sessionId = session?.sessionId ?? null;
 
     // Fresh from the database so the avatar updates right after an upload.
     const user = userId
@@ -108,9 +109,11 @@ export async function SiteHeader() {
                             image: user.image,
                         }}
                         status={user.status}
+                        sessionId={sessionId}
                     />
                     <AppMenu
                         workspaces={workspaces}
+                        sessionId={sessionId}
                         recentDocuments={recent.map((document) => ({
                             id: document.id,
                             title: document.title,
