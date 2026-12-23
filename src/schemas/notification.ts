@@ -37,7 +37,6 @@ export const notificationPayloadSchema = z.object({
         .object({
             id: z.string(),
             name: z.string().nullable(),
-            email: z.string().nullable(),
             image: z.string().nullable(),
         })
         .nullable(),

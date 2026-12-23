@@ -21,6 +21,7 @@ import type {
 import { getTransferCandidatesAction } from "@/features/workspace/actions/get-transfer-candidates";
 import { leaveWorkspaceAction } from "@/features/workspace/actions/leave-workspace";
 import { cn } from "@/lib/cn";
+import { personLabel } from "@/lib/person-label";
 import { toWorkspaceRole } from "@/schemas/workspace";
 
 export interface WorkspaceMemberInfo {
@@ -42,6 +43,10 @@ export interface LeaveWorkspaceButtonProps {
     workspaceName?: string;
     userRole?: "ADMIN" | "MEMBER" | "GUEST" | string;
     currentUserId?: string;
+    /**
+     * Carries email addresses, so pass it only where the page already shows
+     * them (the members page). Otherwise the dialog loads the list on opening.
+     */
     members?: WorkspaceMemberInfo[];
     variant?: LeaveWorkspaceButtonVariant;
     size?: PaddockButtonSize;
@@ -258,9 +263,7 @@ export function LeaveWorkspaceButton({
                         {otherAdmin && !isLoadingCandidates && (
                             <p className="m-0 text-[0.8125rem] text-paddock-subtle">
                                 <span className="font-semibold text-paddock-ink">
-                                    {otherAdmin.user.name ||
-                                        otherAdmin.user.email ||
-                                        "Another admin"}
+                                    {personLabel(otherAdmin.user)}
                                 </span>{" "}
                                 is also an admin, so the workspace keeps an
                                 admin after you leave.
@@ -326,9 +329,9 @@ export function LeaveWorkspaceButton({
                                             const role = toWorkspaceRole(
                                                 candidate.role,
                                             );
-                                            const name =
-                                                candidate.user.name ||
-                                                "Unnamed Member";
+                                            const name = personLabel(
+                                                candidate.user,
+                                            );
                                             return (
                                                 <button
                                                     type="button"
@@ -350,12 +353,7 @@ export function LeaveWorkspaceButton({
                                                         person={{
                                                             id: candidate.user
                                                                 .id,
-                                                            name:
-                                                                candidate.user
-                                                                    .name ||
-                                                                candidate.user
-                                                                    .email ||
-                                                                "Member",
+                                                            name,
                                                             image: candidate
                                                                 .user.image,
                                                         }}

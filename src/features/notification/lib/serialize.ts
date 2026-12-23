@@ -1,4 +1,13 @@
+import { personLabel } from "@/lib/person-label";
+
 import type { NotificationItem, NotificationPayload } from "../types";
+
+/**
+ * Titles stored before people had a neutral label could open with an unnamed
+ * person's email address ("a@b.co joined the workspace").
+ */
+const LEADING_EMAIL =
+    /^\S+@\S+(?= (?:joined the workspace|mentioned you in chat)$)/;
 
 /**
  * Converts a database notification row into the JSON-safe shape shared by the SSE
@@ -10,7 +19,7 @@ export function toNotificationPayload(
     return {
         id: notification.id,
         type: notification.type,
-        title: notification.title,
+        title: notification.title.replace(LEADING_EMAIL, "Someone"),
         body: notification.body,
         href: notification.href,
         workspaceId: notification.workspaceId,
@@ -19,8 +28,7 @@ export function toNotificationPayload(
         actor: notification.actor
             ? {
                   id: notification.actor.id,
-                  name: notification.actor.name,
-                  email: notification.actor.email,
+                  name: personLabel(notification.actor),
                   image: notification.actor.image,
               }
             : null,
