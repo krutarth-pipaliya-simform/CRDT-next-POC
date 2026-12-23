@@ -202,6 +202,8 @@ export function createBoardStore(initialTasks: TaskWithAssignee[]) {
                 syncTasks: (tasks) =>
                     set(
                         (s) => ({
+                            // While no stream is open, tasks sent from the
+                            // offline outbox arrive only with a page list.
                             arrivedIds: arrivals(s, tasks),
                             ...view(s, {
                                 serverTasks: s.isLive

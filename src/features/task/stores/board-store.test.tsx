@@ -138,6 +138,18 @@ describe("createBoardStore", () => {
             expect(ids(store)).toEqual(["b"]);
         });
 
+        it("keeps an offline task that came with a page list meanwhile", () => {
+            // The service worker sends it and the page refreshes, so
+            // `applyTasks` never sees it.
+            const store = createBoardStore([makeTask({ id: "a" })]);
+            store.getState().expectBoard();
+            store
+                .getState()
+                .syncTasks([makeTask({ id: "a" }), makeTask({ id: "sent" })]);
+            store.getState().replaceTasks([makeTask({ id: "a" })]);
+            expect(ids(store)).toEqual(["a", "sent"]);
+        });
+
         it("keeps the open task current, and keeps it after a delete", () => {
             const task = makeTask({ id: "a" });
             const store = createBoardStore([task]);
