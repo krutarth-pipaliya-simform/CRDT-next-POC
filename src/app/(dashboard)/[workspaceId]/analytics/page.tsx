@@ -91,9 +91,11 @@ export default async function AnalyticsPage({
     }
 
     const { totals } = analytics;
-    // Charts appear once the board has any task; a filter that matches none
-    // hides only the task charts, never activity or member growth.
+    // Charts appear once the workspace has a task, document or message. An
+    // empty board, or a filter that matches none, hides only the task charts,
+    // never activity or member growth.
     const hasTasks = totals.boardTasks > 0;
+    const hasActivity = hasTasks || totals.documents > 0 || totals.messages > 0;
     const hasMatches = totals.tasks > 0;
     const rangeLabel = RANGE_LABELS[range].toLowerCase();
 
@@ -169,7 +171,11 @@ export default async function AnalyticsPage({
                     <PaddockStatTile
                         label={`Tasks created · ${rangeLabel}`}
                         value={String(totals.tasksCreatedInRange)}
-                        hint={`${totals.tasks} on the board in total`}
+                        hint={
+                            filtered
+                                ? `${totals.tasks} of ${totals.boardTasks} on the board match the filters`
+                                : `${totals.boardTasks} on the board in total`
+                        }
                         className="h-full"
                     />
                 </div>
@@ -212,7 +218,7 @@ export default async function AnalyticsPage({
                 </div>
             ) : null}
 
-            {hasTasks ? (
+            {hasActivity ? (
                 <section
                     aria-labelledby="analytics-charts-heading"
                     className="paddock-night relative overflow-hidden px-4 pt-16 pb-18 sm:px-6"

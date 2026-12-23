@@ -198,6 +198,8 @@ model Task {
   priority    TaskPriority     @default(MEDIUM)
   position    Float            @default(0)
   dueDate     DateTime?
+  /// When the task entered DONE; null in every other column.
+  completedAt DateTime?
   assigneeId  String?
   workspaceId String
   createdAt   DateTime         @default(now())

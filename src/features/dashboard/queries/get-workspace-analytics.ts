@@ -113,8 +113,8 @@ function increment(
  * contributors and the task lines of the activity chart) to one assignee
  * (or unassigned work) and/or one priority. Documents, messages and members
  * have no assignee or priority, so they are never filtered.
- * "Completed" is derived from a DONE task's `updatedAt` — the schema has no
- * dedicated completion timestamp, so a later edit re-dates the completion.
+ * Completions are dated by `completedAt`, so editing a finished task does not
+ * move them.
  */
 export async function getWorkspaceAnalytics(
     workspaceId: string,
@@ -158,7 +158,7 @@ export async function getWorkspaceAnalytics(
                 status: true,
                 priority: true,
                 createdAt: true,
-                updatedAt: true,
+                completedAt: true,
                 assigneeId: true,
             },
         }),
@@ -206,8 +206,8 @@ export async function getWorkspaceAnalytics(
             increment(buckets, task.createdAt, "tasksCreated");
         }
 
-        if (task.status === "DONE" && task.updatedAt >= since) {
-            increment(buckets, task.updatedAt, "tasksCompleted");
+        if (task.completedAt && task.completedAt >= since) {
+            increment(buckets, task.completedAt, "tasksCompleted");
         }
 
         if (task.assigneeId) {
