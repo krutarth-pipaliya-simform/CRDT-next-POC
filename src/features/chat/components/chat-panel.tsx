@@ -137,8 +137,8 @@ export function ChatPanel({
                             heavy={workspaceName}
                         />
                         <p className="m-0 mt-1.5 text-[0.8125rem] text-paddock-subtle">
-                            Messages send even when you are offline, and catch
-                            up the moment you reconnect.
+                            Text you send while offline goes out when you
+                            reconnect. Keep this page open.
                         </p>
                     </div>
 

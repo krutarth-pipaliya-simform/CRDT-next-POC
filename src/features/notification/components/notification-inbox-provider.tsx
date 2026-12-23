@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { toNotificationPayload } from "../lib/serialize";
+import { toInboxSnapshot } from "../lib/serialize";
 import { getNotifications } from "../queries/get-notifications";
 import { NOTIFICATION_BELL_LIMIT } from "../types";
 import { NotificationStoreProvider } from "../stores/notification-store-provider";
@@ -22,15 +22,14 @@ export async function NotificationInboxProvider({
     // so the client keeps it even though this inbox may lack it.
     const asOf = new Date().toISOString();
     const inbox = await getNotifications(NOTIFICATION_BELL_LIMIT);
+    const snapshot = toInboxSnapshot(inbox.notifications, asOf);
 
     return (
         <NotificationStoreProvider
-            initialNotifications={inbox.notifications.map(
-                toNotificationPayload,
-            )}
+            initialNotifications={snapshot.notifications}
             initialUnreadCount={inbox.unreadCount}
-            inboxAsOf={asOf}
-            inboxComplete={inbox.notifications.length < NOTIFICATION_BELL_LIMIT}
+            inboxAsOf={snapshot.asOf}
+            inboxComplete={snapshot.complete}
         >
             {children}
         </NotificationStoreProvider>

@@ -1,4 +1,6 @@
 import { auth } from "@/features/auth/lib/auth";
+import { toInboxSnapshot } from "@/features/notification/lib/serialize";
+import { getNotificationsForUser } from "@/features/notification/queries/get-notifications";
 import type { NotificationPayload } from "@/features/notification/types";
 import { notificationBus } from "@/lib/notification-bus";
 import { createSseResponse } from "@/lib/sse-stream";
@@ -14,6 +16,9 @@ export const maxDuration = 300;
  *
  * The stream is per-user: the recipient is taken from the session, never from the
  * request, so a client cannot subscribe to somebody else's notifications.
+ *
+ * Every connection starts with an `inbox` frame, the bell's current list and
+ * unread count, so what arrived while the client had no stream is not lost.
  */
 export async function GET(request: Request): Promise<Response> {
     const session = await auth();
@@ -30,5 +35,14 @@ export async function GET(request: Request): Promise<Response> {
             notificationBus.subscribe(userId, (payload: NotificationPayload) =>
                 channel.send("notification", payload),
             ),
+        catchUp: async (channel) => {
+            // Before the read, as in `NotificationInboxProvider`.
+            const asOf = new Date().toISOString();
+            const inbox = await getNotificationsForUser(userId);
+            channel.send("inbox", {
+                ...toInboxSnapshot(inbox.notifications, asOf),
+                unreadCount: inbox.unreadCount,
+            });
+        },
     });
 }
