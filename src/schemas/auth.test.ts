@@ -26,7 +26,29 @@ describe("loginSchema", () => {
     });
 });
 
+describe("email addresses", () => {
+    it.each([
+        ["login", loginSchema, { password: "x" }],
+        ["register", registerSchema, { name: "Ada", password: "12345678" }],
+        ["forgot password", forgotPasswordSchema, {}],
+    ])("are trimmed and lower-cased by the %s form", (_, schema, rest) => {
+        const result = schema.safeParse({ email: " Ada@X.co ", ...rest });
+        expect(result.data?.email).toBe("ada@x.co");
+    });
+});
+
 describe("registerSchema", () => {
+    it("trims the name and refuses one made of spaces", () => {
+        const input = { email: "a@b.co", password: "12345678" };
+        expect(registerSchema.parse({ ...input, name: " Ada " }).name).toBe(
+            "Ada",
+        );
+        const blank = registerSchema.safeParse({ ...input, name: "    " });
+        expect(blank.error?.issues[0]?.message).toBe(
+            "Name must be at least 2 characters",
+        );
+    });
+
     it("enforces name and password minimums", () => {
         expect(
             registerSchema.safeParse({

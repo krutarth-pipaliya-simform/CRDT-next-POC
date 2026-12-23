@@ -9,6 +9,7 @@ import { updateTaskSchema } from "@/schemas/task";
 
 import { isWorkspaceMember } from "../lib/assignee";
 import { notifyTaskChange } from "../lib/notify-task-change";
+import { taskAssigneeInclude, toBoardTask } from "../lib/task-select";
 import type { TaskWithAssignee } from "../types";
 
 export type UpdateTaskResult =
@@ -90,7 +91,7 @@ export async function updateTaskAction(
             }
         }
 
-        const task = await db.task.update({
+        const row = await db.task.update({
             where: { id: taskId },
             data: {
                 ...(title !== undefined ? { title } : {}),
@@ -105,21 +106,9 @@ export async function updateTaskAction(
                     : {}),
                 ...(position !== undefined ? { position } : {}),
             },
-            include: {
-                assignee: {
-                    include: {
-                        user: {
-                            select: {
-                                id: true,
-                                name: true,
-                                email: true,
-                                image: true,
-                            },
-                        },
-                    },
-                },
-            },
+            include: taskAssigneeInclude,
         });
+        const task = toBoardTask(row);
 
         await notifyTaskChange({
             task,

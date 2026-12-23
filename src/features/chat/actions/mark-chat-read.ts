@@ -7,6 +7,7 @@ import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
 import { markChatReadSchema } from "@/schemas/chat";
 
+import { toChatAuthor } from "../lib/message-select";
 import type { ChatReadReceipt } from "../types";
 
 export type MarkChatReadResult =
@@ -103,7 +104,7 @@ export async function markChatReadAction(
             select: {
                 lastReadAt: true,
                 user: {
-                    select: { id: true, name: true, email: true, image: true },
+                    select: { id: true, name: true, image: true },
                 },
             },
         });
@@ -111,7 +112,7 @@ export async function markChatReadAction(
         return {
             success: true,
             data: {
-                user: cursor.user,
+                user: toChatAuthor(cursor.user),
                 lastReadAt: cursor.lastReadAt.toISOString(),
             },
         };

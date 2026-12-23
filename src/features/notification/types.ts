@@ -12,7 +12,7 @@ export interface NotificationItem {
     workspaceId: string;
     readAt: Date | null;
     createdAt: Date;
-    actor: Pick<User, "id" | "name" | "email" | "image"> | null;
+    actor: Pick<User, "id" | "name" | "image"> | null;
 }
 
 /**
@@ -30,7 +30,6 @@ export interface NotificationPayload {
     actor: {
         id: string;
         name: string | null;
-        email: string | null;
         image: string | null;
     } | null;
 }

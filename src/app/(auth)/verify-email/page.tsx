@@ -9,6 +9,7 @@ import { AuthHeading } from "@/features/auth/components/auth-heading";
 import { PublicScreen } from "@/features/auth/components/public-screen";
 import { verifyToken } from "@/features/auth/lib/tokens";
 import { cn } from "@/lib/cn";
+import { withReturnPath } from "@/lib/return-path";
 
 export const metadata: Metadata = {
     title: "Verify your email",
@@ -117,7 +118,10 @@ export default async function VerifyEmailPage({
                     </p>
 
                     <PaddockLinkButton
-                        href="/login"
+                        href={withReturnPath(
+                            "/login",
+                            awaitedParams.callbackUrl,
+                        )}
                         variant={view.verified ? "primary" : "outline"}
                         className="mt-2"
                     >
