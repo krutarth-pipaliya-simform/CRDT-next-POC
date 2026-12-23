@@ -1,6 +1,7 @@
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
 
+import { taskAssigneeInclude, toBoardTask } from "../lib/task-select";
 import type { TaskWithAssignee } from "../types";
 
 import "server-only";
@@ -10,20 +11,7 @@ export async function getTask(
 ): Promise<TaskWithAssignee | null> {
     const task = await db.task.findUnique({
         where: { id: taskId },
-        include: {
-            assignee: {
-                include: {
-                    user: {
-                        select: {
-                            id: true,
-                            name: true,
-                            email: true,
-                            image: true,
-                        },
-                    },
-                },
-            },
-        },
+        include: taskAssigneeInclude,
     });
 
     if (!task) {
@@ -35,5 +23,5 @@ export async function getTask(
         return null;
     }
 
-    return task;
+    return toBoardTask(task);
 }

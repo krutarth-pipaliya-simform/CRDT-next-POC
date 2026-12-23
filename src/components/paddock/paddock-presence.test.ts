@@ -9,10 +9,10 @@ import {
 } from "@/components/paddock/paddock-presence";
 
 describe("paddock presence colours", () => {
-    it("maps a user onto one of four one-based slots, shared with presence.ts", () => {
+    it("maps a user onto one of eight one-based slots, shared with presence.ts", () => {
         const slot = getPresenceSlot("u1", PADDOCK_PRESENCE_SLOT_COUNT) + 1;
         expect(slot).toBeGreaterThanOrEqual(1);
-        expect(slot).toBeLessThanOrEqual(4);
+        expect(slot).toBeLessThanOrEqual(8);
         expect(paddockPresenceVar("u1")).toBe(
             `var(--color-paddock-presence-${slot})`,
         );

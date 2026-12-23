@@ -1,14 +1,16 @@
 import { getPresenceSlot } from "@/lib/presence";
 
 /**
- * People colours for Paddock: coral, amber, cyan and violet.
+ * People colours for Paddock: coral, amber, cyan, violet, green, pink, blue
+ * and sand.
  *
  * Like the product's presence hues, they are assigned by a hash of the user id
  * and never picked by hand, so one person keeps one colour across surfaces.
- * Four hues collide sooner than eight; that, and cyan sitting close to the
- * product's system blue, are recorded as open decisions in AGENTS.md.
+ * Two given people still share a hue one time in eight, which is accepted: a
+ * colour that depended on who else is present would not be learnable. A new
+ * slot needs both tokens in both themes (`paddock-presence-tokens.test.ts`).
  */
-export const PADDOCK_PRESENCE_SLOT_COUNT = 4;
+export const PADDOCK_PRESENCE_SLOT_COUNT = 8;
 
 export interface PaddockPerson {
     id: string;

@@ -10,8 +10,10 @@ import { AUTH_TEXT_LINK } from "@/features/auth/components/auth-styles";
 import { PublicScreen } from "@/features/auth/components/public-screen";
 import { auth } from "@/features/auth/lib/auth";
 import { JoinWorkspaceButton } from "@/features/workspace/components/join-workspace-button";
+import { hasInvitedAccess } from "@/features/workspace/lib/invited-access";
 import { getInvitationByToken } from "@/features/workspace/queries/get-invitation";
 import { cn } from "@/lib/cn";
+import { withReturnPath } from "@/lib/return-path";
 import { WORKSPACE_ROLE_LABELS } from "@/schemas/workspace";
 
 const MINUTE_MS = 60_000;
@@ -76,7 +78,7 @@ export default async function InvitePage({
 
     // If user is not logged in, redirect them to login and preserve destination
     if (!session?.user) {
-        redirect(`/login?callbackUrl=/invite/${token}`);
+        redirect(withReturnPath("/login", `/invite/${token}`));
     }
 
     const invitation = await getInvitationByToken(token);
@@ -99,6 +101,20 @@ export default async function InvitePage({
                 </PaddockLinkButton>
             </InviteCard>
         );
+    }
+
+    // Their own used link (a second tab, the back button) leads where it led
+    // the first time.
+    if (
+        invitation.usedAt &&
+        session.user.id &&
+        (await hasInvitedAccess(
+            session.user.id,
+            invitation.workspaceId,
+            invitation.role,
+        ))
+    ) {
+        redirect(`/${invitation.workspaceId}`);
     }
 
     const now = new Date();

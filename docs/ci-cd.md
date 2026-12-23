@@ -122,6 +122,12 @@ It covers code smells, security hotspots/vulnerabilities and coverage.
    it by hand too (also safe to repeat):
    `npx prisma db execute --file prisma/migrations/20261223120000_user_email_lower_index/migration.sql`.
 
+Exception: if step 1 lists only the missing unique index on `WorkspaceMember`
+(`workspaceId`, `userId`), do not run `db push`: it cannot build the index over
+duplicate memberships and never merges them. Mark only the migrations before
+`20261222090000_unique_workspace_member` as applied, then run
+`npx prisma migrate deploy`, which merges the duplicates and adds the index.
+
 On a deploy host, where Postgres is not published and there is no checkout,
 run the same commands in the `migrate` container, with `APP_IMAGE` and
 `APP_TAG` set to the release being deployed:

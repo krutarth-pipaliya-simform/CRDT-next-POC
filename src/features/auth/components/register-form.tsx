@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 
 import { PaddockInput } from "@/components/paddock/paddock-field";
 import {
@@ -14,12 +15,15 @@ import { AUTH_TEXT_LINK } from "@/features/auth/components/auth-styles";
 import { AuthSubmitButton } from "@/features/auth/components/auth-submit-button";
 import { DevVerifyQuickLink } from "@/features/auth/components/dev-verify-quick-link";
 import { SocialAuthButtons } from "@/features/auth/components/social-auth-buttons";
+import { safeReturnPath, withReturnPath } from "@/lib/return-path";
 
 export function RegisterForm() {
     const [state, formAction] = useActionState(registerAction, null);
     const failure = state?.success === false ? state : null;
     const errorFor = (field: RegisterField) =>
         failure?.field === field ? failure.error : undefined;
+    const returnTo = safeReturnPath(useSearchParams().get("callbackUrl"));
+    const loginHref = withReturnPath("/login", returnTo);
 
     return (
         <div className="flex flex-col">
@@ -39,7 +43,7 @@ export function RegisterForm() {
                         <DevVerifyQuickLink verifyUrl={state.verifyUrl} />
                     )}
                     <p className="m-0 text-sm">
-                        <Link href="/login" className={AUTH_TEXT_LINK}>
+                        <Link href={loginHref} className={AUTH_TEXT_LINK}>
                             Back to log in
                         </Link>
                     </p>
@@ -49,6 +53,11 @@ export function RegisterForm() {
                     {/* React resets the form after the action, so what was
                         typed comes back as each field's default. */}
                     <form action={formAction} className="flex flex-col gap-4">
+                        <input
+                            type="hidden"
+                            name="callbackUrl"
+                            value={returnTo ?? ""}
+                        />
                         <PaddockInput
                             id="name"
                             name="name"
@@ -95,11 +104,11 @@ export function RegisterForm() {
                         </AuthSubmitButton>
                     </form>
 
-                    <SocialAuthButtons callbackUrl="/" />
+                    <SocialAuthButtons callbackUrl={returnTo ?? "/"} />
 
                     <p className="mt-7 mb-0 text-sm">
                         Already have an account?{" "}
-                        <Link href="/login" className={AUTH_TEXT_LINK}>
+                        <Link href={loginHref} className={AUTH_TEXT_LINK}>
                             Log in
                         </Link>
                     </p>
