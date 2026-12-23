@@ -35,6 +35,9 @@ if (config.dsn) {
                       replayIntegration({
                           maskAllText: true,
                           blockAllMedia: true,
+                          // Compressed recordings cannot be scrubbed, and
+                          // `sentryScrubIntegration` drops them.
+                          useCompression: false,
                       }),
                   ]
                 : []),

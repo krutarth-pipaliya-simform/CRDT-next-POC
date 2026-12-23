@@ -43,6 +43,15 @@ describe("scrubText", () => {
         ).toBe("550 5.1.1 <[email]>: Recipient address rejected");
     });
 
+    it("stays fast on a very long word, as in a made-up URL", () => {
+        const word = "a".repeat(100_000);
+        const start = performance.now();
+        expect(scrubText(`/${word}`)).toBe(`/${word}`);
+        expect(scrubText(`x@${word}`)).toBe(`x@${word}`);
+        // Took over 10 s when the pattern had no length limits.
+        expect(performance.now() - start).toBeLessThan(1000);
+    });
+
     it("leaves package paths and plain text alone", () => {
         const path = "/app/node_modules/@sentry/core/build/index.js";
         expect(scrubText(path)).toBe(path);
