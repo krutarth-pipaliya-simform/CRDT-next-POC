@@ -110,7 +110,7 @@ Every page of the product is built in Paddock: off-white paper, olive ink, one a
 8. **Collaborative Document Editor (FR-8, FR-9, FR-10)**
     - **Rich Text Editing Engine (FR-8)**: TipTap v2 over ProseMirror with structured schema support for headings (H1–H4), lists (bullet, ordered, and nested task list / checklist with interactive checkboxes), blockquotes, horizontal rules, inline formatting (bold, italic, underline, strikethrough, inline code, highlight, links), syntax-highlighted code blocks (`lowlight`), and resizable/aligned images.
     - **Interactive UI & Keyboard Navigation**:
-        - Formatting toolbar that sticks under the site header while the page scrolls, with active state reflection and accessible ARIA roles; below 768px it is one row that scrolls sideways.
+        - Formatting toolbar that sticks under the site header while the page scrolls, with active state reflection and accessible ARIA roles; below 768px it is one row that scrolls sideways. When less than 320px of height is visible (a landscape phone with its keyboard open, very high zoom), the header and toolbar scroll away with the page so the line being typed stays in view. The toolbar stays at the top of the screen while focus is inside it, for example in the link field.
         - Links: a typed `example.com` is stored as `https://example.com/` and an email address as `mailto:`; anything but web, mail, phone or on-site addresses is refused (`src/features/document/lib/editor-urls.ts`).
         - Images: a file the server refuses shows its reason and inserts nothing (never a data URL, which every save would carry), and "Image URL" takes only web addresses.
         - Selection-aware floating bubble menu (`EditorBubbleMenu`) for instant inline formatting.
@@ -339,7 +339,7 @@ Open [http://localhost:3000](http://localhost:3000) with your browser. You will 
 
 - Paddock has eight people colours, assigned by a hash of the user id, so any two people share one with a chance of one in eight, and with more than eight people some always will.
 - Some artboard details have no data behind them yet and were left out rather than faked: plan names and edit times on workspace cards, faces on discover-public cards, collaborators and live counts on document cards, the editor's "next deadline", the chat's "mentioned in this chat" panel and its formatting tools, and member counts on the invite card. Contributor bars on analytics are neutral because the analytics query exposes member ids, not user ids.
-- The document toolbar is sticky at 89px, which assumes the header stays 81px tall.
+- The document toolbar is sticky at 89px, which assumes the header stays 81px tall; `short-viewport.ts` holds the matching caret room (215px).
 - `/design-system/v2` is in `publicRoutes` (`src/lib/routes.ts`), so it opens without signing in. `/design-system` (v1) still needs a signed-in session.
 - The word reveal starts words at 18% opacity until they scroll into view. This only happens where scroll-driven animations are supported and reduced motion is off. A contrast audit taken mid-scroll can flag those words.
 - Native `<dialog>` keeps focus inside the page, but Tab can still reach the browser's own controls. This is the platform's behaviour and satisfies the WAI-ARIA dialog pattern.
