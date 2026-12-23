@@ -42,7 +42,7 @@ async function accept(input: unknown): Promise<SendMessageResult> {
             createdAt: new Date(
                 Date.now() + send.mock.calls.length,
             ).toISOString(),
-            author: { id: "u1", name: "Ada", email: null, image: null },
+            author: { id: "u1", name: "Ada", image: null },
             attachment: null,
         },
     };

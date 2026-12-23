@@ -18,7 +18,6 @@ const NOTIFICATION_SELECT = {
         select: {
             id: true,
             name: true,
-            email: true,
             image: true,
         },
     },

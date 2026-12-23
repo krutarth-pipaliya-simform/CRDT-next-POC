@@ -19,6 +19,7 @@ import { changeSubscriptionPlanAction } from "../actions/change-subscription-pla
 import { createCheckoutSessionAction } from "../actions/create-checkout-session";
 import { createPortalSessionAction } from "../actions/create-portal-session";
 import { setCancelAtPeriodEndAction } from "../actions/set-cancel-at-period-end";
+import { outstandingPayment } from "../lib/outstanding-payment";
 import { PLANS, PLAN_ORDER, isUpgrade } from "../lib/plans";
 import type { WorkspaceSubscription } from "../types";
 
@@ -79,6 +80,12 @@ export function BillingPanel({
 
     const currentPlan = subscription.effectivePlan;
     const paid = isPaidPlan(currentPlan);
+    const outstanding = outstandingPayment(subscription);
+    // A workspace whose renewal failed is still on the plan it owes for, even
+    // though it only has Free features until it pays. One whose first payment
+    // never completed has not started that plan yet.
+    const shownPlan =
+        outstanding?.kind === "renewal" ? outstanding.plan : currentPlan;
     const renewsOn = formatCalendarDate(subscription.currentPeriodEnd);
     const longerRanges = PLANS.PRO.analyticsRanges
         .filter((range) => !PLANS.FREE.analyticsRanges.includes(range))
@@ -140,11 +147,18 @@ export function BillingPanel({
             },
         );
 
+    const manageLabel = !outstanding
+        ? "Manage billing"
+        : outstanding.kind === "renewal"
+          ? "Pay in Manage billing"
+          : "Finish in Manage billing";
     const upgradeDisabled = isPending || !stripeConfigured;
 
     /** The action under a plan card: buy it, switch to it, or nothing. */
     const planAction = (planId: SubscriptionPlanValue) => {
-        if (planId === currentPlan || !isPaidPlan(planId)) {
+        // The server refuses every checkout until the outstanding payment is
+        // settled, so none is offered.
+        if (outstanding || planId === currentPlan || !isPaidPlan(planId)) {
             return undefined;
         }
 
@@ -220,7 +234,7 @@ export function BillingPanel({
             <section
                 aria-label="Current plan"
                 data-testid="current-plan"
-                data-plan={currentPlan}
+                data-plan={shownPlan}
                 className="paddock-night relative overflow-hidden rounded-paddock-panel px-6 py-8 sm:px-8 sm:py-8.5"
             >
                 <ContourBackground pattern="panel" surface="night" />
@@ -232,7 +246,7 @@ export function BillingPanel({
                                 {workspaceName ?? "This workspace"} is on
                             </span>{" "}
                             <span className="paddock-heavy block text-[clamp(3.5rem,10vw,6rem)]">
-                                {PLANS[currentPlan].name}
+                                {PLANS[shownPlan].name}
                             </span>
                         </p>
                         <p className="paddock-mono m-0 flex items-center gap-2 text-[0.8125rem] text-paddock-night-subtle">
@@ -245,6 +259,9 @@ export function BillingPanel({
                                         : "border-[1.5px] border-paddock-night-subtle",
                                 )}
                             />
+                            {outstanding?.kind === "first"
+                                ? `${PLANS[outstanding.plan].name} · `
+                                : null}
                             {STATUS_COPY[subscription.status]}
                             {renewsOn &&
                                 paid &&
@@ -255,7 +272,16 @@ export function BillingPanel({
                     </div>
 
                     <div className="flex max-w-[22.5rem] flex-col items-start gap-3 sm:items-end">
-                        {currentPlan === "FREE" ? (
+                        {outstanding ? (
+                            <p
+                                className="m-0 text-paddock-night-subtle sm:text-right"
+                                data-testid="outstanding-payment"
+                            >
+                                {outstanding.kind === "renewal"
+                                    ? `The last ${PLANS[outstanding.plan].name} payment failed. This workspace has Free features until it is paid.`
+                                    : `The first ${PLANS[outstanding.plan].name} payment is not finished. ${PLANS[outstanding.plan].name} starts once it goes through.`}
+                            </p>
+                        ) : currentPlan === "FREE" ? (
                             <>
                                 <p className="m-0 text-paddock-night-subtle sm:text-right">
                                     Longer analytics history is part of Pro.
@@ -275,14 +301,14 @@ export function BillingPanel({
                         ) : null}
                         {subscription.hasStripeCustomer ? (
                             <PaddockButton
-                                variant="outline"
-                                voice="plain"
+                                variant={outstanding ? "primary" : "outline"}
+                                voice={outstanding ? undefined : "plain"}
                                 surface="night"
                                 onClick={handleManage}
                                 disabled={isPending || !stripeConfigured}
                                 data-testid="manage-billing-button"
                             >
-                                {isPending ? "Opening..." : "Manage billing"}
+                                {isPending ? "Opening..." : manageLabel}
                             </PaddockButton>
                         ) : null}
                         {managesInPlace ? (
@@ -317,7 +343,7 @@ export function BillingPanel({
             <div className="grid grid-cols-[repeat(auto-fit,minmax(min(20rem,100%),1fr))] gap-4">
                 {PLAN_ORDER.map((planId) => {
                     const plan = PLANS[planId];
-                    const isCurrent = planId === currentPlan;
+                    const isCurrent = planId === shownPlan;
 
                     return (
                         <div

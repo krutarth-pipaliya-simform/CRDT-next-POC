@@ -231,15 +231,40 @@ test.describe("Workspace Management", () => {
             inviteePage.getByText("Member", { exact: true }),
         ).toBeVisible();
 
-        // 5. FR-8: Single-use check - re-visiting the invite URL should display "already used"
+        // 5. FR-8: Single-use check - the invitee's own link still leads to the
+        // workspace, but nobody else can join with it
         await inviteePage.goto(inviteUrl);
+        await expect(inviteePage).toHaveURL(`/${ws.id}`);
+        await inviteeContext.close();
+
+        const otherEmail = `other_${Date.now()}@example.com`;
+        const otherUser = await db.user.create({
+            data: {
+                email: otherEmail,
+                password: hashedInviteePassword,
+                name: "Other User",
+                emailVerified: new Date(),
+            },
+        });
+        const otherContext = await page.context().browser()!.newContext();
+        const otherPage = await otherContext.newPage();
+        await otherPage.goto("/login");
+        await otherPage.getByLabel("Email").fill(otherEmail);
+        await otherPage.getByLabel("Password").fill(inviteePassword);
+        await otherPage
+            .getByRole("button", { name: "Sign in", exact: true })
+            .click();
         await expect(
-            inviteePage.getByRole("heading", {
+            otherPage.getByRole("heading", { name: "Your workspaces" }),
+        ).toBeVisible();
+        await otherPage.goto(inviteUrl);
+        await expect(
+            otherPage.getByRole("heading", {
                 name: "This Invitation Has Already Been Used",
             }),
         ).toBeVisible();
-
-        await inviteeContext.close();
+        await otherContext.close();
+        await db.user.deleteMany({ where: { id: otherUser.id } });
 
         // Clean up invitee user
         await db.user.deleteMany({

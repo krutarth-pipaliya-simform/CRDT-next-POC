@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 
 import { AuthSplitScreen } from "@/features/auth/components/auth-split-screen";
@@ -11,7 +12,13 @@ export const metadata: Metadata = {
 export default function RegisterPage() {
     return (
         <AuthSplitScreen>
-            <RegisterForm />
+            <Suspense
+                fallback={
+                    <div className="h-96 w-full rounded-paddock bg-paddock-rule motion-safe:animate-pulse" />
+                }
+            >
+                <RegisterForm />
+            </Suspense>
         </AuthSplitScreen>
     );
 }

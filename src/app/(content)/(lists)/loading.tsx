@@ -1,6 +1,11 @@
 import { PAGE_CONTAINER } from "@/components/layout/layout-styles";
 
-/** Skeleton shown while a content page waits for the CMS. */
+/**
+ * Skeleton shown while a content list waits for the CMS. It lives in the
+ * `(lists)` group so it does not wrap `blog/[slug]` and `docs/[slug]`: a
+ * loading file starts the response as a 200, and a missing slug must be able
+ * to answer 404.
+ */
 export default function ContentLoading() {
     return (
         <main

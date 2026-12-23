@@ -35,16 +35,32 @@ describe("toNotificationPayload", () => {
             actor: {
                 id: "u1",
                 name: "Ada",
-                email: "a@b.co",
                 image: null,
+                ...{ email: "a@b.co" },
             },
         });
         expect(payload.actor).toEqual({
             id: "u1",
             name: "Ada",
-            email: "a@b.co",
             image: null,
         });
         expect(JSON.parse(JSON.stringify(payload))).toEqual(payload);
+    });
+
+    it.each([
+        ["a@b.co joined the workspace", "Someone joined the workspace"],
+        ["a@b.co mentioned you in chat", "Someone mentioned you in chat"],
+        ["Ada joined the workspace", "Ada joined the workspace"],
+        ['You were assigned "Mail a@b.co"', 'You were assigned "Mail a@b.co"'],
+    ])("shows the stored title %p as %p", (title, shown) => {
+        expect(toNotificationPayload({ ...base, title }).title).toBe(shown);
+    });
+
+    it("gives an unnamed actor a neutral label", () => {
+        const payload = toNotificationPayload({
+            ...base,
+            actor: { id: "user-1234", name: null, image: null },
+        });
+        expect(payload.actor?.name).toBe("Unnamed member 1234");
     });
 });

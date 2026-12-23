@@ -18,6 +18,8 @@ export type UpdateProfileResult =
           success: false;
           error: string;
           code: string;
+          /** What was typed, so the form can keep it. */
+          name: string;
           data?: never;
       };
 
@@ -25,9 +27,17 @@ export async function updateProfile(
     prevState: unknown,
     formData: FormData,
 ): Promise<UpdateProfileResult> {
+    const rawName = formData.get("name");
+    const name = typeof rawName === "string" ? rawName : "";
+
     const session = await auth();
     if (!session?.user?.id) {
-        return { success: false, error: "Unauthorized", code: "UNAUTHORIZED" };
+        return {
+            success: false,
+            error: "Unauthorized",
+            code: "UNAUTHORIZED",
+            name,
+        };
     }
 
     const data = Object.fromEntries(formData.entries());
@@ -37,6 +47,7 @@ export async function updateProfile(
             success: false,
             error: parsed.error.issues[0].message,
             code: "VALIDATION_ERROR",
+            name,
         };
     }
 
@@ -57,6 +68,7 @@ export async function updateProfile(
             success: false,
             error: "Failed to update name",
             code: "INTERNAL_ERROR",
+            name,
         };
     }
 }

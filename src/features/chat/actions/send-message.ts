@@ -242,7 +242,7 @@ export async function sendMessageAction(
             await notifyMentions(
                 workspaceId,
                 authorId,
-                message.author.name || message.author.email || "Someone",
+                message.author.name || "Someone",
                 body,
             );
         } catch (error) {

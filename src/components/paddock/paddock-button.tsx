@@ -1,4 +1,9 @@
-import type { ButtonHTMLAttributes, ComponentProps, ReactNode } from "react";
+import type {
+    ButtonHTMLAttributes,
+    ComponentProps,
+    ReactNode,
+    Ref,
+} from "react";
 import Link from "next/link";
 
 import { cn } from "@/lib/cn";
@@ -21,7 +26,10 @@ import {
 export interface PaddockButtonProps
     extends
         ButtonHTMLAttributes<HTMLButtonElement>,
-        Omit<PaddockButtonClassOptions, "className"> {}
+        Omit<PaddockButtonClassOptions, "className"> {
+    /** For moving focus to the button. */
+    ref?: Ref<HTMLButtonElement>;
+}
 
 export function PaddockButton({
     variant,

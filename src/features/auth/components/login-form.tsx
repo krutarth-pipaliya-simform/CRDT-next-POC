@@ -15,12 +15,13 @@ import { AUTH_TEXT_LINK } from "@/features/auth/components/auth-styles";
 import { AuthSubmitButton } from "@/features/auth/components/auth-submit-button";
 import { DevVerifyQuickLink } from "@/features/auth/components/dev-verify-quick-link";
 import { SocialAuthButtons } from "@/features/auth/components/social-auth-buttons";
+import { safeReturnPath, withReturnPath } from "@/lib/return-path";
 import { DEFAULT_LOGIN_REDIRECT } from "@/lib/routes";
 
 export function LoginForm() {
     const searchParams = useSearchParams();
-    const callbackUrl =
-        searchParams.get("callbackUrl") || DEFAULT_LOGIN_REDIRECT;
+    const returnTo = safeReturnPath(searchParams.get("callbackUrl"));
+    const callbackUrl = returnTo ?? DEFAULT_LOGIN_REDIRECT;
     const [state, formAction] = useActionState(loginAction, null);
     const [isPending, startTransition] = useTransition();
     const [resendStatus, setResendStatus] = useState<{
@@ -33,7 +34,10 @@ export function LoginForm() {
         if (state?.unverifiedEmail) {
             const emailToResend = state.unverifiedEmail;
             startTransition(async () => {
-                const result = await resendVerificationAction(emailToResend);
+                const result = await resendVerificationAction(
+                    emailToResend,
+                    callbackUrl,
+                );
                 if (result.success) {
                     setResendStatus({
                         type: "success",
@@ -115,6 +119,9 @@ export function LoginForm() {
                     label="Email"
                     placeholder="name@example.com"
                     autoComplete="email"
+                    // React resets the form after the action; the default is
+                    // what was typed, so it survives a failed sign-in.
+                    defaultValue={state?.email}
                     required
                 />
                 <PaddockInput
@@ -149,7 +156,10 @@ export function LoginForm() {
 
             <p className="mt-7 mb-0 text-sm">
                 New here?{" "}
-                <Link href="/register" className={AUTH_TEXT_LINK}>
+                <Link
+                    href={withReturnPath("/register", returnTo)}
+                    className={AUTH_TEXT_LINK}
+                >
                     Create an account
                 </Link>
             </p>
