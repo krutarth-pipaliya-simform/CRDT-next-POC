@@ -5,7 +5,8 @@
  *     jest.mock("@/lib/db", () => jest.requireActual("@/test/mock-db"));
  *
  * Every method is a bare `jest.fn()`; tests set the return values they need
- * and call `resetDb()` in `beforeEach` to drop them between tests.
+ * and call `resetDb()` in `beforeEach` to drop them between tests. After it,
+ * `$transaction` runs its callback with this same `db`.
  */
 function model() {
     return {
@@ -36,6 +37,7 @@ export const db = {
     activityEvent: model(),
     subscription: model(),
     pushSubscription: model(),
+    $executeRaw: jest.fn(),
     $transaction: jest.fn(),
     $queryRaw: jest.fn(),
 };
@@ -48,4 +50,9 @@ export function resetDb(): void {
             Object.values(value).forEach((method) => method.mockReset());
         }
     }
+    db.$transaction.mockImplementation((work: unknown) =>
+        typeof work === "function"
+            ? work(db)
+            : Promise.all(Array.isArray(work) ? work : []),
+    );
 }

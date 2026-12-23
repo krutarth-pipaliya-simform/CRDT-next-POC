@@ -1,6 +1,7 @@
 import { auth } from "@/features/auth/lib/auth";
 import { getActivityEventsForUser } from "@/features/activity/queries/get-activity-events";
 import type { ActivityPayload } from "@/features/activity/types";
+import { subscribeBoardFeed } from "@/features/task/lib/board-feed";
 import { getWorkspaceRoleForUser } from "@/features/workspace/lib/rbac";
 import { activityBus } from "@/lib/activity-bus";
 import { createSseResponse } from "@/lib/sse-stream";
@@ -21,6 +22,10 @@ export const maxDuration = 300;
  *
  * Every connection starts with a `catch-up` frame holding the latest events,
  * so what happened while the client had no stream is not lost.
+ *
+ * With `?board=1` the stream carries the workspace's board instead (FR-15):
+ * see `subscribeBoardFeed`, which also re-checks access before every frame
+ * and opens with the whole board, so it needs no `catch-up`.
  */
 export async function GET(
     request: Request,
@@ -37,18 +42,29 @@ export async function GET(
         return new Response("Forbidden", { status: 403 });
     }
 
+    const wantsBoard = new URL(request.url).searchParams.get("board") === "1";
+
     return createSseResponse({
         signal: request.signal,
         ready: { workspaceId, at: new Date().toISOString() },
         subscribe: (channel) =>
-            activityBus.subscribe(workspaceId, (payload: ActivityPayload) =>
-                channel.send("activity", payload),
-            ),
-        catchUp: async (channel) => {
-            channel.send("catch-up", {
-                events: await getActivityEventsForUser(userId, workspaceId),
-            });
-        },
+            wantsBoard
+                ? subscribeBoardFeed(channel, userId, workspaceId)
+                : activityBus.subscribe(
+                      workspaceId,
+                      (payload: ActivityPayload) =>
+                          channel.send("activity", payload),
+                  ),
+        catchUp: wantsBoard
+            ? undefined
+            : async (channel) => {
+                  channel.send("catch-up", {
+                      events: await getActivityEventsForUser(
+                          userId,
+                          workspaceId,
+                      ),
+                  });
+              },
         onHeartbeat: (channel) => {
             void getWorkspaceRoleForUser(userId, workspaceId).then(
                 (role) => {

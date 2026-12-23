@@ -17,6 +17,8 @@ export interface TaskCardProps {
     task: TaskWithAssignee;
     canEdit?: boolean;
     onOpenDetail?: (task: TaskWithAssignee) => void;
+    onTaskUpdated?: (task: TaskWithAssignee) => void;
+    onTaskDeleted?: (taskId: string) => void;
     isOverlay?: boolean;
 }
 
@@ -24,6 +26,8 @@ export function TaskCard({
     task,
     canEdit = false,
     onOpenDetail,
+    onTaskUpdated,
+    onTaskDeleted,
     isOverlay = false,
 }: TaskCardProps) {
     const today = useViewerToday();
@@ -149,6 +153,8 @@ export function TaskCard({
                     taskId={task.id}
                     priority={task.priority}
                     canEdit={canEdit}
+                    onTaskUpdated={onTaskUpdated}
+                    onTaskDeleted={onTaskDeleted}
                 />
                 {formattedDueDate && (
                     <>

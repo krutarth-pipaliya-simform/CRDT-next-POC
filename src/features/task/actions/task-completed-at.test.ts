@@ -21,15 +21,24 @@ jest.mock("@/features/notification/lib/notify", () => ({ notify: jest.fn() }));
 const NOW = new Date("2026-12-22T12:00:00.000Z");
 const EARLIER = new Date("2026-11-01T09:00:00.000Z");
 
-/** The row the action reads before writing. */
+const STALE = new Date("2026-10-01T09:00:00.000Z");
+
+/**
+ * The row as the action reads it under the board's lock. The first read, before
+ * the lock, sees an older version, which must not decide anything.
+ */
 function stored(status: string, completedAt: Date | null) {
-    db.task.findUnique.mockResolvedValue({
+    const row = {
         id: "t1",
         workspaceId: "w1",
         status,
         completedAt,
+        updatedAt: EARLIER,
         assignee: null,
-    });
+    };
+    db.task.findUnique
+        .mockResolvedValueOnce({ ...row, status: "DONE", completedAt: STALE })
+        .mockResolvedValue(row);
 }
 
 beforeEach(() => {
@@ -72,10 +81,9 @@ describe.each([
         stored(from, before);
         await write(to);
 
-        expect(db.task.findUnique.mock.calls[0][0].select).toHaveProperty(
-            "completedAt",
-            true,
-        );
+        // The locked read must fetch the column: by name, or as a whole row.
+        const lockedRead = db.task.findUnique.mock.calls[1][0];
+        expect(lockedRead.select?.completedAt ?? !lockedRead.select).toBe(true);
         expect(db.task.update.mock.calls[0][0].data).toMatchObject({
             status: to,
             completedAt: after,

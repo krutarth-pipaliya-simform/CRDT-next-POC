@@ -9,16 +9,17 @@ import type {
     KeyboardCoordinateGetter,
 } from "@dnd-kit/core";
 import { KeyboardCode } from "@dnd-kit/core";
+import type { TaskStatus } from "@prisma/client";
 
 import {
     boardKeyboardCoordinates,
     columnItemsFrom,
     columnOverlapCollision,
+    dropPosition,
     findColumn,
-    POSITION_GAP,
-    positionBetween,
     type ColumnItems,
 } from "@/features/task/lib/board-dnd";
+import { POSITION_GAP } from "@/features/task/lib/position";
 
 const empty = (): ColumnItems => ({
     BACKLOG: [],
@@ -65,25 +66,6 @@ describe("findColumn", () => {
     it("returns null for an unknown id", () => {
         expect(findColumn(items, "nope")).toBeNull();
         expect(findColumn(items, 42)).toBeNull();
-    });
-});
-
-describe("positionBetween", () => {
-    it("takes the midpoint between two neighbours", () => {
-        expect(positionBetween(10, 20)).toBe(15);
-    });
-
-    it("steps a gap past the only neighbour", () => {
-        expect(positionBetween(10, undefined)).toBe(10 + POSITION_GAP);
-        expect(positionBetween(undefined, 10)).toBe(10 - POSITION_GAP);
-    });
-
-    it("starts an empty column at one gap", () => {
-        expect(positionBetween(undefined, undefined)).toBe(POSITION_GAP);
-    });
-
-    it("treats zero as a real neighbour", () => {
-        expect(positionBetween(0, 10)).toBe(5);
     });
 });
 
@@ -141,6 +123,61 @@ function fakeActive(id: string): Active {
         },
     };
 }
+
+describe("dropPosition", () => {
+    const at = (id: string, position: number, status: TaskStatus = "TODO") => ({
+        id,
+        status,
+        position,
+    });
+    const board = [at("a", 10), at("b", 20), at("c", 30), at("x", 5, "DONE")];
+
+    it("lands between the cards it was dropped between", () => {
+        expect(dropPosition(board, "TODO", ["a", "x", "b", "c"], "x")).toBe(15);
+        expect(dropPosition(board, "TODO", ["x", "a", "b", "c"], "x")).toBe(
+            10 - POSITION_GAP,
+        );
+        expect(dropPosition(board, "TODO", ["a", "b", "c", "x"], "x")).toBe(
+            30 + POSITION_GAP,
+        );
+    });
+
+    it("skips neighbours that left the column during the drag", () => {
+        const later = [at("a", 10), at("b", 20, "REVIEW"), at("c", 30)];
+        // Dropped under b, which is gone: it goes under a, above c.
+        expect(dropPosition(later, "TODO", ["a", "b", "x", "c"], "x")).toBe(20);
+        // Nothing above is left: right above c.
+        expect(dropPosition([at("c", 30)], "TODO", ["a", "x", "c"], "x")).toBe(
+            30 - POSITION_GAP,
+        );
+    });
+
+    it("goes right below its neighbour when a card arrived in between", () => {
+        const later = [...board, at("new", 12)];
+        expect(dropPosition(later, "TODO", ["a", "x", "b", "c"], "x")).toBe(11);
+    });
+
+    it("goes last when no shown neighbour is left, or none was shown", () => {
+        expect(dropPosition(board, "TODO", ["x"], "x")).toBe(30 + POSITION_GAP);
+        expect(dropPosition([], "TODO", ["x"], "x")).toBe(POSITION_GAP);
+    });
+});
+
+describe("columnItemsFrom ties", () => {
+    it("shows one order whatever order the tasks came in", () => {
+        const tasks = ["b", "a", "c"].map((id) => ({
+            id,
+            status: "TODO" as const,
+            position: 7,
+        }));
+        expect(columnItemsFrom(tasks).TODO).toEqual(["a", "b", "c"]);
+        expect(columnItemsFrom([...tasks].reverse()).TODO).toEqual([
+            "a",
+            "b",
+            "c",
+        ]);
+    });
+});
 
 describe("columnOverlapCollision", () => {
     const cards = [

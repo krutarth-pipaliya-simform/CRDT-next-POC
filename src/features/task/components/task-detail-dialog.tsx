@@ -1,7 +1,6 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
-import type { TaskPriority, TaskStatus } from "@prisma/client";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { PaddockAvatar } from "@/components/paddock/paddock-avatar";
@@ -14,21 +13,25 @@ import {
 } from "@/components/paddock/paddock-field";
 import { PriorityLabel, StatusPill } from "@/components/paddock/paddock-pills";
 import { settleAction } from "@/features/pwa/lib/action-failure";
-import {
-    DUE_DATE_MAX,
-    DUE_DATE_MIN,
-    formatDueDate,
-    toDueDateInputValue,
-} from "@/lib/due-date";
+import { DUE_DATE_MAX, DUE_DATE_MIN, formatDueDate } from "@/lib/due-date";
 import { taskPrioritySchema, taskStatusSchema } from "@/schemas/task";
 
 import { deleteTaskAction } from "../actions/delete-task";
 import { updateTaskAction } from "../actions/update-task";
+import {
+    conflictingFields,
+    TASK_EDIT_FIELDS,
+    toTaskValues,
+    type TaskEditField,
+    type TaskValues,
+} from "../lib/task-edit";
 import type { TaskWithAssignee } from "../types";
+import { isTaskGone, TASK_PRIORITY_LABELS, TASK_STATUS_LABELS } from "../types";
 import { AssigneePicker, type MemberOption } from "./assignee-picker";
 import {
     TASK_PRIORITY_OPTIONS,
     TASK_STATUS_OPTIONS,
+    TaskClashes,
     TaskField,
     TaskFormError,
 } from "./task-form-parts";
@@ -39,6 +42,8 @@ export interface TaskDetailDialogProps {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     canEdit?: boolean;
+    /** Someone deleted the task while the dialog was open. */
+    isDeleted?: boolean;
     onTaskUpdated?: (task: TaskWithAssignee) => void;
     onTaskDeleted?: (taskId: string) => void;
 }
@@ -47,7 +52,10 @@ interface TaskDetailFormProps {
     task: TaskWithAssignee;
     members: MemberOption[];
     canEdit: boolean;
+    isDeleted: boolean;
     onClose: () => void;
+    /** A request is running; closing now would lose its answer. */
+    onBusyChange: (isBusy: boolean) => void;
     onTaskUpdated?: (task: TaskWithAssignee) => void;
     onTaskDeleted?: (taskId: string) => void;
 }
@@ -56,71 +64,181 @@ function TaskDetailForm({
     task,
     members,
     canEdit,
+    isDeleted,
     onClose,
+    onBusyChange,
     onTaskUpdated,
     onTaskDeleted,
 }: TaskDetailFormProps) {
-    const [title, setTitle] = useState(task.title);
-    const [description, setDescription] = useState(task.description ?? "");
-    const [status, setStatus] = useState<TaskStatus>(task.status);
-    const [priority, setPriority] = useState<TaskPriority>(task.priority);
-    const [assigneeId, setAssigneeId] = useState<string | null>(
-        task.assigneeId,
-    );
-    const [dueDate, setDueDate] = useState<string>(
-        toDueDateInputValue(task.dueDate),
-    );
+    // Only what this person typed is kept here. Every other field shows the
+    // task as it is now, so a teammate's edit appears in the open form.
+    const [drafts, setDrafts] = useState<Partial<TaskValues>>({});
+    // What each drafted field said when this person started changing it.
+    const [bases, setBases] = useState<Partial<TaskValues>>({});
+    // Fields a save was refused for; saving again replaces them.
+    const [refused, setRefused] = useState<TaskEditField[]>([]);
+    const [error, setError] = useState<string | null>(null);
+    const [isSaving, setIsSaving] = useState(false);
     const [isDeleting, setIsDeleting] = useState(false);
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
-    const [updateState, formAction, isSaving] = useActionState(
-        async (prev: { error: string | null }, formData: FormData) => {
-            formData.set("taskId", task.id);
-            formData.set("title", title);
-            formData.set("description", description);
-            formData.set("status", status);
-            formData.set("priority", priority);
-            formData.set("assigneeId", assigneeId ?? "");
-            formData.set("dueDate", dueDate);
-
-            const result = await settleAction(updateTaskAction(formData));
-            if (!result.success) {
-                return { error: result.error };
-            }
-
-            onTaskUpdated?.(result.data);
-            startTransition(() => {
-                onClose();
-            });
-            return { error: null };
-        },
-        { error: null },
+    const current = toTaskValues(task);
+    const values = { ...current, ...drafts };
+    const clashes = TASK_EDIT_FIELDS.filter(
+        (field) =>
+            conflictingFields(current, bases, drafts).includes(field) ||
+            (refused.includes(field) &&
+                drafts[field] !== undefined &&
+                drafts[field] !== current[field]),
     );
+
+    function edit<F extends TaskEditField>(field: F, value: TaskValues[F]) {
+        const base = bases[field] ?? current[field];
+        if (value === base && !refused.includes(field)) {
+            discard(field);
+            return;
+        }
+        setDrafts((all) => ({ ...all, [field]: value }));
+        setBases((all) => ({ ...all, [field]: base }));
+    }
+
+    /** Back to the task's own value. */
+    function discard(field: TaskEditField) {
+        const without = (all: Partial<TaskValues>): Partial<TaskValues> =>
+            Object.fromEntries(
+                Object.entries(all).filter(([name]) => name !== field),
+            );
+        setDrafts(without);
+        setBases(without);
+        setRefused((all) => all.filter((item) => item !== field));
+    }
+
+    /** The other version has been seen: saving may replace it. */
+    function accept(fields: TaskEditField[], seen: TaskValues) {
+        const known = Object.fromEntries(
+            fields.map((field) => [field, seen[field]]),
+        );
+        setBases((all) => ({ ...all, ...known }));
+    }
+
+    function describe(field: TaskEditField): string {
+        switch (field) {
+            case "status":
+                return TASK_STATUS_LABELS[current.status];
+            case "priority":
+                return TASK_PRIORITY_LABELS[current.priority];
+            case "assigneeId":
+                return assignee?.name ?? "Unassigned";
+            case "dueDate":
+                return current.dueDate
+                    ? formatDueDate(current.dueDate)
+                    : "empty";
+            default:
+                return current[field] || "empty";
+        }
+    }
+
+    async function handleSave() {
+        const changed = TASK_EDIT_FIELDS.filter(
+            (field) =>
+                drafts[field] !== undefined && drafts[field] !== current[field],
+        );
+        if (changed.length === 0) {
+            onClose();
+            return;
+        }
+        const pick = (from: Partial<TaskValues>) =>
+            Object.fromEntries(changed.map((field) => [field, from[field]]));
+
+        setIsSaving(true);
+        onBusyChange(true);
+        setError(null);
+        const result = await settleAction(
+            updateTaskAction({
+                taskId: task.id,
+                ...pick(drafts),
+                base: pick(bases),
+            }),
+        );
+        setIsSaving(false);
+        onBusyChange(false);
+
+        if (result.success) {
+            onTaskUpdated?.(result.data);
+            onClose();
+        } else if ("code" in result && result.code === "CONFLICT") {
+            onTaskUpdated?.(result.current);
+            setRefused((all) => [...new Set([...all, ...result.fields])]);
+            accept(result.fields, toTaskValues(result.current));
+        } else if (isTaskGone(result)) {
+            // The dialog stays, saying so, with the text still in it.
+            onTaskDeleted?.(task.id);
+        } else {
+            setError(result.error);
+        }
+    }
 
     async function handleDelete() {
         if (isDeleting) return;
         setIsDeleting(true);
+        onBusyChange(true);
+        setError(null);
 
         const result = await settleAction(
             deleteTaskAction({ taskId: task.id }),
         );
         setIsDeleting(false);
+        onBusyChange(false);
 
-        if (result.success) {
+        if (result.success || isTaskGone(result)) {
             onTaskDeleted?.(task.id);
-            startTransition(() => {
-                onClose();
-            });
+            onClose();
+            if (!result.success) toast.info(result.error);
         } else {
-            toast.error(result.error);
+            // In the dialog: a toast would sit behind it.
+            setShowDeleteConfirm(false);
+            setError(result.error);
         }
     }
 
     const assignee = task.assignee?.user ?? null;
 
     return (
-        <form action={formAction} className="flex flex-col">
-            {updateState.error && <TaskFormError message={updateState.error} />}
+        // Not `action`: React resets a form after an action, which would show
+        // the first option of every select while the state says otherwise.
+        <form
+            onSubmit={(event) => {
+                event.preventDefault();
+                if (!isSaving && !isDeleted) void handleSave();
+            }}
+            className="flex flex-col"
+        >
+            {isDeleted ? (
+                <TaskFormError
+                    message={
+                        Object.values(drafts).some(Boolean)
+                            ? "This task was deleted while you had it open. Your changes cannot be saved, but the text is still here to copy."
+                            : "This task was deleted while you had it open."
+                    }
+                />
+            ) : null}
+            {error && !isDeleted ? <TaskFormError message={error} /> : null}
+            {clashes.length > 0 && !isDeleted ? (
+                <TaskClashes
+                    wasRefused={refused.length > 0}
+                    clashes={clashes.map((field) => ({
+                        field,
+                        theirs: describe(field),
+                    }))}
+                    onUseTheirs={discard}
+                    onKeepMine={(field) => {
+                        setRefused((all) =>
+                            all.filter((item) => item !== field),
+                        );
+                        accept([field], current);
+                    }}
+                />
+            ) : null}
 
             <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 sm:grid-cols-2">
                 {/* Title */}
@@ -129,8 +247,8 @@ function TaskDetailForm({
                         id="detail-title"
                         name="title"
                         label="Task title"
-                        value={title}
-                        onChange={(e) => setTitle(e.target.value)}
+                        value={values.title}
+                        onChange={(e) => edit("title", e.target.value)}
                         required
                         maxLength={200}
                         wrapperClassName="sm:col-span-2"
@@ -148,8 +266,8 @@ function TaskDetailForm({
                         name="description"
                         label="Description"
                         rows={4}
-                        value={description}
-                        onChange={(e) => setDescription(e.target.value)}
+                        value={values.description}
+                        onChange={(e) => edit("description", e.target.value)}
                         placeholder="Add description..."
                         maxLength={2000}
                         wrapperClassName="sm:col-span-2"
@@ -168,12 +286,12 @@ function TaskDetailForm({
                         id="detail-status"
                         label="Column"
                         options={TASK_STATUS_OPTIONS}
-                        value={status}
+                        value={values.status}
                         onChange={(e) => {
                             const parsed = taskStatusSchema.safeParse(
                                 e.target.value,
                             );
-                            if (parsed.success) setStatus(parsed.data);
+                            if (parsed.success) edit("status", parsed.data);
                         }}
                     />
                 ) : (
@@ -189,12 +307,12 @@ function TaskDetailForm({
                         id="detail-priority"
                         label="Priority"
                         options={TASK_PRIORITY_OPTIONS}
-                        value={priority}
+                        value={values.priority}
                         onChange={(e) => {
                             const parsed = taskPrioritySchema.safeParse(
                                 e.target.value,
                             );
-                            if (parsed.success) setPriority(parsed.data);
+                            if (parsed.success) edit("priority", parsed.data);
                         }}
                     />
                 ) : (
@@ -212,8 +330,8 @@ function TaskDetailForm({
                         <AssigneePicker
                             id="detail-assignee"
                             members={members}
-                            selectedMemberId={assigneeId}
-                            onChange={setAssigneeId}
+                            selectedMemberId={values.assigneeId || null}
+                            onChange={(id) => edit("assigneeId", id ?? "")}
                         />
                     </TaskField>
                 ) : (
@@ -240,8 +358,8 @@ function TaskDetailForm({
                         label="Due date"
                         min={DUE_DATE_MIN}
                         max={DUE_DATE_MAX}
-                        value={dueDate}
-                        onChange={(e) => setDueDate(e.target.value)}
+                        value={values.dueDate}
+                        onChange={(e) => edit("dueDate", e.target.value)}
                         className="cursor-pointer"
                     />
                 ) : (
@@ -256,7 +374,7 @@ function TaskDetailForm({
             </div>
 
             {/* Delete confirmation */}
-            {showDeleteConfirm && canEdit && (
+            {showDeleteConfirm && canEdit && !isDeleted && (
                 <div
                     role="alert"
                     className="mt-4.5 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border-[1.5px] border-paddock-danger px-4 py-3.5"
@@ -289,7 +407,7 @@ function TaskDetailForm({
             {/* Actions */}
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-paddock-rule pt-4.5">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                    {canEdit && !showDeleteConfirm ? (
+                    {canEdit && !showDeleteConfirm && !isDeleted ? (
                         <PaddockButton
                             variant="ghost"
                             size="sm"
@@ -314,7 +432,7 @@ function TaskDetailForm({
                     >
                         Close
                     </PaddockButton>
-                    {canEdit && (
+                    {canEdit && !isDeleted && (
                         <PaddockButton
                             type="submit"
                             variant="primary"
@@ -335,15 +453,20 @@ export function TaskDetailDialog({
     open,
     onOpenChange,
     canEdit = false,
+    isDeleted = false,
     onTaskUpdated,
     onTaskDeleted,
 }: TaskDetailDialogProps) {
+    const isBusyRef = useRef(false);
+
     // The dialog stays mounted so closing it can hand focus back to the card;
     // only the form comes and goes with the selected task.
     return (
         <PaddockDialog
             open={open && task !== null}
-            onClose={() => onOpenChange(false)}
+            onClose={() => {
+                if (!isBusyRef.current) onOpenChange(false);
+            }}
             titleSerif={canEdit ? "Edit" : "Task"}
             titleHeavy={canEdit ? "task" : "details"}
         >
@@ -353,7 +476,11 @@ export function TaskDetailDialog({
                     task={task}
                     members={members}
                     canEdit={canEdit}
+                    isDeleted={isDeleted}
                     onClose={() => onOpenChange(false)}
+                    onBusyChange={(isBusy) => {
+                        isBusyRef.current = isBusy;
+                    }}
                     onTaskUpdated={onTaskUpdated}
                     onTaskDeleted={onTaskDeleted}
                 />

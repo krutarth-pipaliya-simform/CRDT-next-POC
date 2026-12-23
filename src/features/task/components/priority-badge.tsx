@@ -10,12 +10,16 @@ import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
 import { cn } from "@/lib/cn";
 
 import { setTaskPriorityAction } from "../actions/set-task-priority";
-import { PRIORITY_CYCLE, TASK_PRIORITY_LABELS } from "../types";
+import type { TaskWithAssignee } from "../types";
+import { isTaskGone, PRIORITY_CYCLE, TASK_PRIORITY_LABELS } from "../types";
 
 export interface PriorityBadgeProps {
     taskId: string;
     priority: TaskPriority;
     canEdit?: boolean;
+    onTaskUpdated?: (task: TaskWithAssignee) => void;
+    /** The task turned out to be deleted already. */
+    onTaskDeleted?: (taskId: string) => void;
     className?: string;
 }
 
@@ -34,17 +38,13 @@ export function PriorityBadge({
     taskId,
     priority,
     canEdit = false,
+    onTaskUpdated,
+    onTaskDeleted,
     className,
 }: PriorityBadgeProps) {
+    // The clicked value, shown until its save has been answered.
     const [pending, setPending] = useState<TaskPriority | null>(null);
-    const [savedPriority, setSavedPriority] = useState(priority);
     const [, startTransition] = useTransition();
-
-    // The server's value has caught up (or someone else changed it): show it.
-    if (priority !== savedPriority) {
-        setSavedPriority(priority);
-        setPending(null);
-    }
 
     const shown = pending ?? priority;
 
@@ -58,10 +58,14 @@ export function PriorityBadge({
                 const result = await settleAction(
                     setTaskPriorityAction({ taskId, priority: target }),
                 );
-                if (!result.success) {
-                    setPending(null);
+                if (result.success) {
+                    onTaskUpdated?.(result.data);
+                } else {
+                    if (isTaskGone(result)) onTaskDeleted?.(taskId);
                     toast.error(result.error);
                 }
+                // Unless it was clicked again meanwhile.
+                setPending((current) => (current === target ? null : current));
             });
         },
         SAVE_DELAY_MS,
