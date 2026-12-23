@@ -3,13 +3,13 @@
  */
 import { render } from "@testing-library/react";
 import * as echarts from "echarts";
+import type { LineSeriesOption } from "echarts";
 
 import {
     ActivityChart,
     StatusDonut,
 } from "@/features/dashboard/components/chart-widgets";
 import type { EChartProps } from "@/features/dashboard/components/echart";
-import { readChartPalette } from "@/features/dashboard/lib/chart-theme";
 import type { ActivityPoint, StatusSlice } from "@/features/dashboard/types";
 
 let drawn: EChartProps | undefined;
@@ -56,7 +56,11 @@ function draw(
     chart.setOption({ ...option, animation: false });
     const holder = document.createElement("div");
     holder.innerHTML = chart.renderToSVGString();
-    return { chart, texts: Array.from(holder.querySelectorAll("text")) };
+    return {
+        chart,
+        holder,
+        texts: Array.from(holder.querySelectorAll("text")),
+    };
 }
 
 /** An SVG text's vertical position: its own `y` plus its transform's. */
@@ -96,18 +100,25 @@ describe("ActivityChart", () => {
         },
     );
 
-    it("draws Documents and Messages in clearly different colours", () => {
+    it("tells every line apart by colour or pattern, in the legend too", () => {
         render(<ActivityChart points={POINTS} />);
-        const series = [drawn?.option.series].flat();
-        const named = (name: string) =>
-            series.find((entry) => entry?.name === name);
-        const palette = readChartPalette("light");
-        expect(named("Documents")).toMatchObject({
-            itemStyle: { color: palette.muted },
+        const looks = [drawn?.option.series].flat().map((entry) => {
+            const { color, type } = (entry as LineSeriesOption).lineStyle ?? {};
+            return `${String(color)} ${String(type)}`;
         });
-        expect(named("Messages")).toMatchObject({
-            itemStyle: { color: palette.cool },
-        });
+        expect(new Set(looks).size).toBe(4);
+
+        // Without a plot, the only dashed strokes left are the legend's.
+        const { chart, holder } = draw(
+            { ...drawn?.option, xAxis: { show: false, data: [] } },
+            800,
+            340,
+        );
+        const patterns = Array.from(
+            holder.querySelectorAll("path[stroke-dasharray]"),
+        ).map((path) => path.getAttribute("stroke-dasharray"));
+        expect(new Set(patterns).size).toBe(2);
+        chart.dispose();
     });
 });
 

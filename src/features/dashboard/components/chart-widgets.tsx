@@ -123,6 +123,15 @@ export interface ActivityChartProps {
     points: ActivityPoint[];
 }
 
+interface ActivitySeries {
+    name: string;
+    data: number[];
+    color: string;
+    width: number;
+    pattern: "solid" | "dashed" | "dotted";
+    area: boolean;
+}
+
 /** Pixels kept above the plot for a legend of one, two or three rows. */
 const ACTIVITY_LEGEND_SPACE = { oneRow: 44, twoRows: 72, threeRows: 100 };
 
@@ -135,15 +144,15 @@ export function ActivityChart({ points }: ActivityChartProps) {
         const base = baseChartStyles(palette);
         const labels = points.map((point) => point.label);
 
-        // Lime leads and paper follows. Documents are neutral and dashed;
-        // messages take the blue, as a second grey could not be told apart.
-        const series = [
+        // Lime leads and paper follows. Two greys could not be told apart, so
+        // documents are dashed and messages are paper again, but dotted.
+        const series: ActivitySeries[] = [
             {
                 name: "Tasks created",
                 data: points.map((point) => point.tasksCreated),
                 color: palette.accent,
                 width: 3,
-                dashed: false,
+                pattern: "solid",
                 area: true,
             },
             {
@@ -151,7 +160,7 @@ export function ActivityChart({ points }: ActivityChartProps) {
                 data: points.map((point) => point.tasksCompleted),
                 color: palette.strong,
                 width: 2.2,
-                dashed: false,
+                pattern: "solid",
                 area: false,
             },
             {
@@ -159,15 +168,15 @@ export function ActivityChart({ points }: ActivityChartProps) {
                 data: points.map((point) => point.documents),
                 color: palette.muted,
                 width: 2,
-                dashed: true,
+                pattern: "dashed",
                 area: false,
             },
             {
                 name: "Messages",
                 data: points.map((point) => point.messages),
-                color: palette.cool,
+                color: palette.strong,
                 width: 2,
-                dashed: false,
+                pattern: "dotted",
                 area: false,
             },
         ];
@@ -180,8 +189,10 @@ export function ActivityChart({ points }: ActivityChartProps) {
                 bottom: undefined,
                 top: 0,
                 left: 0,
-                icon: "roundRect",
-                itemWidth: 16,
+                // Draws each line's own pattern, without its point marker.
+                icon: undefined,
+                itemStyle: { opacity: 0 },
+                itemWidth: 24,
                 itemHeight: 3,
             },
             grid: {
@@ -216,7 +227,7 @@ export function ActivityChart({ points }: ActivityChartProps) {
                 lineStyle: {
                     width: entry.width,
                     color: entry.color,
-                    type: entry.dashed ? "dashed" : "solid",
+                    type: entry.pattern,
                 },
                 itemStyle: { color: entry.color },
                 areaStyle: entry.area
