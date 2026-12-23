@@ -5,7 +5,9 @@ import { PAGE_CONTAINER } from "@/components/layout/layout-styles";
 import { ArticleCard } from "@/features/cms/components/article-card";
 import { ContentEmpty } from "@/features/cms/components/content-empty";
 import { ContentNotice } from "@/features/cms/components/content-notice";
+import { ContentPageMissing } from "@/features/cms/components/content-page-missing";
 import { ContentPagination } from "@/features/cms/components/content-pagination";
+import { isPageOutOfRange } from "@/features/cms/lib/pagination";
 import { getArticles } from "@/features/cms/queries/get-content";
 import { pageParamSchema } from "@/features/cms/schemas/content";
 
@@ -41,7 +43,12 @@ export default async function BlogPage({ searchParams }: PageProps<"/blog">) {
                 description="Stories, how-tos and thinking behind a workspace where everyone types at once."
             />
             <div className={`${PAGE_CONTAINER} pb-20`}>
-                {items.length === 0 ? (
+                {isPageOutOfRange(pagination) ? (
+                    <ContentPageMissing
+                        basePath="/blog"
+                        pagination={pagination}
+                    />
+                ) : items.length === 0 ? (
                     <ContentEmpty
                         title="No articles yet"
                         description="Nothing has been published. Check back soon."

@@ -271,7 +271,8 @@ export default function ComponentsKitchenSink() {
                                 <Input
                                     id="demo-field"
                                     placeholder="Inside FormField..."
-                                    error="Required field missing"
+                                    aria-invalid
+                                    aria-describedby="demo-field-error"
                                 />
                             </FormField>
                         </div>
