@@ -109,6 +109,24 @@ describe("useWorkspaceChat unsent messages", () => {
         expect(send).toHaveBeenCalledTimes(2);
     });
 
+    it("keeps the typed order after retries that failed", async () => {
+        send.mockRejectedValue(new TypeError("Failed to fetch"));
+        const { result } = open();
+        for (const body of ["one", "two", "three"]) {
+            await act(() => result.current.sendMessage(body));
+        }
+        await online();
+
+        send.mockReset();
+        send.mockImplementation(accept);
+        await online();
+        expect(requests().map(({ body }) => body)).toEqual([
+            "one",
+            "two",
+            "three",
+        ]);
+    });
+
     it("keeps trying when the first attempt after reconnecting fails too", async () => {
         send.mockRejectedValue(new TypeError("Failed to fetch"));
         const { result } = open();

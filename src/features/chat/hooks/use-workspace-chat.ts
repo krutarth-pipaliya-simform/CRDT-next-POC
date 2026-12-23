@@ -115,10 +115,10 @@ export function useWorkspaceChat({
 }: UseWorkspaceChatOptions): UseWorkspaceChatResult {
     const lastTypingSentRef = useRef<number>(0);
     const pendingRef = useRef<Map<string, PendingMessage>>(new Map());
-    // Text messages whose request failed on the way, in the order they were
-    // typed. A message the server refused is not here: repeating it would be
-    // refused again. Files wait for "Try again", so an upload never starts on
-    // its own.
+    // Text messages whose request failed on the way. `pendingRef` has the order
+    // they were typed in; here a failed retry moves to the end. A message the
+    // server refused is not here: repeating it would be refused again. Files
+    // wait for "Try again", so an upload never starts on its own.
     const unsentRef = useRef<Set<string>>(new Set());
 
     const [messages, setMessages] = useState<ChatMessage[]>(() =>
@@ -470,10 +470,9 @@ export function useWorkspaceChat({
 
     /** Sends the waiting messages one by one; false while any still waits. */
     const deliverUnsent = async (): Promise<boolean> => {
-        for (const localId of Array.from(unsentRef.current)) {
-            const pending = pendingRef.current.get(localId);
-            // Gone, or being retried by hand
-            if (!pending || !unsentRef.current.has(localId)) continue;
+        for (const [localId, pending] of Array.from(pendingRef.current)) {
+            // Refused, a file, or on its way already
+            if (!unsentRef.current.has(localId)) continue;
 
             markSending(localId);
             const error = await deliver(localId, pending);
