@@ -8,6 +8,7 @@ import { recordActivity } from "@/features/activity/lib/record-activity";
 import { notify } from "@/features/notification/lib/notify";
 import { isDuplicateMembership } from "@/features/workspace/lib/duplicate-membership";
 import { db } from "@/lib/db";
+import { personLabel } from "@/lib/person-label";
 import { reportError } from "@/lib/report-error";
 
 export async function joinPublicWorkspaceAction(workspaceId: string) {
@@ -63,7 +64,7 @@ export async function joinPublicWorkspaceAction(workspaceId: string) {
         if (joined) {
             await notify({
                 type: "MEMBER_JOINED",
-                title: `${session.user.name || session.user.email || "Someone"} joined the workspace`,
+                title: `${personLabel(session.user)} joined the workspace`,
                 body: null,
                 // Overview, not settings/members — that page is Admin-only
                 href: `/${workspaceId}`,

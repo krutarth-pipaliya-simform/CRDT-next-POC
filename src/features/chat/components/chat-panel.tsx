@@ -21,7 +21,6 @@ export interface ChatPanelProps {
     currentUser: {
         id: string;
         name: string;
-        email?: string | null;
         image?: string | null;
     };
     canPost: boolean;
