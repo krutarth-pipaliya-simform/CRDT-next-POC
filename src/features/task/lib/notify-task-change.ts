@@ -36,8 +36,7 @@ export async function notifyTaskChange({
             actorId,
             subject: task.title,
             targetId: task.id,
-            detail:
-                task.assignee?.user.name || task.assignee?.user.email || null,
+            detail: task.assignee?.user.name ?? null,
             href,
         });
     }

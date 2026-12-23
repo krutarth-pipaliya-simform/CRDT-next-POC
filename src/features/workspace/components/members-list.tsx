@@ -5,6 +5,7 @@ import { LeaveWorkspaceButton } from "@/features/workspace/components/leave-work
 import { MemberRoleSelect } from "@/features/workspace/components/member-role-select";
 import { RemoveMemberButton } from "@/features/workspace/components/remove-member-button";
 import { cn } from "@/lib/cn";
+import { personLabel } from "@/lib/person-label";
 import { toWorkspaceRole } from "@/schemas/workspace";
 
 export interface WorkspaceMemberUser {
@@ -45,7 +46,7 @@ export function MembersList({
         <ul className="m-0 list-none overflow-hidden rounded-paddock-card border-[1.5px] border-paddock-ink bg-paddock-sheet p-0">
             {members.map((member) => {
                 const isYou = member.user.id === currentUserId;
-                const displayName = member.user.name || "Unnamed Member";
+                const displayName = personLabel(member.user);
                 const knownRole = toWorkspaceRole(member.role);
                 const canChangeRole =
                     currentUserRole === "ADMIN" && !isYou && knownRole;
@@ -58,10 +59,7 @@ export function MembersList({
                         <PaddockAvatar
                             person={{
                                 id: member.user.id,
-                                name:
-                                    member.user.name ||
-                                    member.user.email ||
-                                    "Member",
+                                name: displayName,
                                 image: member.user.image,
                             }}
                             size="xl"
@@ -124,11 +122,7 @@ export function MembersList({
                                     <RemoveMemberButton
                                         workspaceId={workspaceId}
                                         memberId={member.id}
-                                        memberName={
-                                            member.user.name ||
-                                            member.user.email ||
-                                            "member"
-                                        }
+                                        memberName={displayName}
                                     />
                                 ) : null}
                             </div>

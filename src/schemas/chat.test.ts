@@ -125,7 +125,7 @@ describe("misc request schemas", () => {
 });
 
 describe("CRDT payload schemas", () => {
-    const author = { id: "u1", name: "Ada", email: null, image: null };
+    const author = { id: "u1", name: "Ada", image: null };
     const base = {
         id: "m1",
         body: "hello",

@@ -10,6 +10,7 @@ import {
     verifyWorkspaceRole,
 } from "@/features/workspace/lib/rbac";
 import { getWorkspace } from "@/features/workspace/queries/get-workspace";
+import { personLabel } from "@/lib/person-label";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -52,8 +53,10 @@ export default async function ChatPage({ params }: ChatPageProps) {
                 initialReadReceipts={readReceipts}
                 currentUser={{
                     id: session.user.id,
-                    name: session.user.name || session.user.email || "You",
-                    email: session.user.email ?? null,
+                    name: personLabel({
+                        id: session.user.id,
+                        name: session.user.name,
+                    }),
                     image: session.user.image ?? null,
                 }}
                 canPost={canPost}

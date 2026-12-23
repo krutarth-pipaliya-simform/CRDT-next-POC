@@ -8,6 +8,7 @@ import { getCollabTicketAction } from "@/features/collab/actions/get-collab-tick
 import { verifyWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { getWorkspace } from "@/features/workspace/queries/get-workspace";
 import { db } from "@/lib/db";
+import { personLabel } from "@/lib/person-label";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -52,7 +53,7 @@ export default async function WorkspaceLayout({
                 userRole={userRole}
                 members={workspace.members.map((member) => ({
                     id: member.user.id,
-                    name: member.user.name || member.user.email || "Member",
+                    name: personLabel(member.user),
                     image: member.user.image,
                 }))}
                 presence={
