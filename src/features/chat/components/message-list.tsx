@@ -14,6 +14,8 @@ export interface MessageListProps {
     /** Other members whose read cursor stops at each message, keyed by message id. */
     seenBy: ReadonlyMap<string, ChatAuthor[]>;
     onRetry: (messageId: string) => void;
+    /** False for guests: the empty state must not ask them to write. */
+    canPost: boolean;
     /** Reports whether the reader is at the newest message, which is what counts as "read". */
     onViewingLatestChange?: (isViewingLatest: boolean) => void;
 }
@@ -33,6 +35,7 @@ export function MessageList({
     currentUserId,
     seenBy,
     onRetry,
+    canPost,
     onViewingLatestChange,
 }: MessageListProps) {
     const scrollRef = useRef<HTMLDivElement>(null);
@@ -80,8 +83,9 @@ export function MessageList({
                     No messages yet
                 </p>
                 <p className="m-0 max-w-[40ch] text-sm text-paddock-subtle">
-                    Say hello — mention a teammate with @ to send them a
-                    notification.
+                    {canPost
+                        ? "Say hello — mention a teammate with @ to send them a notification."
+                        : "What members write will show up here."}
                 </p>
             </div>
         );

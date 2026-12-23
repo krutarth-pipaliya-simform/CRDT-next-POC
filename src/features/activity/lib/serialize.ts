@@ -25,8 +25,19 @@ export interface ActivityRow {
     actor: { id: string; name: string | null; image: string | null } | null;
 }
 
+/**
+ * Events recorded before assignees had a neutral label kept an unnamed
+ * assignee's email address as `detail`. Visitors of a public workspace read
+ * this feed, so it is dropped and the sentence says "a teammate".
+ */
+const EMAIL = /^\S+@\S+$/;
+
 export function toActivityPayload(row: ActivityRow): ActivityPayload {
-    return { ...row, createdAt: row.createdAt.toISOString() };
+    return {
+        ...row,
+        detail: row.detail && EMAIL.test(row.detail) ? null : row.detail,
+        createdAt: row.createdAt.toISOString(),
+    };
 }
 
 /**

@@ -33,6 +33,7 @@ const panel = (access: ChatAccess, canPost = true) => {
             initialReadReceipts={[]}
             currentUser={{ id: "u1", name: "Ada" }}
             canPost={canPost}
+            canJoin={false}
             collabTicket={null}
         />
     );
