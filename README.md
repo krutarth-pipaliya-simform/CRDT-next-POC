@@ -57,13 +57,15 @@ Every page of the product is built in Paddock: off-white paper, olive ink, one a
     - Route protection established via `proxy.ts` (Next.js 16 middleware replacement).
     - Zod validation at both the client layer and server boundaries.
     - Password hashing with `bcryptjs`.
+    - **Email addresses ignore letter case**: every form trims and lower-cases the address (`emailSchema`), and Google/GitHub sign-ins link the same way. The `normalize_user_email` migration converts older rows but leaves two accounts that differ only by case alone; each of those signs in with its exact spelling, and `docs/ci-cd.md` has the query that lists them.
+    - A failed login, registration, profile or workspace-settings form keeps what was typed (never a password), and registration shows the message under the field it is about.
 
 3. **Database (Prisma)**
     - Configured `schema.prisma` for NextAuth integration (User, Account, Session, VerificationToken) alongside the domain models (Workspace, WorkspaceMember, WorkspaceInvitation, Document, Task, Message, Notification) and the billing models (Subscription, StripeWebhookEvent).
 
 4. **User Profile & Account Settings**
     - Comprehensive profile page at `/profile` for users to manage personal details and account preferences.
-    - Features Profile Picture Upload (local file storage) supporting JPEG, PNG, and WebP up to 5MB, with image preview before uploading, and removal behind a confirmation dialog.
+    - Features Profile Picture Upload (local file storage) supporting JPEG, PNG, and WebP up to 5MB, with image preview before uploading, and removal behind a confirmation dialog. The bytes are checked (`sniffAttachment`), so a renamed file is refused.
     - Supports modifying the user's Full Name.
     - Secure Change Password functionality with current password validation. Accounts created through Google or GitHub have no password, so instead of a form that cannot succeed they get **Set a password**: one button that emails a reset link to the signed-in address (taken from the session, never the form), after which they can also sign in by email.
     - Built with Server Actions and Zod validation.
