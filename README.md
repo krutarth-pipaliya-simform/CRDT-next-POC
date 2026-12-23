@@ -300,6 +300,7 @@ Open [http://localhost:3000](http://localhost:3000) with your browser. You will 
 
 - **Sessions for deleted accounts end within a minute**, not instantly: the `jwt` callback re-checks the user at most once a minute to avoid a database read on every `auth()` call. Creating a workspace in that window reports "Your session has ended" and signs the session out.
 
+- **Signing out covers one browser.** A page response that arrives after "Log out" can no longer sign the browser back in: sign-out leaves a marker cookie that ends every earlier session there (no database read per request; covered by `e2e/logout.spec.ts`). A session cookie copied to another browser before sign-out still works there until it expires.
 - **A password reset does not sign other devices out.** Sessions are JWTs, so a token issued before the reset stays valid until it expires. Revoking them needs a per-user token version checked in the `jwt` callback.
 - **Reset requests have a small timing difference.** An existing account takes longer to answer (token write and email send) than an unknown one; the copy is identical, but the timing is not padded.
 - **`joinedAt` was backfilled to the date of the schema push**, so member growth is only accurate for people who joined afterwards. Members who leave disappear from the series rather than being subtracted on their leave date.
