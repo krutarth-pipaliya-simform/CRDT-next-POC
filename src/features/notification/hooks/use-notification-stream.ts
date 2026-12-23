@@ -10,7 +10,10 @@ import {
     notificationPayloadSchema,
 } from "@/schemas/notification";
 
-import { useNotificationStoreApi } from "../stores/notification-store-provider";
+import {
+    useNotificationStore,
+    useNotificationStoreApi,
+} from "../stores/notification-store-provider";
 import type { NotificationPayload } from "../types";
 
 export interface UseNotificationStreamOptions {
@@ -24,6 +27,8 @@ export interface UseNotificationStreamOptions {
      * bell owns the stream, so it is the one refresher per page.
      */
     refreshOnNotification?: boolean;
+    /** Someone else logged in on this browser: live updates have ended. */
+    onOtherUser?: () => void;
 }
 
 /** A burst of notifications (a bulk move, a busy chat) becomes one refresh. */
@@ -44,15 +49,19 @@ const REFRESH_DEBOUNCE_MS = 750;
 export function useNotificationStream({
     onNotifications,
     refreshOnNotification = true,
+    onOtherUser,
 }: UseNotificationStreamOptions = {}): void {
     const store = useNotificationStoreApi();
+    const userId = useNotificationStore((s) => s.userId) ?? undefined;
     const { run: refreshNow, nudge: retryOwedRefresh } = useSafeRefresh();
     const refresh = useDebouncedCallback(refreshNow, REFRESH_DEBOUNCE_MS);
     const onNotificationsRef = useRef(onNotifications);
+    const onOtherUserRef = useRef(onOtherUser);
 
     useEffect(() => {
         onNotificationsRef.current = onNotifications;
-    }, [onNotifications]);
+        onOtherUserRef.current = onOtherUser;
+    }, [onNotifications, onOtherUser]);
 
     useEffect(() => {
         const { receive, setStatus, reconcileFromServer } = store.getState();
@@ -72,6 +81,12 @@ export function useNotificationStream({
         };
 
         return liveStream.subscribe({
+            userId,
+            onOtherUser: () => {
+                // A refresh would render this page for the new person.
+                refresh.cancel();
+                onOtherUserRef.current?.();
+            },
             on: {
                 notification: (data) => {
                     const payload = notificationPayloadSchema.parse(data);
@@ -103,5 +118,5 @@ export function useNotificationStream({
             onStatus: (status) =>
                 setStatus(status === "periodic" ? "live" : status),
         });
-    }, [refresh, refreshOnNotification, retryOwedRefresh, store]);
+    }, [refresh, refreshOnNotification, retryOwedRefresh, store, userId]);
 }

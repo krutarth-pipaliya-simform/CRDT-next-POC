@@ -23,6 +23,16 @@ import { useNotificationStream } from "../hooks/use-notification-stream";
 import { useNotificationStore } from "../stores/notification-store-provider";
 import type { NotificationPayload } from "../types";
 
+function sayOtherUser(): void {
+    toast("Someone else is logged in on this browser now", {
+        id: "other-user",
+        description:
+            "Live updates and saving from this page have stopped. Copy what you need, then reload the page.",
+        duration: Infinity,
+        closeButton: true,
+    });
+}
+
 /** Notifications the dropdown keeps listing as new ones arrive. */
 const BELL_LIST_LIMIT = 30;
 
@@ -73,7 +83,10 @@ export function NotificationBell({ muted = false }: NotificationBellProps) {
 
     // The bell is in every header, so it owns the live stream; the store it
     // feeds is shared with the activity feed.
-    useNotificationStream({ onNotifications: handleIncoming });
+    useNotificationStream({
+        onNotifications: handleIncoming,
+        onOtherUser: sayOtherUser,
+    });
 
     // It is also on every signed-in page, so it is where a push subscription
     // left behind by another account's expired session gets dropped.

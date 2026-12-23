@@ -1,10 +1,15 @@
 import { z } from "zod";
 
+/** Who the page was opened as; refused when someone else is logged in now. */
+const pageUserId = z.string().min(1, "User ID is required");
+
 export const markNotificationReadSchema = z.object({
+    userId: pageUserId,
     notificationId: z.string().min(1, "Notification ID is required"),
 });
 
 export const markAllNotificationsReadSchema = z.object({
+    userId: pageUserId,
     workspaceId: z.string().min(1).optional(),
 });
 

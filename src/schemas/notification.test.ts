@@ -9,20 +9,28 @@ import { makeNotificationPayload } from "@/test/factories";
 describe("notification schemas", () => {
     it("requires a notification id to mark one read", () => {
         expect(
-            markNotificationReadSchema.safeParse({ notificationId: "" })
-                .success,
+            markNotificationReadSchema.safeParse({
+                notificationId: "",
+                userId: "u1",
+            }).success,
         ).toBe(false);
         expect(
-            markNotificationReadSchema.safeParse({ notificationId: "n1" })
-                .success,
+            markNotificationReadSchema.safeParse({
+                notificationId: "n1",
+                userId: "u1",
+            }).success,
         ).toBe(true);
     });
 
     it("allows marking all read with or without a workspace", () => {
-        expect(markAllNotificationsReadSchema.safeParse({}).success).toBe(true);
         expect(
-            markAllNotificationsReadSchema.safeParse({ workspaceId: "" })
-                .success,
+            markAllNotificationsReadSchema.safeParse({ userId: "u1" }).success,
+        ).toBe(true);
+        expect(
+            markAllNotificationsReadSchema.safeParse({
+                workspaceId: "",
+                userId: "u1",
+            }).success,
         ).toBe(false);
     });
 

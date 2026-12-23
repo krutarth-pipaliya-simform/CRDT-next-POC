@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { auth } from "@/features/auth/lib/auth";
+
 import { toInboxSnapshot } from "../lib/serialize";
 import { getNotifications } from "../queries/get-notifications";
 import { NOTIFICATION_BELL_LIMIT } from "../types";
@@ -21,11 +23,13 @@ export async function NotificationInboxProvider({
     // Taken before the read: a row created while it runs is newer than this,
     // so the client keeps it even though this inbox may lack it.
     const asOf = new Date().toISOString();
+    const session = await auth();
     const inbox = await getNotifications(NOTIFICATION_BELL_LIMIT);
     const snapshot = toInboxSnapshot(inbox.notifications, asOf);
 
     return (
         <NotificationStoreProvider
+            userId={session?.user?.id ?? null}
             initialNotifications={snapshot.notifications}
             initialUnreadCount={inbox.unreadCount}
             inboxAsOf={snapshot.asOf}

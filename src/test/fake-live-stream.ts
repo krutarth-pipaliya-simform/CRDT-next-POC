@@ -29,3 +29,10 @@ export function open(): void {
 export function setStatus(status: LiveStatus): void {
     for (const { onStatus } of [...subscribers]) onStatus?.(status);
 }
+
+/** The stream turned out to be someone else's than the page's. */
+export function otherUser(): void {
+    for (const { onOtherUser } of [...subscribers]) onOtherUser?.();
+}
+
+export const userIds = () => [...subscribers].map(({ userId }) => userId);

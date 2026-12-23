@@ -38,6 +38,7 @@ const missed = makeNotificationPayload({
 function wrapper({ children }: { children: ReactNode }) {
     return (
         <NotificationStoreProvider
+            userId="u1"
             initialNotifications={[held]}
             initialUnreadCount={1}
         >
@@ -142,4 +143,15 @@ describe("useNotificationStream", () => {
         expect(onNotifications).toHaveBeenCalledTimes(1);
         expect(result.current.unreadCount).toBe(2);
     });
+});
+
+it("names the page's user, and does not refresh once someone else is logged in", async () => {
+    const onOtherUser = jest.fn();
+    renderHook(() => useNotificationStream({ onOtherUser }), { wrapper });
+    expect(live.userIds()).toEqual(["u1"]);
+    act(() => live.emit("notification", missed));
+    act(() => live.otherUser());
+    expect(onOtherUser).toHaveBeenCalledTimes(1);
+    await wait(60_000);
+    expect(mockRefresh).not.toHaveBeenCalled();
 });

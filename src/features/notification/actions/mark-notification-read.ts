@@ -25,6 +25,12 @@ export async function markNotificationReadAction(
     }
 
     const recipientId = session.user.id;
+    if (validated.data.userId !== recipientId) {
+        return {
+            success: false,
+            error: "Someone else is logged in on this browser now",
+        };
+    }
 
     try {
         // Scoping the update by recipientId makes a foreign notification a no-op, not an error

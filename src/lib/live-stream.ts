@@ -1,5 +1,5 @@
 import { takeLiveSlot } from "@/lib/live-slots";
-import { revokedFrameSchema } from "@/schemas/live";
+import { readyFrameSchema, revokedFrameSchema } from "@/schemas/live";
 
 /**
  * - `live`: the stream is open;
@@ -39,6 +39,10 @@ export interface LiveSubscriber {
      * were read after this moment, and may lack anything saved later.
      */
     onOpen?: () => void;
+    /** Who the page was opened as (see `usePageUser`). The bell says so. */
+    userId?: string;
+    /** Someone else is logged in on this browser now: the stream has ended. */
+    onOtherUser?: () => void;
 }
 
 /** A frame's data without when it was read, which differs every time. */
@@ -68,6 +72,9 @@ const MAX_RECONNECT_DELAY_MS = 60_000;
  * `HIDDEN_GRACE_MS`, and one opened in the background does not start. Every
  * connection opens with the current state, so nothing is lost meanwhile.
  *
+ * A connection carries whoever is logged in when it is made. Once that is not
+ * the page's user, the stream ends until a reload and none of it is passed on.
+ *
  * Use the `liveStream` below; the factory is for tests.
  */
 export function createLiveStream() {
@@ -90,6 +97,10 @@ export function createLiveStream() {
     let isUpdateQueued = false;
     /** Tells an attempt still waiting for its slot that it was replaced. */
     let attempt = 0;
+    /** The page's user; without a `userId`, whoever the first stream was for. */
+    let owner: string | null = null;
+    /** Someone else logged in: nothing opens a stream again. */
+    let hasEnded = false;
 
     const setStatus = (status: LiveStatus) => {
         for (const subscriber of [...subscribers]) {
@@ -142,6 +153,23 @@ export function createLiveStream() {
         timer = setTimeout(() => void open(), peekInterval);
     }
 
+    /** Whether the stream is for this page's user. Ends it when it is not. */
+    function checkOwner(event: MessageEvent<string>): boolean {
+        const ready = readyFrameSchema.safeParse(JSON.parse(event.data));
+        if (!ready.success) {
+            fail();
+            return false;
+        }
+        owner ??= ready.data.userId;
+        if (ready.data.userId === owner) return true;
+        hasEnded = true;
+        close();
+        isPeeking = false;
+        setStatus("offline");
+        for (const subscriber of [...subscribers]) subscriber.onOtherUser?.();
+        return false;
+    }
+
     function receive(name: LiveEvent, event: MessageEvent<string>): void {
         const current = source;
         try {
@@ -175,7 +203,7 @@ export function createLiveStream() {
     }
 
     async function open(): Promise<void> {
-        if (typeof EventSource === "undefined") {
+        if (hasEnded || typeof EventSource === "undefined") {
             setStatus("offline");
             return;
         }
@@ -202,12 +230,16 @@ export function createLiveStream() {
             awaited.add(OPENING_FRAME[subscriber.feed.kind]);
         }
 
-        opened.addEventListener("ready", () => {
-            if (source === opened && slot) setStatus("live");
+        // Until then it could be anyone's.
+        let isOwn = false;
+        opened.addEventListener("ready", (event: MessageEvent<string>) => {
+            if (source !== opened) return;
+            isOwn = checkOwner(event);
+            if (isOwn && slot) setStatus("live");
         });
         for (const name of LIVE_EVENTS) {
             opened.addEventListener(name, (event: MessageEvent<string>) => {
-                if (source === opened) receive(name, event);
+                if (source === opened && isOwn) receive(name, event);
             });
         }
         // The server ends every stream after a while to check access again.
@@ -234,6 +266,7 @@ export function createLiveStream() {
             return;
         }
         hiddenTimer = setTimeout(() => {
+            if (hasEnded) return;
             close();
             isPeeking = false;
             setStatus("connecting");
@@ -245,6 +278,8 @@ export function createLiveStream() {
         if (subscribers.size === 0) {
             close();
             isPeeking = false;
+            owner = null;
+            hasEnded = false;
             clearTimeout(hiddenTimer);
             document.removeEventListener("visibilitychange", handleVisibility);
             window.removeEventListener("online", openNow);
@@ -274,6 +309,11 @@ export function createLiveStream() {
         /** Returns the unsubscribe. Call it from an effect, never in render. */
         subscribe(subscriber: LiveSubscriber): () => void {
             subscribers.add(subscriber);
+            if (subscriber.userId && subscriber.userId !== owner) {
+                // Another user's page, opened without a page load.
+                owner = subscriber.userId;
+                hasEnded = false;
+            }
             hasNewSubscriber = true;
             queueUpdate();
             return () => {

@@ -102,7 +102,7 @@ describe("a stream that ends", () => {
         const onStatus = jest.fn();
         page()({ onStatus });
         await wait();
-        latest().emit("ready", {});
+        latest().ready();
         expect(onStatus).toHaveBeenLastCalledWith("live");
         latest().onerror?.();
         expect(onStatus).toHaveBeenLastCalledWith("offline");
@@ -132,7 +132,7 @@ describe("a stream that ends", () => {
             await wait();
             for (const delay of [2_000, 4_000, 8_000, 16_000]) {
                 const before = count();
-                latest().emit("ready", {});
+                latest().ready();
                 frames.forEach((name) => latest().emit(name, {}));
                 latest().onerror?.();
                 await wait(delay - 1);
@@ -253,7 +253,7 @@ describe("more visible windows than slots", () => {
         expect(open()).toHaveLength(LIVE_SLOTS + 1);
 
         // Not before everything has arrived.
-        latest().emit("ready", {});
+        latest().ready();
         latest().emit("inbox", {});
         expect(latest().isClosed).toBe(false);
         latest().emit("board", {});
@@ -272,7 +272,7 @@ describe("more visible windows than slots", () => {
         leave[0]?.();
         await wait();
         await wait(PEEK_INTERVAL_MS);
-        latest().emit("ready", {});
+        latest().ready();
         latest().emit("inbox", {});
         expect(open()).toHaveLength(LIVE_SLOTS);
         expect(onStatus).toHaveBeenLastCalledWith("live");
@@ -300,5 +300,141 @@ describe("more visible windows than slots", () => {
         expect(await answer("a")).toBe(MAX_PEEK_INTERVAL_MS);
         expect(await answer("b")).toBe(PEEK_INTERVAL_MS);
         expect(MAX_PEEK_INTERVAL_MS).toBeLessThanOrEqual(10_000);
+    });
+});
+
+describe("after someone else logs in on this browser", () => {
+    /** A page opened by "u1", with a listener for every kind of frame. */
+    async function opened() {
+        const subscribe = page();
+        const frame = jest.fn();
+        const onStatus = jest.fn();
+        const onOtherUser = jest.fn();
+        subscribe({
+            userId: "u1",
+            on: {
+                inbox: frame,
+                notification: frame,
+                role: frame,
+                board: frame,
+                tasks: frame,
+                "catch-up": frame,
+                activity: frame,
+                revoked: frame,
+            },
+            onStatus,
+            onOtherUser,
+        });
+        await wait();
+        return { subscribe, frame, onStatus, onOtherUser };
+    }
+    const sendAll = (source: FakeEventSource) => {
+        for (const name of ["inbox", "notification", "role", "board"])
+            source.deliver(name, {});
+        for (const name of ["tasks", "catch-up", "activity"])
+            source.deliver(name, {});
+        source.deliver("revoked", { workspaceId: "w1" });
+    };
+
+    it.each(["renew", "error", "first connection"])(
+        "passes on nothing of theirs and stays closed (%s)",
+        async (how) => {
+            const { subscribe, frame, onStatus, onOtherUser } = await opened();
+            if (how !== "first connection") {
+                latest().emit("inbox", {});
+                if (how === "renew") latest().emit("renew", {});
+                else latest().onerror?.();
+                await wait(2_000);
+                expect(count()).toBe(2);
+            }
+            frame.mockClear();
+
+            const theirs = latest();
+            theirs.ready("u2");
+            sendAll(theirs);
+            expect(frame).not.toHaveBeenCalled();
+            expect(theirs.isClosed).toBe(true);
+            expect(onOtherUser).toHaveBeenCalledTimes(1);
+
+            // Nothing that reopens a stream does.
+            const before = count();
+            theirs.deliver("renew", {});
+            theirs.onerror?.();
+            window.dispatchEvent(new Event("online"));
+            setHidden(true);
+            await wait(HIDDEN_GRACE_MS);
+            setHidden(false);
+            const late = jest.fn();
+            subscribe({ feed: board, onStatus: late });
+            await wait(120_000);
+            expect(count()).toBe(before);
+            expect(fakeLocks.held.size).toBe(0);
+            expect(onStatus).toHaveBeenLastCalledWith("offline");
+            expect(late).toHaveBeenLastCalledWith("offline");
+            expect(onOtherUser).toHaveBeenCalledTimes(1);
+        },
+    );
+
+    it("stops asking without a slot too", async () => {
+        for (let i = 0; i < LIVE_SLOTS; i += 1) page()();
+        const { frame } = await opened();
+        latest().emit("inbox", {});
+        await wait(PEEK_INTERVAL_MS);
+        frame.mockClear();
+        latest().ready("u2");
+        sendAll(latest());
+        const before = count();
+        await wait(120_000);
+        expect(count()).toBe(before);
+        expect(frame).not.toHaveBeenCalled();
+        expect(fakeLocks.held.size).toBe(LIVE_SLOTS);
+    });
+
+    it("passes on nothing before it knows whose stream it is", async () => {
+        const { frame } = await opened();
+        sendAll(latest());
+        expect(frame).not.toHaveBeenCalled();
+    });
+
+    it("remembers whose stream it was when no subscriber says", async () => {
+        const inbox = jest.fn();
+        page()({ on: { inbox } });
+        await wait();
+        latest().emit("inbox", {});
+        latest().emit("renew", {});
+        await wait();
+        latest().ready("u2");
+        latest().emit("inbox", {});
+        expect(inbox).toHaveBeenCalledTimes(1);
+    });
+
+    it("carries on when the same person signs in again", async () => {
+        const { frame, onStatus, onOtherUser } = await opened();
+        latest().emit("inbox", {});
+        // Signed out: refused until they are back.
+        latest().onerror?.();
+        await wait(2_000);
+        latest().onerror?.();
+        await wait(4_000);
+        frame.mockClear();
+        latest().ready("u1");
+        latest().emit("inbox", {});
+        expect(frame).toHaveBeenCalledTimes(1);
+        expect(onStatus).toHaveBeenLastCalledWith("live");
+        expect(onOtherUser).not.toHaveBeenCalled();
+    });
+
+    it("starts for a page the new person opened without a reload", async () => {
+        const subscribe = page();
+        const leave = subscribe({ userId: "u1" });
+        await wait();
+        latest().ready("u2");
+        leave();
+        const inbox = jest.fn();
+        subscribe({ userId: "u2", on: { inbox } });
+        await wait();
+        latest().ready("u2");
+        latest().emit("inbox", {});
+        expect(inbox).toHaveBeenCalledTimes(1);
     });
 });

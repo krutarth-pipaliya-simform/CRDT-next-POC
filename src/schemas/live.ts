@@ -10,6 +10,9 @@ export const liveQuerySchema = z.object({
     activity: workspaceIdParam,
 });
 
+/** The `ready` frame, always first: whose stream this is. */
+export const readyFrameSchema = z.object({ userId: z.string().min(1) });
+
 /** The `revoked` frame: the reader can no longer open this workspace. */
 export const revokedFrameSchema = z.object({
     workspaceId: z.string().min(1),
