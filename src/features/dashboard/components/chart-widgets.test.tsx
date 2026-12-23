@@ -10,6 +10,7 @@ import {
     StatusDonut,
 } from "@/features/dashboard/components/chart-widgets";
 import type { EChartProps } from "@/features/dashboard/components/echart";
+import { readChartPalette } from "@/features/dashboard/lib/chart-theme";
 import type { ActivityPoint, StatusSlice } from "@/features/dashboard/types";
 
 let drawn: EChartProps | undefined;
@@ -107,6 +108,13 @@ describe("ActivityChart", () => {
             return `${String(color)} ${String(type)}`;
         });
         expect(new Set(looks).size).toBe(4);
+
+        // Switched off must look dimmer, not brighter, than switched on.
+        const { open } = readChartPalette("light");
+        expect(drawn?.option.legend).toMatchObject({
+            inactiveColor: open,
+            lineStyle: { inactiveColor: open },
+        });
 
         // Without a plot, the only dashed strokes left are the legend's.
         const { chart, holder } = draw(

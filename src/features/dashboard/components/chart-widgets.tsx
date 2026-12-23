@@ -25,7 +25,7 @@ import { EChart } from "./echart";
 
 /**
  * Every widget here is drawn on the analytics night band. Counts are not
- * people, so the series use lime, paper, neutrals and one blue from
+ * people, so the series use lime, paper and neutrals from
  * `readChartPalette()` and never a presence hue.
  */
 
@@ -192,6 +192,8 @@ export function ActivityChart({ points }: ActivityChartProps) {
                 // Draws each line's own pattern, without its point marker.
                 icon: undefined,
                 itemStyle: { opacity: 0 },
+                inactiveColor: palette.open,
+                lineStyle: { inactiveColor: palette.open },
                 itemWidth: 24,
                 itemHeight: 3,
             },
