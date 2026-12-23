@@ -176,6 +176,7 @@ describe("consumePasswordResetToken", () => {
         record();
         db.verificationToken.deleteMany.mockResolvedValue({ count: 1 });
         db.user.findUnique.mockResolvedValue(null);
+        db.user.findMany.mockResolvedValue([]);
 
         await expect(consumePasswordResetToken("raw", "hash")).resolves.toEqual(
             { success: false, error: INVALID },
