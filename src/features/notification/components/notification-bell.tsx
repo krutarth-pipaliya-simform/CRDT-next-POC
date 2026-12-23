@@ -23,9 +23,11 @@ import { useNotificationStream } from "../hooks/use-notification-stream";
 import { useNotificationStore } from "../stores/notification-store-provider";
 import type { NotificationPayload } from "../types";
 
+const OTHER_USER_TOAST = "other-user";
+
 function sayOtherUser(): void {
     toast("Someone else is logged in on this browser now", {
-        id: "other-user",
+        id: OTHER_USER_TOAST,
         description:
             "Live updates and saving from this page have stopped. Copy what you need, then reload the page.",
         duration: Infinity,
@@ -87,6 +89,9 @@ export function NotificationBell({ muted = false }: NotificationBellProps) {
         onNotifications: handleIncoming,
         onOtherUser: sayOtherUser,
     });
+
+    // The toaster outlives this page; the notice is only about this page.
+    useEffect(() => () => void toast.dismiss(OTHER_USER_TOAST), []);
 
     // It is also on every signed-in page, so it is where a push subscription
     // left behind by another account's expired session gets dropped.

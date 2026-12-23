@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { pageUserIdSchema } from "./page-user";
+
 export const MESSAGE_MAX_LENGTH = 2000;
 
 /** One shared file per message is capped at this size (FR-11). */
@@ -107,7 +109,7 @@ export const chatAttachmentSchema = z
 export const sendMessageSchema = z.object({
     workspaceId: z.string().min(1, "Workspace ID is required"),
     /** Who opened the page; refused when someone else is logged in by now. */
-    userId: z.string().min(1, "User ID is required"),
+    userId: pageUserIdSchema,
     /**
      * The message row's id, made by the sender (`createMessageId`) and reused
      * on every retry, so a message is stored once however often it is sent.
@@ -130,7 +132,7 @@ export const sendMessageSchema = z.object({
 export const markChatReadSchema = z.object({
     workspaceId: z.string().min(1, "Workspace ID is required"),
     /** Who opened the page; refused when someone else is logged in by now. */
-    userId: z.string().min(1, "User ID is required"),
+    userId: pageUserIdSchema,
     messageId: z.string().min(1, "Message ID is required"),
 });
 

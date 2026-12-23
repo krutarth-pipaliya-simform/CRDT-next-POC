@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { pageUserIdSchema } from "./page-user";
+
 export const DOCUMENT_TITLE_MAX = 100;
 const TITLE_TOO_LONG = `Title cannot exceed ${DOCUMENT_TITLE_MAX} characters`;
 
@@ -40,7 +42,7 @@ export const saveDocumentStateSchema = z.object({
     id: z.string().min(1, "Document ID is required"),
     workspaceId: z.string().min(1, "Workspace ID is required"),
     /** Who opened the page; refused when someone else is logged in by now. */
-    userId: z.string().min(1, "User ID is required"),
+    userId: pageUserIdSchema,
     // Whether it is a real Yjs update is checked by decoding it on save.
     contentBase64: z
         .string()
