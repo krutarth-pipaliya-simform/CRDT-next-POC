@@ -31,7 +31,9 @@ export const db = {
     notification: model(),
     activityEvent: model(),
     subscription: model(),
+    document: model(),
     $transaction: jest.fn(),
+    $queryRaw: jest.fn(),
 };
 
 export function resetDb(): void {
