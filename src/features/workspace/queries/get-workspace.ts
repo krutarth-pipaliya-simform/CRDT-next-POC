@@ -3,13 +3,18 @@ import { db } from "@/lib/db";
 
 import "server-only";
 
+/**
+ * A workspace with its documents, tasks and people, for anyone who can open
+ * it. Members' email addresses are only for admins, who manage members;
+ * everyone else gets `email: null`. Render people with `personLabel`.
+ */
 export async function getWorkspace(workspaceId: string) {
     const role = await getWorkspaceRole(workspaceId);
     if (!role) {
         return null;
     }
 
-    return db.workspace.findUnique({
+    const workspace = await db.workspace.findUnique({
         where: { id: workspaceId },
         include: {
             documents: {
@@ -37,4 +42,14 @@ export async function getWorkspace(workspaceId: string) {
             },
         },
     });
+    if (!workspace) return null;
+    if (role === "ADMIN") return workspace;
+
+    return {
+        ...workspace,
+        members: workspace.members.map((member) => ({
+            ...member,
+            user: { ...member.user, email: null },
+        })),
+    };
 }

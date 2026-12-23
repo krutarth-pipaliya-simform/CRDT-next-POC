@@ -13,11 +13,18 @@ function isHandler(value: unknown): value is Handler {
     return typeof value === "function";
 }
 
-function visit(path: string, sessionId?: string) {
+function visit(path: string, sessionId?: string, init?: { action: string }) {
     if (!isHandler(proxy)) throw new Error("proxy is not a function");
-    const request = Object.assign(new NextRequest(`http://app.test${path}`), {
-        auth: sessionId ? { user: { id: "u1" }, sessionId } : null,
-    });
+    const request = Object.assign(
+        new NextRequest(
+            `http://app.test${path}`,
+            init && {
+                method: "POST",
+                headers: { "next-action": init.action },
+            },
+        ),
+        { auth: sessionId ? { user: { id: "u1" }, sessionId } : null },
+    );
     return proxy(request);
 }
 
@@ -44,6 +51,35 @@ describe("the session header the service worker reads", () => {
     });
 });
 
+const location = (path: string, sessionId?: string) =>
+    visit(path, sessionId)?.headers.get("location");
+
+describe("return paths", () => {
+    it.each(["/login", "/register"])(
+        "sends a signed-in visitor of %s on to the return path",
+        (page) => {
+            expect(location(`${page}?callbackUrl=%2Finvite%2Fabc`, "s1")).toBe(
+                "http://app.test/invite/abc",
+            );
+        },
+    );
+
+    it.each(["", "?callbackUrl=%2F%2Fevil.example", "?callbackUrl=%2F%5Cevil"])(
+        "sends them to the dashboard for /login%s",
+        (query) => {
+            expect(location(`/login${query}`, "s1")).toBe(
+                "http://app.test/dashboard",
+            );
+        },
+    );
+
+    it("remembers where a signed-out visitor was going", () => {
+        expect(location("/invite/abc")).toBe(
+            "http://app.test/login?callbackUrl=%2Finvite%2Fabc",
+        );
+    });
+});
+
 describe("matcher", () => {
     const matcher = new RegExp(`^${config.matcher[0]}$`);
 
@@ -64,4 +100,15 @@ describe("matcher", () => {
             expect(matcher.test(path)).toBe(true);
         },
     );
+});
+
+describe("Server Actions", () => {
+    it.each([
+        ["/login", "s1"],
+        ["/register", "s1"],
+        ["/w1/tasks", undefined],
+    ])("never answers one from %s with a redirect", (path, sessionId) => {
+        const response = visit(path, sessionId, { action: "a1" });
+        expect(response?.headers.get("location") ?? null).toBeNull();
+    });
 });

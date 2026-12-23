@@ -2,6 +2,7 @@ import type { TaskPriority, TaskStatus } from "@prisma/client";
 
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
+import { personLabel } from "@/lib/person-label";
 import {
     RANGE_DAYS,
     UNASSIGNED,
@@ -112,8 +113,8 @@ function increment(
  * contributors and the task lines of the activity chart) to one assignee
  * (or unassigned work) and/or one priority. Documents, messages and members
  * have no assignee or priority, so they are never filtered.
- * "Completed" is derived from a DONE task's `updatedAt` — the schema has no
- * dedicated completion timestamp, so a later edit re-dates the completion.
+ * Completions are dated by `completedAt`, so editing a finished task does not
+ * move them.
  */
 export async function getWorkspaceAnalytics(
     workspaceId: string,
@@ -157,7 +158,7 @@ export async function getWorkspaceAnalytics(
                 status: true,
                 priority: true,
                 createdAt: true,
-                updatedAt: true,
+                completedAt: true,
                 assigneeId: true,
             },
         }),
@@ -177,7 +178,7 @@ export async function getWorkspaceAnalytics(
             select: {
                 id: true,
                 joinedAt: true,
-                user: { select: { name: true, email: true } },
+                user: { select: { id: true, name: true } },
             },
         }),
         db.task.count({ where: { workspaceId } }),
@@ -205,8 +206,14 @@ export async function getWorkspaceAnalytics(
             increment(buckets, task.createdAt, "tasksCreated");
         }
 
-        if (task.status === "DONE" && task.updatedAt >= since) {
-            increment(buckets, task.updatedAt, "tasksCompleted");
+        // An app version from before `completedAt` can reopen a task without
+        // clearing it, so the status must agree.
+        if (
+            task.status === "DONE" &&
+            task.completedAt &&
+            task.completedAt >= since
+        ) {
+            increment(buckets, task.completedAt, "tasksCompleted");
         }
 
         if (task.assigneeId) {
@@ -280,10 +287,7 @@ export async function getWorkspaceAnalytics(
             };
             return {
                 memberId: member.id,
-                name:
-                    member.user.name ??
-                    member.user.email?.split("@")[0] ??
-                    "Member",
+                name: personLabel(member.user),
                 assigned: stat.assigned,
                 completed: stat.completed,
             };
@@ -295,10 +299,7 @@ export async function getWorkspaceAnalytics(
     const assigneeOptions: AssigneeOption[] = members
         .map((member) => ({
             memberId: member.id,
-            name:
-                member.user.name ??
-                member.user.email?.split("@")[0] ??
-                "Member",
+            name: personLabel(member.user),
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
 

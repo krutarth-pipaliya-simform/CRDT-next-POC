@@ -30,3 +30,8 @@ export const activityPayloadSchema = z.object({
         })
         .nullable(),
 });
+
+/** The `catch-up` frame that opens every stream: the latest events. */
+export const activityCatchUpSchema = z.object({
+    events: z.array(activityPayloadSchema),
+});

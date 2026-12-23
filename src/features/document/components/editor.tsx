@@ -7,7 +7,6 @@ import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
 import Highlight from "@tiptap/extension-highlight";
 import Image from "@tiptap/extension-image";
-import Link from "@tiptap/extension-link";
 import Placeholder from "@tiptap/extension-placeholder";
 import Table from "@tiptap/extension-table";
 import TableCell from "@tiptap/extension-table-cell";
@@ -30,6 +29,8 @@ import { cn } from "@/lib/cn";
 import { getUserColor } from "@/lib/presence";
 
 import { useDocumentCollab } from "../hooks/use-document-collab";
+import { EditorLink } from "../lib/editor-link";
+import { caretScrollRoom, trackShortViewport } from "../lib/short-viewport";
 import { lowlight } from "../lib/syntax-highlighter";
 import type { DocumentDetail } from "../types";
 import { EditorBubbleMenu } from "./bubble-menu";
@@ -75,6 +76,7 @@ export function CollaborativeEditor({
         ydoc,
         provider,
         saveState,
+        saveError,
         lastSavedAt,
         collaborators,
         connectionStatus,
@@ -83,6 +85,7 @@ export function CollaborativeEditor({
         saveNow,
         isReadOnly,
         readOnlyReason,
+        isSignedOut,
         takeOverEditing,
     } = useDocumentCollab({
         documentId: document.id,
@@ -110,8 +113,9 @@ export function CollaborativeEditor({
             }),
             Underline,
             Highlight.configure({ multicolor: true }),
-            Link.configure({
+            EditorLink.configure({
                 openOnClick: false,
+                defaultProtocol: "https",
                 HTMLAttributes: {
                     rel: "noopener noreferrer nofollow",
                 },
@@ -224,6 +228,12 @@ export function CollaborativeEditor({
             shouldRerenderOnTransaction: false,
             editable: !isReadOnly,
             editorProps: {
+                // The site header, the toolbar and, in a table, its controls
+                // stick over the top of the page (down to 209px); keep the
+                // line being edited clear of them. On a short viewport they
+                // do not stick, and the room shrinks to match.
+                scrollThreshold: caretScrollRoom(0),
+                scrollMargin: caretScrollRoom(5),
                 attributes: {
                     class: "min-h-[500px] max-w-none px-5 pt-14 pb-12 text-paddock-ink sm:px-16 sm:pt-16 sm:pb-14",
                 },
@@ -231,6 +241,8 @@ export function CollaborativeEditor({
         },
         [ydoc, provider],
     );
+
+    useEffect(() => trackShortViewport(), []);
 
     // Keep editor editable state in sync when multi-session lock changes
     useEffect(() => {
@@ -263,7 +275,7 @@ export function CollaborativeEditor({
 
                 <div className="min-w-0 flex-[1_1_20rem]">
                     <DocumentTitle
-                        initialTitle={title}
+                        title={title}
                         onTitleChange={setTitle}
                         disabled={isReadOnly}
                     />
@@ -275,10 +287,12 @@ export function CollaborativeEditor({
                         currentUserId={currentUser.id}
                         connectionStatus={connectionStatus}
                         isReadOnly={isReadOnly}
+                        isEnded={isSignedOut || readOnlyReason === "no_access"}
                     />
 
                     <SaveStatusIndicator
                         saveState={saveState}
+                        saveError={saveError}
                         lastSavedAt={lastSavedAt}
                         onSaveNow={saveNow}
                         isReadOnly={isReadOnly}
@@ -297,10 +311,10 @@ export function CollaborativeEditor({
             </section>
 
             {/* Read-Only Multi-Session Notification Banner */}
-            {isReadOnly && (
+            {(isReadOnly || isSignedOut) && (
                 <div className={cn(PAGE_CONTAINER, "mt-3")}>
                     <ReadOnlyBanner
-                        reason={readOnlyReason}
+                        reason={isSignedOut ? "signed_out" : readOnlyReason}
                         onTakeOverEditing={takeOverEditing}
                     />
                 </div>
@@ -310,8 +324,11 @@ export function CollaborativeEditor({
                 <ContourBackground pattern="band" />
 
                 {/* The toolbar floats over the top edge of the canvas and
-                    sticks below the site header (81px) while you scroll. */}
-                <div className="sticky top-[5.5625rem] z-20 -mb-6 flex flex-col items-center gap-2">
+                    sticks below the site header (81px) while you scroll, except
+                    on a short viewport, where both would hide the text. There
+                    it sticks (at the top) only while focus is inside it, so
+                    the link field does not leave with the page. */}
+                <div className="sticky top-[5.5625rem] z-20 -mb-6 flex flex-col items-center gap-2 short-viewport:top-2 short-viewport:not-focus-within:relative short-viewport:not-focus-within:top-auto">
                     <EditorToolbar
                         editor={editor}
                         onOpenImageDialog={() => setIsImageDialogOpen(true)}
@@ -345,7 +362,11 @@ export function CollaborativeEditor({
                         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1.5 pt-3.5 text-[0.8125rem] text-paddock-subtle">
                             <span>
                                 {isReadOnly
-                                    ? "Read-only mode (spectating live changes)"
+                                    ? readOnlyReason === "deleted" ||
+                                      readOnlyReason === "no_edit_access" ||
+                                      readOnlyReason === "no_access"
+                                        ? "Editing has ended; your text is still here to copy"
+                                        : "Read-only mode (spectating live changes)"
                                     : "Markdown shortcuts and slash commands work here"}
                             </span>
                             <DocumentStats editor={editor} />

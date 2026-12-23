@@ -7,7 +7,9 @@ import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
 import { moveTaskSchema } from "@/schemas/task";
 
+import { completedAtFor } from "../lib/completed-at";
 import { notifyTaskChange } from "../lib/notify-task-change";
+import { taskAssigneeInclude, toBoardTask } from "../lib/task-select";
 
 export type MoveTaskResult =
     { success: true } | { success: false; error: string };
@@ -34,6 +36,7 @@ export async function moveTaskAction(input: unknown): Promise<MoveTaskResult> {
             id: true,
             workspaceId: true,
             status: true,
+            completedAt: true,
             assignee: { select: { userId: true } },
         },
     });
@@ -53,25 +56,16 @@ export async function moveTaskAction(input: unknown): Promise<MoveTaskResult> {
     try {
         const moved = await db.task.update({
             where: { id: taskId },
-            data: { status, position },
-            include: {
-                assignee: {
-                    include: {
-                        user: {
-                            select: {
-                                id: true,
-                                name: true,
-                                email: true,
-                                image: true,
-                            },
-                        },
-                    },
-                },
+            data: {
+                status,
+                position,
+                completedAt: completedAtFor(status, task),
             },
+            include: taskAssigneeInclude,
         });
 
         await notifyTaskChange({
-            task: moved,
+            task: toBoardTask(moved),
             previousStatus: task.status,
             previousAssigneeUserId: task.assignee?.userId ?? null,
             actorId: session.user.id,

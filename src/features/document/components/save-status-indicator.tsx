@@ -17,6 +17,8 @@ import type { SaveState } from "../types";
 
 export interface SaveStatusIndicatorProps {
     saveState: SaveState;
+    /** Why the save failed, shown next to the Retry button. */
+    saveError?: string | null;
     lastSavedAt: Date | null;
     onSaveNow?: () => void;
     isReadOnly?: boolean;
@@ -60,6 +62,7 @@ const ICON = "size-[0.8125rem]";
  */
 export function SaveStatusIndicator({
     saveState,
+    saveError = null,
     lastSavedAt,
     onSaveNow,
     isReadOnly = false,
@@ -97,7 +100,7 @@ export function SaveStatusIndicator({
             <div
                 role="status"
                 aria-live="assertive"
-                className="flex items-center gap-2"
+                className="flex flex-wrap items-center gap-2"
             >
                 <StatusPill
                     tone="danger"
@@ -105,6 +108,11 @@ export function SaveStatusIndicator({
                 >
                     Save failed
                 </StatusPill>
+                {saveError ? (
+                    <span className="max-w-[20rem] text-[0.8125rem] text-paddock-danger">
+                        {saveError}
+                    </span>
+                ) : null}
                 {onSaveNow ? (
                     <button
                         type="button"

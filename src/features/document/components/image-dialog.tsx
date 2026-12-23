@@ -17,12 +17,13 @@ import { PillTabs, pillTabIds } from "@/components/paddock/pill-tabs";
 import { cn } from "@/lib/cn";
 
 import { uploadDocumentImageAction } from "../actions/upload-document-image";
+import { normalizeImageUrl } from "../lib/editor-urls";
 
 export interface ImageDialogProps {
     open: boolean;
     onClose: () => void;
     onInsert: (data: { src: string; alt?: string }) => void;
-    workspaceId?: string;
+    workspaceId: string;
 }
 
 type TabMode = "upload" | "url";
@@ -123,46 +124,36 @@ export function ImageDialog({
         setError(null);
 
         if (tab === "upload") {
-            if (!selectedFile && !previewUrl) {
+            if (!selectedFile) {
                 setError("Please select an image file to upload");
                 return;
             }
 
             setIsUploading(true);
 
-            // Attempt server upload if workspaceId and selectedFile exist
-            if (workspaceId && selectedFile) {
-                try {
-                    const formData = new FormData();
-                    formData.append("file", selectedFile);
-                    formData.append("workspaceId", workspaceId);
+            try {
+                const formData = new FormData();
+                formData.append("file", selectedFile);
+                formData.append("workspaceId", workspaceId);
 
-                    const res = await uploadDocumentImageAction(formData);
-                    if (res.success) {
-                        onInsert({
-                            src: res.data.url,
-                            alt: alt.trim() || selectedFile.name,
-                        });
-                        handleClose();
-                        return;
-                    }
-                } catch {
-                    // Fall back to data URL
+                const res = await uploadDocumentImageAction(formData);
+                if (res.success) {
+                    onInsert({
+                        src: res.data.url,
+                        alt: alt.trim() || selectedFile.name,
+                    });
+                    handleClose();
+                    return;
                 }
+                setError(res.error);
+            } catch {
+                setError(
+                    "The image could not be uploaded. Check your connection and try again.",
+                );
             }
-
-            // Fallback to data URL
-            if (previewUrl) {
-                onInsert({
-                    src: previewUrl,
-                    alt: alt.trim() || selectedFile?.name || undefined,
-                });
-                handleClose();
-                return;
-            }
-
+            // Never fall back to a data URL: it would put the whole file in
+            // the document, and so in every save.
             setIsUploading(false);
-            setError("Failed to process image. Please try again.");
         } else {
             // URL Mode
             if (!url || url.trim().length === 0) {
@@ -170,8 +161,16 @@ export function ImageDialog({
                 return;
             }
 
+            const src = normalizeImageUrl(url);
+            if (!src) {
+                setError(
+                    "That is not an image address. It should look like https://example.com/image.png.",
+                );
+                return;
+            }
+
             onInsert({
-                src: url.trim(),
+                src,
                 alt: alt.trim() || undefined,
             });
             handleClose();
@@ -306,6 +305,7 @@ export function ImageDialog({
                                         onClick={() => {
                                             setSelectedFile(null);
                                             setPreviewUrl(null);
+                                            setError(null);
                                             if (fileInputRef.current) {
                                                 fileInputRef.current.value = "";
                                             }

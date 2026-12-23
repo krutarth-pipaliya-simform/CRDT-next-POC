@@ -67,6 +67,8 @@ const SCREEN_READER_INSTRUCTIONS = {
         "Press Space to pick up the task. Use the arrow keys to move it, then press Space or Enter to drop it, or Escape to cancel. Press Enter to open the task.",
 };
 
+const READ_ONLY_INSTRUCTIONS = { draggable: "Press Enter to open the task." };
+
 export function KanbanBoard(props: KanbanBoardProps) {
     return (
         <BoardStoreProvider initialTasks={props.initialTasks}>
@@ -366,7 +368,11 @@ function BoardView({
                 eyebrow={eyebrow}
                 serif="The"
                 heavy="Board"
-                description="Drag a card to move it. Everyone on the board sees the move as it happens."
+                description={
+                    canEdit
+                        ? "Drag a card to move it. Everyone on the board sees the move as it happens."
+                        : "Open a card to read it. Moves show up here as members make them."
+                }
                 action={<BoardToolbar canEdit={canEdit} />}
             />
 
@@ -383,9 +389,9 @@ function BoardView({
                                     No tasks on the board yet
                                 </p>
                                 <p className="m-0 mt-3 text-paddock-subtle">
-                                    Create your first task to start organising
-                                    deliverables, priorities and workflow
-                                    stages.
+                                    {canEdit
+                                        ? "Create your first task to start organising deliverables, priorities and workflow stages."
+                                        : "Tasks show up here when members create them."}
                                 </p>
                             </div>
                             {canEdit ? (
@@ -413,7 +419,9 @@ function BoardView({
                     }}
                     accessibility={{
                         announcements,
-                        screenReaderInstructions: SCREEN_READER_INSTRUCTIONS,
+                        screenReaderInstructions: canEdit
+                            ? SCREEN_READER_INSTRUCTIONS
+                            : READ_ONLY_INSTRUCTIONS,
                     }}
                     onDragStart={handleDragStart}
                     onDragOver={handleDragOver}

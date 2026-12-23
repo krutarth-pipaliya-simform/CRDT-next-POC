@@ -24,6 +24,8 @@ declare module "next-auth/jwt" {
         userCheckedAt?: number;
         /** Random id given at sign-in; see `Session.sessionId`. */
         sessionId?: string;
+        /** When this sign-in began (ms epoch); see `sign-out-marker.ts`. */
+        signedInAt?: number;
     }
 }
 
@@ -33,5 +35,7 @@ declare module "@auth/core/jwt" {
         userCheckedAt?: number;
         /** Random id given at sign-in; see `Session.sessionId`. */
         sessionId?: string;
+        /** When this sign-in began (ms epoch); see `sign-out-marker.ts`. */
+        signedInAt?: number;
     }
 }

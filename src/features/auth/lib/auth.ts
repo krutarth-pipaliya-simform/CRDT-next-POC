@@ -1,14 +1,17 @@
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import bcrypt from "bcryptjs";
 import NextAuth from "next-auth";
+import { decode } from "next-auth/jwt";
 import Credentials from "next-auth/providers/credentials";
 import GitHub from "next-auth/providers/github";
 import Google from "next-auth/providers/google";
 
+import { findUserByEmail } from "@/features/auth/lib/find-user";
 import { db } from "@/lib/db";
 import { loginSchema } from "@/schemas/auth";
 
 import { sessionIdOf, startSession } from "./session-id";
+import { beginSignIn, isSignedOut, markSignedOut } from "./sign-out-marker";
 
 /**
  * How long a session may go between checks that its user still exists. A JWT
@@ -20,7 +23,16 @@ const USER_RECHECK_MS = 60_000;
 type SessionUserCheck = "exists" | "gone" | "unknown";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
-    adapter: PrismaAdapter(db),
+    adapter: {
+        ...PrismaAdapter(db),
+        // Links a Google or GitHub sign-in to the account with that address
+        // whatever its letter case. Auth.js lower-cases the provider's address
+        // before asking, and before creating a new user.
+        async getUserByEmail(email) {
+            const user = await findUserByEmail(email);
+            return user?.email ? { ...user, email: user.email } : null;
+        },
+    },
     pages: {
         signIn: "/login",
     },
@@ -53,15 +65,28 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                 }
 
                 const { email, password } = validated.data;
-                const user = await db.user.findUnique({
-                    where: { email },
-                });
+                // As typed: it tells apart two old accounts whose addresses
+                // differ only by letter case (see `findUserByEmail`).
+                const user = await findUserByEmail(
+                    typeof credentials.email === "string"
+                        ? credentials.email
+                        : email,
+                );
 
-                if (!user || !user.password) {
+                if (!user) {
                     return null;
                 }
 
-                const isValid = await bcrypt.compare(password, user.password);
+                // The only place that needs the hash, so it is read only here.
+                const stored = await db.user.findUnique({
+                    where: { id: user.id },
+                    select: { password: true },
+                });
+                if (!stored?.password) {
+                    return null;
+                }
+
+                const isValid = await bcrypt.compare(password, stored.password);
 
                 if (!isValid) {
                     return null;
@@ -78,10 +103,26 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     session: {
         strategy: "jwt",
     },
+    jwt: {
+        // Auth.js also reads the cookie without the `jwt` callback: an OAuth
+        // sign-in links the new account to the user it names. A signed-out
+        // session therefore decodes to a token that names nobody.
+        async decode(params) {
+            const token = await decode(params);
+            return token && (await isSignedOut(token)) ? {} : token;
+        },
+    },
     callbacks: {
         async jwt({ token, user }) {
             if (user?.id) {
+                token.signedInAt = await beginSignIn();
                 return startSession(token, user.id);
+            }
+
+            // A late response can bring back the cookie of a session that
+            // signed out; it must not count, wherever the session is read.
+            if (await isSignedOut(token)) {
+                return null;
             }
 
             const userId = token.id ?? token.sub;
@@ -130,6 +171,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                 }
             }
             return session;
+        },
+    },
+    events: {
+        // Runs on every sign-out, before the session cookie is cleared.
+        async signOut(message) {
+            await markSignedOut("token" in message ? message.token : null);
         },
     },
 });

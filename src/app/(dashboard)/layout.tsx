@@ -21,7 +21,7 @@ export default async function DashboardLayout({
     // page's activity feed are siblings, so it has to sit above both.
     return (
         <NotificationInboxProvider>
-            <div className="flex flex-col min-h-full w-full max-w-full overflow-x-hidden">
+            <div className="flex flex-col min-h-full w-full max-w-full overflow-x-clip">
                 <SentryScope userId={session?.user?.id} />
                 {session?.user?.id && session.sessionId ? (
                     <PwaSession
@@ -30,7 +30,7 @@ export default async function DashboardLayout({
                     />
                 ) : null}
                 <SiteHeader />
-                <div className="dashboard-layout flex-1 w-full max-w-full overflow-x-hidden min-w-0">
+                <div className="dashboard-layout flex-1 w-full max-w-full overflow-x-clip min-w-0">
                     {children}
                 </div>
             </div>

@@ -27,9 +27,14 @@ export interface EChartProps {
     /**
      * Export (FR-18): when given, PNG and CSV download buttons sit above the
      * chart. `title` names the files and the buttons; `csv` is the chart's
-     * data as a table.
+     * data as a table. The PNG is the chart as drawn, unless `png` gives a
+     * version to draw for the file, for a chart whose key is HTML beside it.
      */
-    exportable?: { title: string; csv: CsvTable };
+    exportable?: {
+        title: string;
+        csv: CsvTable;
+        png?: { option: EChartsOption; width: number; height: number };
+    };
 }
 
 /**
@@ -93,16 +98,34 @@ export function EChart({
         chartRef.current.setOption(option, true);
     }, [option, ready]);
 
-    const exportPng = () => {
+    const exportPng = async () => {
         const chart = chartRef.current;
         if (!chart || !exportable) return;
         // The canvas is transparent; paint the card colour behind it so the
         // image matches what is on screen.
-        const url = chart.getDataURL({
-            type: "png",
-            pixelRatio: 2,
-            backgroundColor: readChartPalette().surface,
-        });
+        const toPng = (source: ECharts) =>
+            source.getDataURL({
+                type: "png",
+                pixelRatio: 2,
+                backgroundColor: readChartPalette().surface,
+            });
+
+        let url: string;
+        if (exportable.png) {
+            const { option: pngOption, width, height } = exportable.png;
+            const echarts = await import("echarts");
+            const offscreen = echarts.init(
+                document.createElement("div"),
+                undefined,
+                { renderer: "canvas", width, height },
+            );
+            // Without this the image would catch the first animation frame.
+            offscreen.setOption({ ...pngOption, animation: false });
+            url = toPng(offscreen);
+            offscreen.dispose();
+        } else {
+            url = toPng(chart);
+        }
         downloadFile(exportFileName(exportable.title, "png"), url);
     };
 

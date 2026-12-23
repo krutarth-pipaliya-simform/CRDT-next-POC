@@ -9,9 +9,9 @@ import type { PaddockPerson } from "@/components/paddock/paddock-presence";
  * cyan). Change an id and check the hues stay distinct.
  */
 export const DEMO_PEOPLE = {
-    ama: { id: "landing-ama-2", name: "Ama" },
-    ravi: { id: "landing-ravi-0", name: "Ravi" },
-    jonna: { id: "landing-jonna-1", name: "Jonna" },
+    ama: { id: "landing-ama-6", name: "Ama" },
+    ravi: { id: "landing-ravi-4", name: "Ravi" },
+    jonna: { id: "landing-jonna-5", name: "Jonna" },
 } satisfies Record<string, PaddockPerson>;
 
 export const DEMO_TRIO: PaddockPerson[] = [

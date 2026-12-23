@@ -25,6 +25,7 @@ function task(overrides: {
         position: 1,
         dueDate: null,
         clientKey: null,
+        completedAt: null,
         workspaceId: "w1",
         assigneeId: assigneeUserId ? "m1" : null,
         createdAt: new Date(0),
@@ -32,14 +33,10 @@ function task(overrides: {
         assignee: assigneeUserId
             ? {
                   id: "m1",
-                  workspaceId: "w1",
                   userId: assigneeUserId,
-                  role: "MEMBER",
-                  joinedAt: new Date(0),
                   user: {
                       id: assigneeUserId,
                       name: "N",
-                      email: null,
                       image: null,
                   },
               }

@@ -20,6 +20,7 @@ import {
     requestReplay,
 } from "@/features/pwa/lib/worker-client";
 import { createUuid } from "@/lib/create-uuid";
+import { DUE_DATE_MAX, DUE_DATE_MIN } from "@/lib/due-date";
 import {
     taskPrioritySchema,
     taskStatusSchema,
@@ -262,6 +263,8 @@ export function CreateTaskDialog({
                         defaultValue={state.typed.dueDate}
                         type="date"
                         label="Due date"
+                        min={DUE_DATE_MIN}
+                        max={DUE_DATE_MAX}
                         className="cursor-pointer"
                     />
                 </div>

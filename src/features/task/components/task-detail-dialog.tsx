@@ -14,6 +14,12 @@ import {
 } from "@/components/paddock/paddock-field";
 import { PriorityLabel, StatusPill } from "@/components/paddock/paddock-pills";
 import { settleAction } from "@/features/pwa/lib/action-failure";
+import {
+    DUE_DATE_MAX,
+    DUE_DATE_MIN,
+    formatDueDate,
+    toDueDateInputValue,
+} from "@/lib/due-date";
 import { taskPrioritySchema, taskStatusSchema } from "@/schemas/task";
 
 import { deleteTaskAction } from "../actions/delete-task";
@@ -61,9 +67,17 @@ function TaskDetailForm({
     const [assigneeId, setAssigneeId] = useState<string | null>(
         task.assigneeId,
     );
-    const [dueDate, setDueDate] = useState<string>(
-        task.dueDate ? new Date(task.dueDate).toISOString().split("T")[0] : "",
-    );
+    const storedDueDate = toDueDateInputValue(task.dueDate);
+    // Null until edited: only an edited date is saved.
+    const [editedDueDate, setEditedDueDate] = useState<string | null>(null);
+    const dueDate = editedDueDate ?? storedDueDate;
+    // The field is blank for a stored date it cannot show, so say what is
+    // stored and offer to remove it: a blank field cannot be cleared.
+    const unshownDueDate =
+        task.dueDate && !storedDueDate && !dueDate
+            ? formatDueDate(task.dueDate)
+            : null;
+    const removesDueDate = editedDueDate === "";
     const [isDeleting, setIsDeleting] = useState(false);
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
@@ -75,7 +89,9 @@ function TaskDetailForm({
             formData.set("status", status);
             formData.set("priority", priority);
             formData.set("assigneeId", assigneeId ?? "");
-            formData.set("dueDate", dueDate);
+            if (editedDueDate !== null) {
+                formData.set("dueDate", editedDueDate);
+            }
 
             const result = await settleAction(updateTaskAction(formData));
             if (!result.success) {
@@ -110,16 +126,7 @@ function TaskDetailForm({
         }
     }
 
-    const assignee = task.assignee?.user
-        ? {
-              id: task.assignee.user.id,
-              name:
-                  task.assignee.user.name ||
-                  task.assignee.user.email ||
-                  "Member",
-              image: task.assignee.user.image,
-          }
-        : null;
+    const assignee = task.assignee?.user ?? null;
 
     return (
         <form action={formAction} className="flex flex-col">
@@ -237,19 +244,44 @@ function TaskDetailForm({
                 )}
 
                 {canEdit ? (
-                    <PaddockInput
-                        id="detail-due-date"
-                        type="date"
-                        label="Due date"
-                        value={dueDate}
-                        onChange={(e) => setDueDate(e.target.value)}
-                        className="cursor-pointer"
-                    />
+                    <div className="flex flex-col items-start gap-1.5">
+                        <PaddockInput
+                            id="detail-due-date"
+                            type="date"
+                            label="Due date"
+                            min={DUE_DATE_MIN}
+                            max={DUE_DATE_MAX}
+                            value={dueDate}
+                            onChange={(e) => setEditedDueDate(e.target.value)}
+                            className="cursor-pointer"
+                            wrapperClassName="w-full"
+                            hint={
+                                unshownDueDate
+                                    ? removesDueDate
+                                        ? `${unshownDueDate} will be removed when you save.`
+                                        : `Saved as ${unshownDueDate}, which this field cannot show. Pick a new date or remove it.`
+                                    : undefined
+                            }
+                        />
+                        {unshownDueDate ? (
+                            <PaddockButton
+                                variant="outline"
+                                voice="plain"
+                                size="sm"
+                                aria-describedby="detail-due-date-hint"
+                                onClick={() =>
+                                    setEditedDueDate(removesDueDate ? null : "")
+                                }
+                            >
+                                {removesDueDate ? "Keep date" : "Remove date"}
+                            </PaddockButton>
+                        ) : null}
+                    </div>
                 ) : (
                     <TaskField label="Due date">
                         <span className="paddock-mono text-sm">
                             {task.dueDate
-                                ? new Date(task.dueDate).toLocaleDateString()
+                                ? formatDueDate(task.dueDate)
                                 : "None"}
                         </span>
                     </TaskField>

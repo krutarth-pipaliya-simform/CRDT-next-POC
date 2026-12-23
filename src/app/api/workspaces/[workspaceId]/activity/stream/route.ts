@@ -1,4 +1,5 @@
 import { auth } from "@/features/auth/lib/auth";
+import { getActivityEventsForUser } from "@/features/activity/queries/get-activity-events";
 import type { ActivityPayload } from "@/features/activity/types";
 import { getWorkspaceRoleForUser } from "@/features/workspace/lib/rbac";
 import { activityBus } from "@/lib/activity-bus";
@@ -17,6 +18,9 @@ export const maxDuration = 300;
  * Access is checked when the stream opens and again on every heartbeat: a
  * member removed from a private workspace gets a `revoked` frame and the
  * stream closes within one interval.
+ *
+ * Every connection starts with a `catch-up` frame holding the latest events,
+ * so what happened while the client had no stream is not lost.
  */
 export async function GET(
     request: Request,
@@ -40,6 +44,11 @@ export async function GET(
             activityBus.subscribe(workspaceId, (payload: ActivityPayload) =>
                 channel.send("activity", payload),
             ),
+        catchUp: async (channel) => {
+            channel.send("catch-up", {
+                events: await getActivityEventsForUser(userId, workspaceId),
+            });
+        },
         onHeartbeat: (channel) => {
             void getWorkspaceRoleForUser(userId, workspaceId).then(
                 (role) => {

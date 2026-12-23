@@ -5,11 +5,14 @@ import { recordActivity } from "@/features/activity/lib/record-activity";
 import { notify } from "@/features/notification/lib/notify";
 import { getWorkspaceRoleForUser } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
+import { parseDueDate } from "@/lib/due-date";
 import { reportError } from "@/lib/report-error";
 import type { CreateTaskInput } from "@/schemas/task";
 
 import type { TaskWithAssignee } from "../types";
 import { isWorkspaceMember } from "./assignee";
+import { completedAtFor } from "./completed-at";
+import { taskAssigneeInclude, toBoardTask } from "./task-select";
 
 import "server-only";
 
@@ -26,16 +29,6 @@ export type CreateTaskOutcome =
           error: string;
       };
 
-const TASK_INCLUDE = {
-    assignee: {
-        include: {
-            user: {
-                select: { id: true, name: true, email: true, image: true },
-            },
-        },
-    },
-} satisfies Prisma.TaskInclude;
-
 async function nextPosition(
     workspaceId: string,
     status: TaskStatus,
@@ -48,12 +41,6 @@ async function nextPosition(
     return (lastTask?.position ?? 0) + 1024;
 }
 
-function parseDueDate(value: string | undefined): Date | null {
-    if (!value?.trim()) return null;
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? null : date;
-}
-
 /** The task a client key already made in this workspace, as an outcome. */
 async function findByClientKey(
     clientKey: string,
@@ -61,7 +48,7 @@ async function findByClientKey(
 ): Promise<CreateTaskOutcome | null> {
     const existing = await db.task.findUnique({
         where: { clientKey },
-        include: TASK_INCLUDE,
+        include: taskAssigneeInclude,
     });
     if (!existing) return null;
     // A key used elsewhere says nothing about the task it belongs to.
@@ -72,7 +59,7 @@ async function findByClientKey(
             error: "This task could not be matched to its workspace",
         };
     }
-    return { success: true, data: existing, created: false };
+    return { success: true, data: toBoardTask(existing), created: false };
 }
 
 /** Tell the assignee, the activity stream and the board's cached page. */
@@ -109,7 +96,7 @@ async function announceCreatedTask(
             kind: "TASK_ASSIGNED",
             actorId,
             subject: task.title,
-            detail: task.assignee.user.name || task.assignee.user.email || null,
+            detail: task.assignee.user.name,
             href,
             targetId: task.id,
         });
@@ -160,20 +147,23 @@ export async function createTaskForUser(
             };
         }
 
-        const task = await db.task.create({
+        const row = await db.task.create({
             data: {
                 title,
                 description: description?.trim() || null,
                 status,
+                completedAt: completedAtFor(status),
                 priority,
                 position: await nextPosition(workspaceId, status),
-                dueDate: parseDueDate(input.dueDate),
+                // The schema has checked it; blank means no due date.
+                dueDate: input.dueDate ? parseDueDate(input.dueDate) : null,
                 assigneeId,
                 workspaceId,
                 clientKey: clientKey ?? null,
             },
-            include: TASK_INCLUDE,
+            include: taskAssigneeInclude,
         });
+        const task = toBoardTask(row);
 
         await announceCreatedTask(task, userId);
         return { success: true, data: task, created: true };

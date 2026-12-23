@@ -1,6 +1,10 @@
 import type { User } from "@prisma/client";
 
-export type ChatAuthor = Pick<User, "id" | "name" | "email" | "image">;
+/**
+ * Someone in the channel. The shared room and the history are open to visitors
+ * of a public workspace, so an email address must never be added here.
+ */
+export type ChatAuthor = Pick<User, "id" | "name" | "image">;
 
 /** One shared file on a message. `url` is served by `/api/uploads/chat/…` to members only. */
 export interface ChatAttachment {
@@ -59,6 +63,12 @@ export interface ChatPresenceUser {
 
 export type ChatConnectionStatus =
     "connecting" | "connected" | "disconnected" | "synced";
+
+/**
+ * The user's access as last seen while the chat is open: as when it loaded,
+ * lowered to reading, gone, or paused until they log in again.
+ */
+export type ChatAccess = "unchanged" | "read_only" | "none" | "signed_out";
 
 /** Awareness field written while the local user is composing. */
 export interface ChatTypingAwareness {

@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { DUE_DATE_ERROR, parseDueDate } from "@/lib/due-date";
+
 export const taskStatusSchema = z.enum([
     "BACKLOG",
     "TODO",
@@ -21,6 +23,13 @@ function storableText() {
         message: "Remove the unsupported character from the text",
     });
 }
+/** A calendar day (`YYYY-MM-DD`), or blank for no due date. */
+const dueDateSchema = z
+    .string()
+    .trim()
+    .refine((value) => value === "" || parseDueDate(value) !== null, {
+        message: DUE_DATE_ERROR,
+    });
 
 export const createTaskSchema = z.object({
     workspaceId: storableText().min(1, "Workspace ID is required"),
@@ -36,7 +45,7 @@ export const createTaskSchema = z.object({
     status: taskStatusSchema.default("TODO"),
     priority: taskPrioritySchema.default("MEDIUM"),
     assigneeId: storableText().optional().or(z.literal("")),
-    dueDate: z.string().optional().or(z.literal("")),
+    dueDate: dueDateSchema.optional(),
     /** Makes a repeated send of the same form create one task. */
     clientKey: z.uuid("Invalid client key").optional(),
 });
@@ -63,7 +72,7 @@ export const updateTaskSchema = z.object({
     status: taskStatusSchema.optional(),
     priority: taskPrioritySchema.optional(),
     assigneeId: storableText().nullable().optional(),
-    dueDate: z.string().nullable().optional(),
+    dueDate: dueDateSchema.nullable().optional(),
     position: z.number().optional(),
 });
 

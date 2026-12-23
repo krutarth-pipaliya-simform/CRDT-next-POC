@@ -10,6 +10,7 @@ import {
     verifyWorkspaceRole,
 } from "@/features/workspace/lib/rbac";
 import { getWorkspace } from "@/features/workspace/queries/get-workspace";
+import { personLabel } from "@/lib/person-label";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -33,6 +34,10 @@ export default async function ChatPage({ params }: ChatPageProps) {
     }
 
     const role = await getWorkspaceRole(workspaceId);
+    // Visitors to a public workspace can join it; a guest member cannot.
+    const canJoin = !workspace.members.some(
+        (member) => member.userId === session.user.id,
+    );
     const canPost = role === "ADMIN" || role === "MEMBER";
 
     const [messages, readReceipts, ticket] = await Promise.all([
@@ -52,11 +57,14 @@ export default async function ChatPage({ params }: ChatPageProps) {
                 initialReadReceipts={readReceipts}
                 currentUser={{
                     id: session.user.id,
-                    name: session.user.name || session.user.email || "You",
-                    email: session.user.email ?? null,
+                    name: personLabel({
+                        id: session.user.id,
+                        name: session.user.name,
+                    }),
                     image: session.user.image ?? null,
                 }}
                 canPost={canPost}
+                canJoin={canJoin}
                 collabTicket={ticket.success ? ticket.data : null}
             />
         </main>

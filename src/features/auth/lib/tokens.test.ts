@@ -65,6 +65,7 @@ describe("verifyToken", () => {
             expires: new Date(Date.now() + 1000),
         });
         db.user.findUnique.mockResolvedValue(null);
+        db.$queryRaw.mockResolvedValue([]);
         await expect(verifyToken("t")).resolves.toEqual({
             error: "User not found!",
         });

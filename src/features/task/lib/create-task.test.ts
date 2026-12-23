@@ -26,11 +26,8 @@ const role = jest.mocked(getWorkspaceRoleForUser);
 
 const assignee = {
     id: "m2",
-    role: "MEMBER" as const,
     userId: "u2",
-    workspaceId: "w1",
-    joinedAt: new Date(0),
-    user: { id: "u2", name: "Bea", email: null, image: null },
+    user: { id: "u2", name: "Bea", image: null },
 };
 
 function input(overrides: Record<string, unknown> = {}) {
@@ -88,10 +85,39 @@ describe("createTaskForUser", () => {
         expect(notify).not.toHaveBeenCalled();
     });
 
-    it("reads an unusable due date as none", async () => {
+    it("stores a blank due date as none and refuses an unreal one", async () => {
         db.task.create.mockResolvedValue(makeTask());
-        await createTaskForUser("u1", input({ dueDate: "someday" }));
+        await createTaskForUser("u1", input({ dueDate: "" }));
         expect(db.task.create.mock.calls[0][0].data.dueDate).toBeNull();
+        expect(() => input({ dueDate: "2026-02-30" })).toThrow();
+    });
+
+    it("stamps the completion of a task created as Completed", async () => {
+        db.task.create.mockResolvedValue(makeTask());
+        await createTaskForUser("u1", input({ status: "DONE" }));
+        await createTaskForUser("u1", input({ status: "TODO" }));
+        const [done, todo] = db.task.create.mock.calls;
+        expect(done[0].data.completedAt).toBeInstanceOf(Date);
+        expect(todo[0].data.completedAt).toBeNull();
+    });
+
+    it("never reads or returns the assignee's email address", async () => {
+        db.workspaceMember.findFirst.mockResolvedValue({ id: "m2" });
+        const unnamed = { id: "user-1234", name: null, image: null };
+        db.task.create.mockResolvedValue({
+            ...makeTask(),
+            assignee: { ...assignee, user: unnamed },
+        });
+        const outcome = await createTaskForUser(
+            "u1",
+            input({ assigneeId: "m2" }),
+        );
+        expect(outcome).toMatchObject({
+            data: { assignee: { user: { name: "Unnamed member 1234" } } },
+        });
+        expect(
+            JSON.stringify(db.task.create.mock.calls[0][0].include),
+        ).not.toContain("email");
     });
 
     it.each([null, "GUEST" as const])("refuses the role %s", async (value) => {

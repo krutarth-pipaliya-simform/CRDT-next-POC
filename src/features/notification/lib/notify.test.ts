@@ -46,7 +46,6 @@ describe("notify", () => {
         db.user.findUnique.mockResolvedValue({
             id: "actor",
             name: "A",
-            email: null,
             image: null,
         });
         db.notification.createManyAndReturn.mockResolvedValue([
