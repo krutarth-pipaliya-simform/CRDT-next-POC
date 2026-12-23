@@ -18,7 +18,8 @@ import { WorkspaceSwitcher } from "./workspace-switcher";
 /**
  * The header on every signed-in page: wordmark, the current workspace, then
  * notifications, the caller's own face and the burger. Sticky, on paper, over
- * a single hairline.
+ * a single hairline. In the document editor on a very short viewport it scrolls
+ * away (`relative`, not `static`: its dropdowns are placed against it).
  */
 export async function SiteHeader() {
     const session = await auth();
@@ -86,7 +87,7 @@ export async function SiteHeader() {
     const displayName = user.name || user.email || "You";
 
     return (
-        <header className="sticky top-0 z-40 border-b border-paddock-rule bg-paddock-paper">
+        <header className="sticky top-0 z-40 border-b border-paddock-rule bg-paddock-paper short-viewport:relative">
             <div className="flex items-center justify-between gap-3 px-4 py-4 sm:gap-4 sm:px-6">
                 <Link
                     href="/dashboard"
