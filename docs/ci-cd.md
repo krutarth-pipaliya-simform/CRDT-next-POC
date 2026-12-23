@@ -138,9 +138,9 @@ ALTER TABLE "Task" ADD COLUMN IF NOT EXISTS "assigneeId" TEXT;
 SQL
 ```
 
-On such a database `db push` then warns that `Task.status` would be dropped and
-recreated. Do not accept that: every task would lose its status. Convert the
-column in place, as `20261218090000_sync_schema` does, and run `db push` again:
+If `db push` then warns that `Task.status` would be dropped and recreated, do
+not accept that: every task would lose its status. Convert the column in place,
+as `20261218090000_sync_schema` does, and run `db push` again:
 
 ```bash
 npx prisma db execute --stdin <<'SQL'
