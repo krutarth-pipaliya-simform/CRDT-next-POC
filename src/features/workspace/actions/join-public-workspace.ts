@@ -10,6 +10,10 @@ import { isDuplicateMembership } from "@/features/workspace/lib/duplicate-member
 import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
 
+/** Joining gives new people the Member role; it never changes an existing one. */
+const ALREADY_GUEST_ERROR =
+    "You are already a guest in this workspace, so nothing changed. Ask an admin to make you a Member.";
+
 export async function joinPublicWorkspaceAction(workspaceId: string) {
     try {
         const session = await auth();
@@ -23,7 +27,8 @@ export async function joinPublicWorkspaceAction(workspaceId: string) {
             where: { id: workspaceId },
             include: {
                 members: {
-                    select: { userId: true },
+                    where: { userId },
+                    select: { role: true },
                 },
             },
         });
@@ -37,13 +42,11 @@ export async function joinPublicWorkspaceAction(workspaceId: string) {
         }
 
         // Check if already a member
-        const isMember = workspace.members.some(
-            (m: { userId: string }) => m.userId === userId,
-        );
+        const membership = workspace.members[0];
 
         // A double submit loses the insert to the first one: already a member.
         const joined =
-            !isMember &&
+            !membership &&
             (await db.workspaceMember
                 .create({
                     data: {
@@ -59,6 +62,19 @@ export async function joinPublicWorkspaceAction(workspaceId: string) {
                         throw error;
                     },
                 ));
+
+        if (!joined) {
+            // After a lost insert the other join decided the role: read it.
+            const current =
+                membership ??
+                (await db.workspaceMember.findFirst({
+                    where: { workspaceId, userId },
+                    select: { role: true },
+                }));
+            if (current?.role === Role.GUEST) {
+                return { error: ALREADY_GUEST_ERROR };
+            }
+        }
 
         if (joined) {
             await notify({

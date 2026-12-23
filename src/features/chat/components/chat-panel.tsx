@@ -25,6 +25,8 @@ export interface ChatPanelProps {
         image?: string | null;
     };
     canPost: boolean;
+    /** A visitor who could join, as opposed to a guest member who cannot. */
+    canJoin: boolean;
     /** From `getCollabTicketAction`; null when it was refused. */
     collabTicket: CollabTicket | null;
 }
@@ -70,6 +72,7 @@ export function ChatPanel({
     initialReadReceipts,
     currentUser,
     canPost,
+    canJoin,
     collabTicket,
 }: ChatPanelProps) {
     const frameRef = useFillViewport();
@@ -128,8 +131,9 @@ export function ChatPanel({
                             heavy={workspaceName}
                         />
                         <p className="m-0 mt-1.5 text-[0.8125rem] text-paddock-subtle">
-                            Messages send even when you are offline, and catch
-                            up the moment you reconnect.
+                            {canPost
+                                ? "Messages send even when you are offline, and catch up the moment you reconnect."
+                                : "New messages show up here as members send them."}
                         </p>
                     </div>
 
@@ -144,6 +148,7 @@ export function ChatPanel({
                     currentUserId={currentUser.id}
                     seenBy={seenBy}
                     onRetry={handleRetry}
+                    canPost={canPost}
                     onViewingLatestChange={setIsViewingLatest}
                 />
 
@@ -157,8 +162,10 @@ export function ChatPanel({
                         />
                     ) : (
                         <p className="m-0 rounded-xl border-[1.5px] border-dashed border-paddock-ink px-4 py-3.5 text-sm text-paddock-subtle">
-                            You are viewing this workspace as a guest. Join the
-                            workspace to post messages.
+                            You are viewing this workspace as a guest.{" "}
+                            {canJoin
+                                ? "Join the workspace from its overview to post messages."
+                                : "To post messages, ask an admin to make you a Member."}
                         </p>
                     )}
                 </div>

@@ -92,6 +92,11 @@ export default async function WorkspacePage({
             : []),
     ];
 
+    // A visitor to a public workspace also has the GUEST role; only someone
+    // with a membership has something to leave, and only a visitor can join.
+    const isMember = workspace.members.some(
+        (member) => member.userId === session?.user?.id,
+    );
     const { serif, heavy } = splitDisplayName(workspace.name);
     const people = workspace.members.map((member) => ({
         id: member.user.id,
@@ -119,7 +124,7 @@ export default async function WorkspacePage({
                     </p>
                 }
                 action={
-                    role !== "GUEST" ? (
+                    isMember ? (
                         <LeaveWorkspaceButton
                             workspaceId={workspaceId}
                             workspaceName={workspace.name}
@@ -135,7 +140,21 @@ export default async function WorkspacePage({
                 }
             />
 
-            {role === "GUEST" && workspace.visibility === "PUBLIC" && (
+            {role === "GUEST" && isMember && (
+                <div className={cn(PAGE_CONTAINER, "mb-10")}>
+                    <div className="rounded-paddock-card border-[1.5px] border-paddock-ink bg-paddock-sheet p-5">
+                        <p className="m-0 font-semibold text-paddock-ink">
+                            You are a guest in this workspace.
+                        </p>
+                        <p className="m-0 mt-1 text-sm text-paddock-subtle">
+                            You can read everything here. To write, ask an admin
+                            to make you a Member.
+                        </p>
+                    </div>
+                </div>
+            )}
+
+            {!isMember && workspace.visibility === "PUBLIC" && (
                 <div className={cn(PAGE_CONTAINER, "mb-10")}>
                     <div className="flex flex-wrap items-center justify-between gap-4 rounded-paddock-card border-[1.5px] border-paddock-ink bg-paddock-sheet p-5">
                         <div className="min-w-0">
