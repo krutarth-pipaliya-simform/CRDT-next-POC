@@ -2,6 +2,7 @@ import {
     SENTRY_SCRUB_HOOKS,
     scrubSentryData,
     scrubText,
+    sentryScrubIntegration,
 } from "@/lib/sentry-scrub";
 
 describe("scrubText", () => {
@@ -24,12 +25,32 @@ describe("scrubText", () => {
         );
     });
 
+    it("also finds them percent-encoded, and in a query without its ?", () => {
+        expect(scrubText("/login?callbackUrl=%2Finvite%2Fabc123&x=1")).toBe(
+            "/login?callbackUrl=%2Finvite%2F[token]&x=1",
+        );
+        expect(
+            scrubText("/login?callbackUrl=%2Freset%3Ftoken%3Da%2Bb%26next%3D1"),
+        ).toBe("/login?callbackUrl=%2Freset%3Ftoken%3D[Filtered]%26next%3D1");
+        expect(scrubText("token=abc&next=/a")).toBe("token=[Filtered]&next=/a");
+        expect(scrubText("/search?q=jane%40corp.io")).toBe("/search?q=[email]");
+    });
+
     it("replaces email addresses", () => {
         expect(
             scrubText(
                 "550 5.1.1 <jane.doe@corp.io>: Recipient address rejected",
             ),
         ).toBe("550 5.1.1 <[email]>: Recipient address rejected");
+    });
+
+    it("stays fast on a very long word, as in a made-up URL", () => {
+        const word = "a".repeat(100_000);
+        const start = performance.now();
+        expect(scrubText(`/${word}`)).toBe(`/${word}`);
+        expect(scrubText(`x@${word}`)).toBe(`x@${word}`);
+        // Took over 10 s when the pattern had no length limits.
+        expect(performance.now() - start).toBeLessThan(1000);
     });
 
     it("leaves package paths and plain text alone", () => {
@@ -74,11 +95,42 @@ describe("scrubSentryData", () => {
         expect(JSON.stringify(scrubSentryData(deep))).not.toContain("abc");
     });
 
-    it("is the hook for events, transactions and breadcrumbs", () => {
+    it("is the hook for events and breadcrumbs", () => {
         expect(SENTRY_SCRUB_HOOKS).toEqual({
             beforeSend: scrubSentryData,
-            beforeSendTransaction: scrubSentryData,
             beforeBreadcrumb: scrubSentryData,
         });
+    });
+});
+
+describe("session replays", () => {
+    const send = jest.fn().mockResolvedValue({ statusCode: 200 });
+    const sendRecording = (recording: unknown) => {
+        const transport = { send };
+        type Client = Parameters<
+            NonNullable<(typeof sentryScrubIntegration)["setup"]>
+        >[0];
+        sentryScrubIntegration.setup?.({
+            getTransport: () => transport,
+            on: jest.fn(),
+        } as unknown as Client);
+        return transport.send([
+            {},
+            [[{ type: "replay_recording" }, recording]],
+        ]);
+    };
+
+    beforeEach(() => {
+        send.mockClear();
+        jest.spyOn(console, "error").mockImplementation(() => undefined);
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    it("are dropped when they cannot be scrubbed", async () => {
+        const large = `{}\n["${"a".repeat(4_000_000)}"]`;
+        for (const recording of [new Uint8Array(3), "{}\nnot JSON", large]) {
+            await expect(sendRecording(recording)).resolves.toEqual({});
+        }
+        expect(send).not.toHaveBeenCalled();
     });
 });
