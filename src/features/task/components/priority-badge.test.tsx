@@ -116,6 +116,36 @@ it("saves the last choice even when the save before it failed", async () => {
     expect(sent()).toEqual(["MEDIUM", "LOW"]);
 });
 
+it("saves the first value again after a save whose answer was lost", async () => {
+    render(<Harness />);
+    click(1);
+    await pause();
+    await answers[0]({ success: false, error: "No luck" });
+    expect(screen.getByRole("button")).toHaveTextContent("Low");
+    // The server may have Medium, whatever the card still says.
+    click(4);
+    await pause();
+    expect(sent()).toEqual(["MEDIUM", "LOW"]);
+
+    // Answered, so the card can be trusted again.
+    await answers[1]();
+    click(4);
+    await pause();
+    expect(sent()).toEqual(["MEDIUM", "LOW"]);
+});
+
+it("trusts a new value from the board after a lost answer", async () => {
+    const props = { taskId: "t1", canEdit: true };
+    const { rerender } = render(<PriorityBadge {...props} priority="LOW" />);
+    click(1);
+    await pause();
+    await answers[0]({ success: false, error: "No luck" });
+    rerender(<PriorityBadge {...props} priority="MEDIUM" />);
+    click(4);
+    await pause();
+    expect(sent()).toEqual(["MEDIUM"]);
+});
+
 it("stops once the task is gone", async () => {
     const onTaskDeleted = jest.fn();
     render(<Harness onTaskDeleted={onTaskDeleted} />);

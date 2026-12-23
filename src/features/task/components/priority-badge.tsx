@@ -55,11 +55,17 @@ export function PriorityBadge({
     /** The last choice to save. */
     const wantedRef = useRef(priority);
     const isSavingRef = useRef(false);
+    /**
+     * The `priority` shown when a save last failed. It may have reached the
+     * server all the same, so that value is not trusted until it changes.
+     */
+    const doubtedRef = useRef<TaskPriority | null>(null);
 
     /** Saves until the server has the last choice, one request at a time. */
     async function saveWanted() {
         // What the server has, or null when that is not known.
-        let stored: TaskPriority | null = priority;
+        let stored: TaskPriority | null =
+            priority === doubtedRef.current ? null : priority;
         while (wantedRef.current !== stored) {
             const target: TaskPriority = wantedRef.current;
             const result: SetTaskPriorityResult = await settleAction(
@@ -67,18 +73,19 @@ export function PriorityBadge({
             );
             if (result.success) {
                 stored = result.data.priority;
+                doubtedRef.current = null;
                 onTaskUpdated?.(result.data);
                 continue;
             }
+            stored = null;
+            doubtedRef.current = priority;
             const isGone = isTaskGone(result);
             if (isGone) onTaskDeleted?.(taskId);
             if (isGone || wantedRef.current === target) {
                 toast.error(result.error);
                 break;
             }
-            // Chosen again meanwhile: try that. The failed save may have
-            // reached the server all the same.
-            stored = null;
+            // Chosen again meanwhile: try that.
         }
         // Unless it was clicked again meanwhile.
         setPending((current) =>
