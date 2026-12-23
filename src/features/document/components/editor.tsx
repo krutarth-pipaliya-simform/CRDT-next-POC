@@ -225,10 +225,11 @@ export function CollaborativeEditor({
             shouldRerenderOnTransaction: false,
             editable: !isReadOnly,
             editorProps: {
-                // The site header and the toolbar stick over the top of the
-                // page; keep the line being edited clear of them.
-                scrollThreshold: { top: 170, right: 0, bottom: 24, left: 0 },
-                scrollMargin: { top: 170, right: 5, bottom: 24, left: 5 },
+                // The site header, the toolbar and, in a table, its controls
+                // stick over the top of the page (down to 209px); keep the
+                // line being edited clear of them.
+                scrollThreshold: { top: 215, right: 0, bottom: 24, left: 0 },
+                scrollMargin: { top: 215, right: 5, bottom: 24, left: 5 },
                 attributes: {
                     class: "min-h-[500px] max-w-none px-5 pt-14 pb-12 text-paddock-ink sm:px-16 sm:pt-16 sm:pb-14",
                 },
