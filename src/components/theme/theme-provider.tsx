@@ -2,6 +2,7 @@
 
 import {
     useCallback,
+    useLayoutEffect,
     useMemo,
     useSyncExternalStore,
     type ReactNode,
@@ -148,6 +149,13 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
         getSnapshot,
         getServerSnapshot,
     );
+
+    // A response that is itself a 404 is rendered in the browser from an empty
+    // document, where the head script never runs. Apply the theme before the
+    // first paint there; after a normal load this repeats what it already did.
+    useLayoutEffect(() => {
+        applyTheme(getSnapshot().resolvedTheme);
+    }, []);
 
     const setPreference = useCallback((preference: ThemePreference) => {
         publish({ preference, resolvedTheme: resolve(preference) });
