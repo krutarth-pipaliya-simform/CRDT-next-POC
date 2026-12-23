@@ -65,7 +65,7 @@ export function grantsMoreAccess(
     return WORKSPACE_ROLE_RANK[next] > WORKSPACE_ROLE_RANK[current];
 }
 
-const workspaceRoleSchema = z.enum(["ADMIN", "MEMBER", "GUEST"]);
+export const workspaceRoleSchema = z.enum(["ADMIN", "MEMBER", "GUEST"]);
 
 /** An admin changes another member's role. */
 export const updateMemberRoleSchema = z.object({

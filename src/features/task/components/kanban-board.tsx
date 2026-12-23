@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useId, useMemo } from "react";
+import { startTransition, useEffect, useId, useMemo, useRef } from "react";
 import {
     DndContext,
     DragOverlay,
@@ -227,7 +227,20 @@ function BoardView({
     const openCreate = useBoardStore((s) => s.openCreate);
     const applyTasks = useBoardStore((s) => s.applyTasks);
     const removeTasks = useBoardStore((s) => s.removeTasks);
-    useBoardStream(workspaceId);
+    useBoardStream(workspaceId, canEdit);
+
+    // Said when the controls come or go, so that is not a mystery.
+    const couldEditRef = useRef(canEdit);
+    useEffect(() => {
+        if (couldEditRef.current === canEdit) return;
+        couldEditRef.current = canEdit;
+        toast(
+            canEdit
+                ? "Your role changed. You can now edit this board."
+                : "Your role changed. You can read this board but no longer edit it.",
+        );
+    }, [canEdit]);
+
     // dnd-kit numbers its describedby ids with a module counter, which differs
     // between the server render and hydration unless given a stable id.
     const dndContextId = useId();

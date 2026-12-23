@@ -1,11 +1,9 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
 
 import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
-import { useRetrier } from "@/hooks/use-retrier";
-import { canReachServer } from "@/lib/can-reach-server";
+import { useSafeRefresh } from "@/hooks/use-safe-refresh";
 import { liveStream } from "@/lib/live-stream";
 import {
     inboxFrameSchema,
@@ -48,18 +46,7 @@ export function useNotificationStream({
     refreshOnNotification = true,
 }: UseNotificationStreamOptions = {}): void {
     const store = useNotificationStoreApi();
-    const router = useRouter();
-    // A refresh whose fetch fails makes Next fall back to a full navigation,
-    // which replaces the page (and anything typed) with the browser's offline
-    // page. So it runs only once the server has answered a probe; until then
-    // it stays owed and is retried.
-    const { run: refreshNow, nudge: retryOwedRefresh } = useRetrier(
-        async () => {
-            if (!(await canReachServer())) return false;
-            router.refresh();
-            return true;
-        },
-    );
+    const { run: refreshNow, nudge: retryOwedRefresh } = useSafeRefresh();
     const refresh = useDebouncedCallback(refreshNow, REFRESH_DEBOUNCE_MS);
     const onNotificationsRef = useRef(onNotifications);
 

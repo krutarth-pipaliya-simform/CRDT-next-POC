@@ -72,7 +72,7 @@ it("carries the inbox and the board together, and lets go of both", async () => 
     const stream = await open("?board=w1");
     expect(notificationBus.subscriberCount("u1")).toBe(1);
     expect(boardBus.subscriberCount("w1")).toBe(1);
-    expect(await framesOf(stream)).toEqual(["ready", "inbox", "board"]);
+    expect(await framesOf(stream)).toEqual(["ready", "inbox", "role", "board"]);
     expect(notificationBus.subscriberCount("u1")).toBe(0);
     expect(boardBus.subscriberCount("w1")).toBe(0);
 });
@@ -95,7 +95,7 @@ it("goes on with the inbox for someone who cannot open the workspace", async () 
 it.each([
     ["", ["ready", "inbox", "renew"]],
     ["?activity=w1", ["ready", "inbox", "catch-up", "renew"]],
-    ["?board=w1", ["ready", "inbox", "board", "renew"]],
+    ["?board=w1", ["ready", "inbox", "role", "board", "renew"]],
 ])("ends /api/live%s when access must be checked again", async (query, all) => {
     jest.useFakeTimers();
     const { response } = await open(query);

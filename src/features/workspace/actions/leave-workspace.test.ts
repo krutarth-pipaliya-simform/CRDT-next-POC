@@ -49,16 +49,16 @@ describe("leaveWorkspaceAction", () => {
             role: "MEMBER",
         });
         tx.task.findMany.mockResolvedValue([{ id: "t1" }, { id: "t2" }]);
-        const changed: string[] = [];
-        const stop = boardBus.subscribe("w1", ({ taskId }) => {
-            changed.push(taskId);
+        const changed: unknown[] = [];
+        const stop = boardBus.subscribe("w1", (change) => {
+            changed.push(change);
         });
         await leaveWorkspaceAction("w1");
         stop();
         expect(tx.task.findMany).toHaveBeenCalledWith(
             expect.objectContaining({ where: { assigneeId: "m1" } }),
         );
-        expect(changed).toEqual(["t1", "t2"]);
+        expect(changed).toEqual([{ taskId: "t1" }, { taskId: "t2" }]);
     });
 
     it.each(["MEMBER", "GUEST"])(

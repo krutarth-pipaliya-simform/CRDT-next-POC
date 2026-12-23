@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useRef } from "react";
 
+import { useSafeRefresh } from "@/hooks/use-safe-refresh";
 import { liveStream } from "@/lib/live-stream";
+import { roleFrameSchema } from "@/schemas/live";
 import { boardChangesFrameSchema, boardFrameSchema } from "@/schemas/task";
 
 import { useBoardStoreApi } from "../stores/board-store-provider";
@@ -13,10 +14,18 @@ import { useBoardStoreApi } from "../stores/board-store-provider";
  * stream. Every connection opens with the whole board, so a stream that was
  * down (offline, a restart, a hidden tab) misses nothing. A frame that cannot
  * be read throws, and the stream starts over.
+ *
+ * It also reports the reader's role. When that no longer matches `canEdit`,
+ * what the page was rendered with, the page is refreshed.
  */
-export function useBoardStream(workspaceId: string): void {
+export function useBoardStream(workspaceId: string, canEdit: boolean): void {
     const store = useBoardStoreApi();
-    const router = useRouter();
+    const { run: refresh } = useSafeRefresh();
+    const canEditRef = useRef(canEdit);
+
+    useEffect(() => {
+        canEditRef.current = canEdit;
+    }, [canEdit]);
 
     useEffect(() => {
         const { setLive, replaceTasks, applyTasks, removeTasks } =
@@ -25,6 +34,10 @@ export function useBoardStream(workspaceId: string): void {
         const unsubscribe = liveStream.subscribe({
             feed: { kind: "board", workspaceId },
             on: {
+                role: (data) => {
+                    const { role } = roleFrameSchema.parse(data);
+                    if ((role !== "GUEST") !== canEditRef.current) refresh();
+                },
                 board: (data) => {
                     replaceTasks(boardFrameSchema.parse(data).tasks);
                     setLive(true);
@@ -38,7 +51,7 @@ export function useBoardStream(workspaceId: string): void {
                 revoked: () => {
                     setLive(false);
                     // The page checks access itself and explains.
-                    router.refresh();
+                    refresh();
                 },
             },
             onStatus: (status) => {
@@ -51,5 +64,5 @@ export function useBoardStream(workspaceId: string): void {
             unsubscribe();
             setLive(false);
         };
-    }, [router, store, workspaceId]);
+    }, [refresh, store, workspaceId]);
 }

@@ -11,6 +11,7 @@ export type LiveStatus = "connecting" | "live" | "periodic" | "offline";
 const LIVE_EVENTS = [
     "inbox",
     "notification",
+    "role",
     "board",
     "tasks",
     "catch-up",

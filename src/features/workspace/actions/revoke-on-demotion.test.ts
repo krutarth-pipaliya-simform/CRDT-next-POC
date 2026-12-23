@@ -109,3 +109,16 @@ it("removing a member tells open boards which tasks they held", async () => {
     stop();
     expect(listener).toHaveBeenCalledWith({ taskId: "t1" });
 });
+
+it.each([
+    ["MEMBER", "GUEST", [[{ roleOf: "u2" }]]],
+    ["GUEST", "MEMBER", [[{ roleOf: "u2" }]]],
+    ["GUEST", "GUEST", []],
+])("%s to %s tells open boards %j", async (from, role, told) => {
+    targetHasRole(from);
+    const listener = jest.fn();
+    const stop = boardBus.subscribe("w1", listener);
+    await updateMemberRoleAction({ workspaceId: "w1", memberId: "m2", role });
+    stop();
+    expect(listener.mock.calls).toEqual(told);
+});

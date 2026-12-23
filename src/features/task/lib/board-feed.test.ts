@@ -34,9 +34,10 @@ describe("subscribeBoardFeed", () => {
     it("opens with the whole board, then sends each change", async () => {
         const channel = open();
         await settle();
-        expect(channel.send).toHaveBeenCalledWith("board", {
-            tasks: [makeTask()],
-        });
+        expect(channel.send.mock.calls).toEqual([
+            ["role", { role: "GUEST" }],
+            ["board", { tasks: [makeTask()] }],
+        ]);
 
         boardBus.publish("w1", { taskId: "t1" });
         await settle();
@@ -100,12 +101,32 @@ describe("subscribeBoardFeed", () => {
         expect(boardBus.subscriberCount("w1")).toBe(0);
     });
 
+    it("says when the reader's own role changes, and only then", async () => {
+        const channel = open();
+        await settle();
+        channel.send.mockClear();
+        const asked = role.mock.calls.length;
+        boardBus.publish("w1", { roleOf: "u2" });
+        await settle();
+        expect(role).toHaveBeenCalledTimes(asked);
+
+        role.mockResolvedValue("MEMBER");
+        boardBus.publish("w1", { roleOf: "u1" });
+        await settle();
+        // The next heartbeat has nothing new to say.
+        feed?.recheck();
+        await settle();
+        expect(channel.send.mock.calls).toEqual([["role", { role: "MEMBER" }]]);
+        expect(db.task.findMany).toHaveBeenCalledTimes(1);
+    });
+
     it("ignores other workspaces", async () => {
         const channel = open();
         await settle();
+        channel.send.mockClear();
         boardBus.publish("w2", { taskId: "t1" });
         await settle();
-        expect(channel.send).toHaveBeenCalledTimes(1);
+        expect(channel.send).not.toHaveBeenCalled();
     });
 
     it("reads again for a change that arrives during a read", async () => {
@@ -115,6 +136,7 @@ describe("subscribeBoardFeed", () => {
         boardBus.publish("w1", { taskId: "t2" });
         await settle();
         expect(channel.send.mock.calls.map(([event]) => event)).toEqual([
+            "role",
             "board",
             "tasks",
         ]);

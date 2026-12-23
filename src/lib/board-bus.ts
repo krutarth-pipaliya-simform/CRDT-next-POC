@@ -2,14 +2,15 @@ import { KeyedBus } from "@/lib/keyed-bus";
 
 import "server-only";
 
-/** Says which task changed, never what is in it: readers load it themselves. */
-export interface BoardChange {
-    taskId: string;
-}
+/**
+ * Says which task changed, or whose role in the workspace did (a user id);
+ * never the new state: readers load it themselves.
+ */
+export type BoardChange = { taskId: string } | { roleOf: string };
 
 /**
  * Per-workspace hub behind the board's live updates. Every task write
- * publishes here once it is committed; the live stream reads it
+ * and role change publishes here once it is committed; the live stream reads it
  * (see `subscribeBoardFeed`).
  */
 class BoardBus extends KeyedBus<BoardChange> {

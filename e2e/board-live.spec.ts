@@ -196,6 +196,28 @@ test.describe("Live board", () => {
         for (const page of [ada, bob]) await page.context().close();
     });
 
+    test("a changed role shows on the member's open board", async ({
+        browser,
+    }) => {
+        const bob = await openBoard(browser, "bob");
+        const ada = await openBoard(browser, "ada");
+        await ada.goto(`/${workspaceId}/settings/members`);
+        const role = ada.getByRole("combobox", { name: "Role for Board bob" });
+        const newTask = bob.getByRole("button", { name: "New task" });
+
+        await expect(newTask).toBeVisible();
+        await role.selectOption("GUEST");
+        await expect(newTask).toHaveCount(0);
+        await expect(
+            bob.getByText("You can read this board but no longer edit it."),
+        ).toBeVisible();
+        await expect(role).toBeEnabled();
+        await role.selectOption("MEMBER");
+        await expect(newTask).toBeVisible();
+
+        for (const page of [ada, bob]) await page.context().close();
+    });
+
     test("someone removed from the workspace gets no more updates", async ({
         browser,
     }) => {

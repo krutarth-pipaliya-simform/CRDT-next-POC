@@ -1,3 +1,5 @@
+import type { Role } from "@prisma/client";
+
 import { getWorkspaceRoleForUser } from "@/features/workspace/lib/rbac";
 import { boardBus } from "@/lib/board-bus";
 import { db } from "@/lib/db";
@@ -9,7 +11,8 @@ import { taskAssigneeInclude, toBoardTask } from "./task-select";
 import "server-only";
 
 /**
- * Sends a board to one reader: first a `board` frame with every task (so
+ * Sends a board to one reader: their `role`, again whenever it changes, so
+ * the page can offer what they may do; a `board` frame with every task (so
  * nothing changed before the stream opened, or between two streams, is
  * missed), then a `tasks` frame for each change.
  *
@@ -29,6 +32,8 @@ export function subscribeBoardFeed(
     let isSending = false;
     let owesBoard = true;
     let owesCheck = false;
+    /** The role the reader was last told about. */
+    let sentRole: Role | null = null;
     const changed = new Set<string>();
 
     async function send(): Promise<void> {
@@ -61,6 +66,10 @@ export function subscribeBoardFeed(
                     channel.send("revoked", { workspaceId });
                     return;
                 }
+                if (role !== sentRole) {
+                    sentRole = role;
+                    channel.send("role", { role });
+                }
                 if (isCheckOnly) continue;
 
                 const tasks = rows.map(toBoardTask);
@@ -84,8 +93,10 @@ export function subscribeBoardFeed(
         }
     }
 
-    const unsubscribe = boardBus.subscribe(workspaceId, ({ taskId }) => {
-        changed.add(taskId);
+    const unsubscribe = boardBus.subscribe(workspaceId, (change) => {
+        if ("taskId" in change) changed.add(change.taskId);
+        else if (change.roleOf === userId) owesCheck = true;
+        else return;
         void send();
     });
     const stop = () => {
