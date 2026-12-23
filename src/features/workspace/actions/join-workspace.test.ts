@@ -89,6 +89,45 @@ describe("joinWorkspaceAction", () => {
         expect(db.$transaction).not.toHaveBeenCalled();
     });
 
+    describe("when the link was already used", () => {
+        const USED = { error: "This invitation link has already been used" };
+        const used = (role: "MEMBER" | "GUEST") => ({
+            ...outstandingLink(role),
+            usedAt: new Date(),
+        });
+
+        it.each([
+            ["MEMBER", "MEMBER"],
+            ["GUEST", "GUEST"],
+            ["GUEST", "MEMBER"],
+        ] as const)(
+            "takes someone in who has its access (%s link, %s)",
+            async (linkRole, role) => {
+                db.workspaceInvitation.findUnique.mockResolvedValue(
+                    used(linkRole),
+                );
+                db.workspaceMember.findFirst.mockResolvedValue({
+                    id: "m1",
+                    role,
+                });
+                await expect(joinWorkspaceAction("t")).rejects.toThrow(
+                    "REDIRECT:/w1",
+                );
+                expect(db.$transaction).not.toHaveBeenCalled();
+            },
+        );
+
+        it.each([
+            ["another or a removed person", null],
+            ["someone demoted since", { id: "m1", role: "GUEST" }],
+        ])("refuses %s", async (_who, membership) => {
+            db.workspaceInvitation.findUnique.mockResolvedValue(used("MEMBER"));
+            db.workspaceMember.findFirst.mockResolvedValue(membership);
+            await expect(joinWorkspaceAction("t")).resolves.toEqual(USED);
+            expect(db.$transaction).not.toHaveBeenCalled();
+        });
+    });
+
     describe.each([
         ["a Guest being promoted", { id: "m1", role: "GUEST" }],
         ["a first join", null],

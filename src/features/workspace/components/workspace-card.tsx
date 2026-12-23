@@ -89,7 +89,9 @@ export function WorkspaceCard({
     const tab =
         mode === "public"
             ? isMember
-                ? "You are a member"
+                ? myRole === "GUEST"
+                    ? "You are a guest"
+                    : "You are a member"
                 : undefined
             : workspace.visibility === "PUBLIC"
               ? "Public"
