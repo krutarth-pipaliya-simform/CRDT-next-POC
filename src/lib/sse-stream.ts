@@ -1,4 +1,5 @@
 import { liveAccessTtlSeconds } from "@/lib/live-access";
+import { reportError } from "@/lib/report-error";
 
 /** Comment frame interval that keeps proxies from closing an idle stream. */
 export const SSE_HEARTBEAT_INTERVAL_MS = 25_000;
@@ -29,6 +30,15 @@ export interface SseStreamOptions {
     ready: unknown;
     /** Subscribes the stream to its source; returns the unsubscribe. */
     subscribe: (channel: SseChannel) => () => void;
+    /**
+     * Sends what the client may have missed while it had no stream (before
+     * its first connection, or between two). It runs once, after `subscribe`,
+     * and live frames wait until it settles, so nothing falls between the
+     * read and the subscription and a snapshot never overwrites a newer
+     * frame. If it rejects, the stream closes: the client then reconnects
+     * and asks again, instead of showing a stale list as live.
+     */
+    catchUp?: (channel: SseChannel) => Promise<void>;
     /** Runs after every heartbeat frame, e.g. to re-check access. */
     onHeartbeat?: (channel: SseChannel) => void;
     heartbeatMs?: number;
@@ -50,6 +60,7 @@ export function createSseResponse({
     signal,
     ready,
     subscribe,
+    catchUp,
     onHeartbeat,
     heartbeatMs = SSE_HEARTBEAT_INTERVAL_MS,
     maxAgeMs = liveAccessTtlSeconds() * 1000,
@@ -99,7 +110,18 @@ export function createSseResponse({
             }
             signal.addEventListener("abort", teardown);
 
-            unsubscribe = subscribe(channel);
+            // Live frames held back while `catchUp` runs; null once it is done.
+            let held: string[] | null = catchUp ? [] : null;
+            const liveChannel: SseChannel = {
+                send: (event, data) => {
+                    const frame = formatSseEvent(event, data);
+                    if (held) held.push(frame);
+                    else write(frame);
+                },
+                close: channel.close,
+            };
+
+            unsubscribe = subscribe(liveChannel);
             if (closed) {
                 // `subscribe` closed the channel itself.
                 unsubscribe();
@@ -116,6 +138,20 @@ export function createSseResponse({
             }, maxAgeMs);
 
             channel.send("ready", ready);
+
+            if (catchUp) {
+                void catchUp(channel).then(
+                    () => {
+                        const frames = held ?? [];
+                        held = null;
+                        frames.forEach(write);
+                    },
+                    (error: unknown) => {
+                        reportError("[SSE] Catch-up failed:", error);
+                        channel.close();
+                    },
+                );
+            }
         },
         cancel() {
             teardown();

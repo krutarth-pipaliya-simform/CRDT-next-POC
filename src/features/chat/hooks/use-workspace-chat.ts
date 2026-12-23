@@ -5,11 +5,13 @@ import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 
 import { useCollabTicketRenewal } from "@/features/collab/hooks/use-collab-ticket-renewal";
+import { useRetrier } from "@/hooks/use-retrier";
 import { collabRooms, type CollabTicket } from "@/lib/collab-rooms";
 import { getUserColor } from "@/lib/presence";
 import { chatAttachmentKind, chatBroadcastSchema } from "@/schemas/chat";
 
 import { sendMessageAction } from "../actions/send-message";
+import { createMessageId } from "../lib/message-id";
 import {
     CHAT_BROADCAST_LIMIT,
     TYPING_THROTTLE_MS,
@@ -82,6 +84,8 @@ function parseBroadcasts(values: unknown[]): ChatBroadcast[] {
 
 /** A message waiting to be (re)delivered: what the user typed and attached. */
 interface PendingMessage {
+    /** The row's id on the server, the same on every attempt. */
+    messageId: string;
     body: string;
     file: File | null;
 }
@@ -114,6 +118,11 @@ export function useWorkspaceChat({
 }: UseWorkspaceChatOptions): UseWorkspaceChatResult {
     const lastTypingSentRef = useRef<number>(0);
     const pendingRef = useRef<Map<string, PendingMessage>>(new Map());
+    // Text messages whose request failed on the way. `pendingRef` has the order
+    // they were typed in; here a failed retry moves to the end. A message the
+    // server refused is not here: repeating it would be refused again. Files
+    // wait for "Try again", so an upload never starts on its own.
+    const unsentRef = useRef<Set<string>>(new Set());
 
     const [messages, setMessages] = useState<ChatMessage[]>(() =>
         sortByCreatedAt(initialMessages),
@@ -418,11 +427,13 @@ export function useWorkspaceChat({
     }, []);
 
     const deliver = useCallback(
-        async (localId: string, { body, file }: PendingMessage) => {
+        async (localId: string, { messageId, body, file }: PendingMessage) => {
             setIsSending(true);
+            unsentRef.current.delete(localId);
             try {
                 const formData = new FormData();
                 formData.set("workspaceId", workspaceId);
+                formData.set("messageId", messageId);
                 formData.set("body", body);
                 if (file) formData.set("file", file);
 
@@ -453,9 +464,11 @@ export function useWorkspaceChat({
             } catch (error) {
                 console.error("[Chat] Failed to deliver message:", error);
                 markFailed(localId);
-                return file
-                    ? `"${file.name}" could not be sent. Check your connection and try again.`
-                    : "Failed to send message";
+                if (file) {
+                    return `"${file.name}" could not be sent. Check your connection and try again.`;
+                }
+                unsentRef.current.add(localId);
+                return "Not sent yet. It will be sent when you are back online.";
             } finally {
                 setIsSending(false);
             }
@@ -463,19 +476,64 @@ export function useWorkspaceChat({
         [workspaceId, broadcast, markFailed],
     );
 
+    const markSending = useCallback((localId: string) => {
+        setMessages((prev) =>
+            prev.map((message) =>
+                message.id === localId
+                    ? { ...message, deliveryState: "sending" }
+                    : message,
+            ),
+        );
+    }, []);
+
+    /** Sends the waiting messages one by one; false while any still waits. */
+    const deliverUnsent = async (): Promise<boolean> => {
+        for (const [localId, pending] of Array.from(pendingRef.current)) {
+            // Refused, a file, or on its way already
+            if (!unsentRef.current.has(localId)) continue;
+
+            markSending(localId);
+            const error = await deliver(localId, pending);
+            if (unsentRef.current.has(localId)) return false;
+            if (error) {
+                const { toast } = await import("sonner");
+                toast.error(error);
+            }
+        }
+        return unsentRef.current.size === 0;
+    };
+    const { arm: retryUnsentLater, nudge: retryUnsentNow } =
+        useRetrier(deliverUnsent);
+
+    /** Reports the outcome of a send the user asked for. */
+    const settle = useCallback(
+        async (error: string | null) => {
+            if (unsentRef.current.size > 0) {
+                // One that got through proves the connection is back
+                if (error) retryUnsentLater();
+                else retryUnsentNow();
+            }
+            if (error) {
+                const { toast } = await import("sonner");
+                toast.error(error);
+            }
+        },
+        [retryUnsentLater, retryUnsentNow],
+    );
+
+    useEffect(() => {
+        if (connectionStatus === "synced") retryUnsentNow();
+    }, [connectionStatus, retryUnsentNow]);
+
     const sendMessage = useCallback(
         async (rawBody: string, file: File | null = null) => {
             const body = rawBody.trim();
             if ((body.length === 0 && !file) || !canPost) return;
 
-            const localId = `local-${
-                typeof crypto !== "undefined" &&
-                typeof crypto.randomUUID === "function"
-                    ? crypto.randomUUID()
-                    : `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
-            }`;
+            const messageId = createMessageId();
+            const localId = `local-${messageId}`;
 
-            const pending: PendingMessage = { body, file };
+            const pending: PendingMessage = { messageId, body, file };
             pendingRef.current.set(localId, pending);
             clearTyping();
 
@@ -508,13 +566,9 @@ export function useWorkspaceChat({
                 ]),
             );
 
-            const error = await deliver(localId, pending);
-            if (error) {
-                const { toast } = await import("sonner");
-                toast.error(error);
-            }
+            await settle(await deliver(localId, pending));
         },
-        [canPost, clearTyping, currentUser, deliver],
+        [canPost, clearTyping, currentUser, deliver, settle],
     );
 
     const retryMessage = useCallback(
@@ -522,21 +576,10 @@ export function useWorkspaceChat({
             const pending = pendingRef.current.get(messageId);
             if (!pending) return;
 
-            setMessages((prev) =>
-                prev.map((message) =>
-                    message.id === messageId
-                        ? { ...message, deliveryState: "sending" }
-                        : message,
-                ),
-            );
-
-            const error = await deliver(messageId, pending);
-            if (error) {
-                const { toast } = await import("sonner");
-                toast.error(error);
-            }
+            markSending(messageId);
+            await settle(await deliver(messageId, pending));
         },
-        [deliver],
+        [deliver, markSending, settle],
     );
 
     const seenBy = useChatReadReceipts({

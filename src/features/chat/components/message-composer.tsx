@@ -48,7 +48,7 @@ export function MessageComposer({
     onSend,
     onTyping,
     disabled = false,
-    placeholder = "Message everyone — use @ to mention a teammate",
+    placeholder = "Message everyone, @ to mention",
 }: MessageComposerProps) {
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
