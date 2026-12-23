@@ -50,6 +50,48 @@ describe("joinPublicWorkspaceAction", () => {
         expect(notify).not.toHaveBeenCalled();
     });
 
+    it.each(["MEMBER", "ADMIN"])(
+        "leaves an existing %s alone",
+        async (role) => {
+            db.workspace.findUnique.mockResolvedValue({
+                id: "w1",
+                visibility: "PUBLIC",
+                members: [{ role }],
+            });
+            await expect(joinPublicWorkspaceAction("w1")).resolves.toEqual({
+                success: true,
+            });
+            expect(db.workspaceMember.create).not.toHaveBeenCalled();
+        },
+    );
+
+    it("tells a guest they are already in, and does not promote them", async () => {
+        db.workspace.findUnique.mockResolvedValue({
+            id: "w1",
+            visibility: "PUBLIC",
+            members: [{ role: "GUEST" }],
+        });
+        await expect(joinPublicWorkspaceAction("w1")).resolves.toEqual({
+            error: expect.stringContaining("already a guest"),
+        });
+        expect(db.workspaceMember.create).not.toHaveBeenCalled();
+        expect(db.workspaceMember.update).not.toHaveBeenCalled();
+        expect(db.workspaceMember.updateMany).not.toHaveBeenCalled();
+    });
+
+    it("says so too when a guest link won the race", async () => {
+        db.workspaceMember.create.mockRejectedValue(
+            new Prisma.PrismaClientKnownRequestError("duplicate", {
+                code: "P2002",
+                clientVersion: "test",
+            }),
+        );
+        db.workspaceMember.findFirst.mockResolvedValue({ role: "GUEST" });
+        await expect(joinPublicWorkspaceAction("w1")).resolves.toEqual({
+            error: expect.stringContaining("already a guest"),
+        });
+    });
+
     it("reports any other failure", async () => {
         db.workspaceMember.create.mockRejectedValue(new Error("down"));
         await expect(joinPublicWorkspaceAction("w1")).resolves.toEqual({

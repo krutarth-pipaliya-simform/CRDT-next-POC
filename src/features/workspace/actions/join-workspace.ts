@@ -7,6 +7,7 @@ import { auth } from "@/features/auth/lib/auth";
 import { recordActivity } from "@/features/activity/lib/record-activity";
 import { notify } from "@/features/notification/lib/notify";
 import { isDuplicateMembership } from "@/features/workspace/lib/duplicate-membership";
+import { hasInvitedAccess } from "@/features/workspace/lib/invited-access";
 import { db } from "@/lib/db";
 import { personLabel } from "@/lib/person-label";
 import {
@@ -44,19 +45,14 @@ async function getLostClaimError(
     userId: string,
     invitedRole: WorkspaceRole,
 ): Promise<string | null> {
-    const [invitation, membership] = await Promise.all([
+    const [invitation, hasAccess] = await Promise.all([
         db.workspaceInvitation.findUnique({
             where: { id: invitationId },
             select: { usedAt: true, expiresAt: true },
         }),
-        db.workspaceMember.findFirst({
-            where: { workspaceId, userId },
-            select: { role: true },
-        }),
+        hasInvitedAccess(userId, workspaceId, invitedRole),
     ]);
-    if (membership && !grantsMoreAccess(invitedRole, membership.role)) {
-        return null;
-    }
+    if (hasAccess) return null;
     // Deleted: an admin revoked it by lowering a role or removing someone.
     if (!invitation) return UNKNOWN_LINK_ERROR;
     if (invitation.usedAt) return USED_LINK_ERROR;
@@ -89,10 +85,15 @@ export async function joinWorkspaceAction(token: string) {
         }
 
         if (invitation.usedAt) {
-            return { error: USED_LINK_ERROR };
-        }
-
-        if (invitation.expiresAt < new Date()) {
+            // Accepted in another tab by the same person: take this one in
+            // too. The access was granted then; nothing is written here.
+            const alreadyIn = await hasInvitedAccess(
+                session.user.id,
+                invitation.workspaceId,
+                invitation.role,
+            );
+            if (!alreadyIn) return { error: USED_LINK_ERROR };
+        } else if (invitation.expiresAt < new Date()) {
             return { error: EXPIRED_LINK_ERROR };
         }
 
@@ -166,7 +167,7 @@ export async function joinWorkspaceAction(token: string) {
                 }
                 revalidatePath(`/${workspaceId}`, "layout");
                 revalidatePath("/dashboard", "layout");
-            } else if (invitedRole !== currentRole) {
+            } else if (invitedRole !== currentRole && !invitation.usedAt) {
                 // Never demote through a link: tell the person, and leave the
                 // link unused for whoever it was meant for.
                 const article = currentRole === "ADMIN" ? "an" : "a";
@@ -236,8 +237,8 @@ export async function joinWorkspaceAction(token: string) {
             }
         }
 
-        revalidatePath(`/${workspaceId}`);
-        revalidatePath("/dashboard");
+        revalidatePath(`/${workspaceId}`, "layout");
+        revalidatePath("/dashboard", "layout");
     } catch {
         return { error: "Failed to join workspace" };
     }

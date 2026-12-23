@@ -1,4 +1,5 @@
 import { auth } from "@/features/auth/lib/auth";
+import { safeReturnPath } from "@/lib/return-path";
 import {
     DEFAULT_LOGIN_REDIRECT,
     DEFAULT_UNAUTHENTICATED_REDIRECT,
@@ -29,7 +30,12 @@ export const proxy = auth((req) => {
 
     if (isAuthRoute) {
         if (isLoggedIn && !isServerAction) {
-            return Response.redirect(new URL(DEFAULT_LOGIN_REDIRECT, nextUrl));
+            // Already signed in: go on to where the link was leading, such as
+            // an invitation, instead of dropping it.
+            const returnTo =
+                safeReturnPath(nextUrl.searchParams.get("callbackUrl")) ??
+                DEFAULT_LOGIN_REDIRECT;
+            return Response.redirect(new URL(returnTo, nextUrl));
         }
         return;
     }

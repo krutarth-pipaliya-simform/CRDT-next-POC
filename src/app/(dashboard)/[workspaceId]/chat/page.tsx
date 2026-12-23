@@ -34,6 +34,10 @@ export default async function ChatPage({ params }: ChatPageProps) {
     }
 
     const role = await getWorkspaceRole(workspaceId);
+    // Visitors to a public workspace can join it; a guest member cannot.
+    const canJoin = !workspace.members.some(
+        (member) => member.userId === session.user.id,
+    );
     const canPost = role === "ADMIN" || role === "MEMBER";
 
     const [messages, readReceipts, ticket] = await Promise.all([
@@ -60,6 +64,7 @@ export default async function ChatPage({ params }: ChatPageProps) {
                     image: session.user.image ?? null,
                 }}
                 canPost={canPost}
+                canJoin={canJoin}
                 collabTicket={ticket.success ? ticket.data : null}
             />
         </main>

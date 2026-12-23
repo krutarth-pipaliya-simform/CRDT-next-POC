@@ -6,6 +6,7 @@ import { findUserByEmail } from "@/features/auth/lib/find-user";
 import { generateVerificationToken } from "@/features/auth/lib/tokens";
 import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
+import { withReturnPath } from "@/lib/return-path";
 import { getAppUrl } from "@/lib/url";
 import { emailSchema } from "@/schemas/auth";
 
@@ -15,6 +16,7 @@ export type ResendVerificationResult =
 
 export async function resendVerificationAction(
     typedEmail: string,
+    returnTo?: string,
 ): Promise<ResendVerificationResult> {
     try {
         const user = emailSchema.safeParse(typedEmail).success
@@ -52,12 +54,16 @@ export async function resendVerificationAction(
 
         const verificationToken = await generateVerificationToken(email);
         const appUrl = await getAppUrl();
-        const verifyUrl = `${appUrl}/verify-email?token=${verificationToken.token}`;
+        const verifyUrl = withReturnPath(
+            `${appUrl}/verify-email?token=${verificationToken.token}`,
+            returnTo,
+        );
 
         await sendVerificationEmail(
             verificationToken.identifier,
             verificationToken.token,
             appUrl,
+            returnTo,
         );
 
         return {
