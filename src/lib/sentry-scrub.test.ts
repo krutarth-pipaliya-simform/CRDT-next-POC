@@ -97,6 +97,48 @@ describe("scrubText", () => {
         ).not.toContain("S3CRET");
     });
 
+    it("filters numbers and lists in JSON that is part of other text", () => {
+        expect(scrubText('x {"token":123,"page":2}')).toBe(
+            'x {"token":[Filtered],"page":2}',
+        );
+        const lists = 'x {"tokens":["S3CRET","S3CRET"],"page":2}';
+        const clean = 'x {"tokens":[Filtered],"page":2}';
+        expect(scrubText(lists)).toBe(clean);
+        // Events are scrubbed in `beforeSend` and again in the envelope.
+        expect(scrubText(clean)).toBe(clean);
+        expect(scrubText(encodeURIComponent(lists))).not.toContain("S3CRET");
+        expect(scrubText(JSON.stringify({ tokens: ["S3CRET"] }))).toBe(
+            '{"tokens":["[Filtered]"]}',
+        );
+        const count = 'usage {"input_tokens":512}';
+        expect(scrubText(count)).toBe(count);
+    });
+
+    it("filters URL fragments and bearer tokens", () => {
+        expect(scrubText("/callback#access_token=S3CRET&x=1")).toBe(
+            "/callback#access_token=[Filtered]&x=1",
+        );
+        expect(scrubText("curl -H 'Authorization: Bearer ab1.c-d_e2'")).toBe(
+            "curl -H 'Authorization: Bearer [Filtered]'",
+        );
+        const plain = "Bearer authentication is required";
+        expect(scrubText(plain)).toBe(plain);
+    });
+
+    it("keeps what a parser says it found, and error codes in a query", () => {
+        for (const text of [
+            "Unexpected token: 'export'",
+            "SyntaxError: Unexpected token: ')'",
+            "/login?error=x&code=404",
+            "/error?code=P2002&x=1",
+        ]) {
+            expect(scrubText(text)).toBe(text);
+        }
+        expect(scrubText("Unexpected token: 'eyJ0eXAi'")).toBe(
+            "Unexpected token: '[Filtered]'",
+        );
+    });
+
     it("keeps JSON as it was written when there is nothing to filter", () => {
         const json = '{ "id": 12345678901234567890, "code": "P2002" }';
         expect(scrubText(json)).toBe(json);
@@ -132,6 +174,12 @@ describe("scrubText", () => {
             '{"a":',
             " ",
             "_A",
+            '"token":[',
+            '"token":1',
+            "Bearer ",
+            "Bearer a",
+            "unexpected ",
+            "#token=",
         ]) {
             const long = part.repeat(100_000 / part.length);
             for (const text of [long, `%${long}`, `code:"${long}`]) {
@@ -189,6 +237,14 @@ describe("scrubSentryData", () => {
             code: "4/0AbCdEf123456",
             tokens: [secret, { a: secret }],
             cookies: { session: secret },
+            tokenHash: secret,
+            secretKey: secret,
+            access_key: secret,
+            pwd: secret,
+            otp: 123456,
+            sessionId: secret,
+            apiKeys: { value: [secret, secret], type: "array" },
+            jwt: { value: 12, type: "integer" },
             secret: { value: secret, type: "string" },
             nested: [{ code: "9f2c4e1ab03d77aa51c0" }],
         };
@@ -201,6 +257,14 @@ describe("scrubSentryData", () => {
             code: "[Filtered]",
             tokens: ["[Filtered]", { a: "[Filtered]" }],
             cookies: { session: "[Filtered]" },
+            tokenHash: "[Filtered]",
+            secretKey: "[Filtered]",
+            access_key: "[Filtered]",
+            pwd: "[Filtered]",
+            otp: "[Filtered]",
+            sessionId: "[Filtered]",
+            apiKeys: { value: ["[Filtered]", "[Filtered]"], type: "array" },
+            jwt: { value: "[Filtered]", type: "string" },
             // The shape of a span attribute, which must stay valid.
             secret: { value: "[Filtered]", type: "string" },
             nested: [{ code: "[Filtered]" }],
@@ -258,6 +322,13 @@ describe("scrubSentryData", () => {
                 "S3CRET",
             );
             value = [value];
+        }
+        let nested: unknown = { token: "S3CRET" };
+        for (let i = 0; i < 20; i++) {
+            expect(JSON.stringify(scrubSentryData(nested))).not.toContain(
+                "S3CRET",
+            );
+            nested = [nested];
         }
         let attribute: unknown = "S3CRET";
         for (let i = 0; i < 20_000; i++) {

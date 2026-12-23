@@ -37,8 +37,9 @@ const encoded = (hex: string) => `%(?:25)*(?:${hex})`;
  * OAuth code in some places and an error code in others; see `ERROR_CODE`.
  */
 const SENSITIVE_NAME =
-    "(?:tokens?|secrets?|tickets?|cookies?|jwt|authorization|passphrase" +
-    "|passw(?:or)?d(?:[_-]?hash)?|(?:api|private)[_-]?keys?" +
+    "(?:tokens?|secrets?|tickets?|cookies?|jwt|otp|authorization|passphrase" +
+    "|passw(?:or)?d|pwd|(?:token|passw(?:or)?d)[_-]?hash|session[_-]?id" +
+    "|(?:api|private|secret|access)[_-]?keys?" +
     "|(?:auth|authorization|oauth|invite|verification|reset)[_-]?code)";
 const SENSITIVE_KEY = new RegExp(`${SENSITIVE_NAME}$`, "i");
 
@@ -50,6 +51,8 @@ const SENSITIVE_KEY = new RegExp(`${SENSITIVE_NAME}$`, "i");
  */
 const ERROR_CODE =
     /^(?:\d{1,5}|[0-9A-Z]{5}|[A-Z]{1,30}(?:_[A-Z0-9]{1,20}){1,8}|[A-Za-z]{1,30}(?:[_./-][A-Za-z]{1,30}){0,8})$/;
+/** Stricter in a URL, where `code` is normally an OAuth code. */
+const URL_ERROR_CODE = /^(?:\d{1,5}|P\d{4})$/;
 
 // The patterns below run on text anyone can send, so none may backtrack far:
 // every repeat is bounded, or cannot match the same text in two ways.
@@ -58,27 +61,44 @@ const INVITE_PATH = new RegExp(
         `(?:(?!${encoded("2[0236F7]|3[CEF]")})[^/?#&\\s"'<>])+`,
     "gi",
 );
-// Also without its `?`, as in the `url.query` attribute.
+// Also in a fragment (`#access_token=`), and without its `?`, as in the
+// `url.query` attribute.
 const SECRET_QUERY = new RegExp(
-    `((?:^|[?&]|${encoded("3F|26")})(?:[\\w.-]{0,40}${SENSITIVE_NAME}|code)` +
-        `(?:=|${encoded("3D")}))(?:(?!${encoded("26|23")})[^&#\\s"'<>])+`,
+    `((?:^|[?&#]|${encoded("3F|26|23")})` +
+        `(?:[\\w.-]{0,40}${SENSITIVE_NAME}|(code))(?:=|${encoded("3D")}))` +
+        `((?:(?!${encoded("26|23")})[^&#\\s"'<>])+)`,
     "gi",
 );
 const ESCAPE = `(?:\\\\|${encoded("5C")})`;
 const QUOTE = `(?:["']|${encoded("22|27")})`;
 const SPACE = `(?:\\s|\\+|${encoded("20")}){0,10}`;
+const COLON = `${SPACE}(?::|${encoded("3A")})${SPACE}`;
 /**
  * `"token":"…"` and `token: '…'`, with quotes that may be escaped (JSON in
  * JSON) or percent-encoded. The value runs to the next quote written like its
  * opening one, or to the end of a text that was cut short.
  */
 const SECRET_FIELD = new RegExp(
-    `((?:${SENSITIVE_NAME}|(?:\\b|${encoded("22|27")})(code))` +
-        `(?:${ESCAPE}{0,15}${QUOTE})?${SPACE}(?::|${encoded("3A")})${SPACE})` +
+    `((?:(unexpected )?${SENSITIVE_NAME}|(?:\\b|${encoded("22|27")})(code))` +
+        `(?:${ESCAPE}{0,15}${QUOTE})?${COLON})` +
         `(${ESCAPE}{0,15}${QUOTE})` +
-        `((?:(?!\\3)(?:${ESCAPE}+${QUOTE}?|[^\\\\]))+)`,
+        `((?:(?!\\4)(?:${ESCAPE}+${QUOTE}?|[^\\\\]))+)`,
     "gi",
 );
+/**
+ * `"token":123` and `"tokens":[…]` in JSON that is part of a longer text, up to
+ * the first `]`. Values without quotes elsewhere (`token: abc`) and objects
+ * (`"token":{…}`) are not recognised there.
+ */
+const SECRET_JSON_VALUE = new RegExp(
+    `(${SENSITIVE_NAME})(${ESCAPE}{0,15}${QUOTE}${COLON})` +
+        `(?:-?\\d+|(?:\\[|${encoded("5B")})(?:(?!${encoded("5D")})[^\\]])+` +
+        `(?:\\]|${encoded("5D")})?)`,
+    "gi",
+);
+// With a digit near its start or 20 characters, so not "Bearer authentication".
+const BEARER =
+    /\b(Bearer(?:\s|\+|%20){1,10})(?=[\w.~+/=-]{20}|[a-z._~+/=-]{0,20}\d)[\w.~+/=-]+/gi;
 // Bounded to the lengths an address can have: without a limit, the time to scan
 // one long unbroken word (anyone can request such a URL) grows with its square.
 const EMAIL =
@@ -94,34 +114,55 @@ export function scrubText(text: string): string {
 }
 
 function scrubString(text: string, depth: number): string {
-    const scrubbed = scrubJson(text, depth)
+    const scrubbed = (scrubJson(text, depth) ?? scrubFields(text))
         .replace(INVITE_PATH, "$1[token]")
-        .replace(SECRET_QUERY, `$1${FILTERED}`)
-        .replace(
-            SECRET_FIELD,
-            (match, start: string, code: string, quote: string, value) =>
-                code && ERROR_CODE.test(value)
-                    ? match
-                    : `${start}${quote}${FILTERED}`,
-        );
+        .replace(SECRET_QUERY, (match, start: string, code: string, value) =>
+            code && URL_ERROR_CODE.test(value) ? match : start + FILTERED,
+        )
+        .replace(BEARER, `$1${FILTERED}`);
     // The slowest pattern by far on long text, such as an inlined image.
     return /@|%(?:25)*40/.test(scrubbed)
         ? scrubbed.replace(EMAIL, "[email]")
         : scrubbed;
 }
 
+/** Filters sensitive fields in text that is not JSON as a whole. */
+function scrubFields(text: string): string {
+    return text
+        .replace(
+            SECRET_FIELD,
+            (match, start: string, unexpected, code, quote: string, value) =>
+                (code && ERROR_CODE.test(value)) ||
+                // A parser's "Unexpected token: 'export'" names no secret.
+                (unexpected && /^\D{1,20}$/.test(value))
+                    ? match
+                    : start + quote + FILTERED,
+        )
+        .replace(SECRET_JSON_VALUE, (match, name: string, colon: string) =>
+            isCount(name, match.slice(name.length + colon.length))
+                ? match
+                : name + colon + FILTERED,
+        );
+}
+
+/** A plural with a number is a count, such as `input_tokens`. */
+function isCount(name: string, value: unknown): boolean {
+    return /s$/i.test(name) && /^-?[\d.]+$/.test(String(value));
+}
+
 /**
- * A text that is JSON as a whole is scrubbed as data, which also covers lists
- * and objects under a sensitive key. Unchanged when it holds no secret.
+ * A text that is JSON as a whole is scrubbed as data, which also covers objects
+ * under a sensitive key. Unchanged when it holds no secret; undefined when it
+ * is not JSON.
  */
-function scrubJson(text: string, depth: number): string {
-    if (depth >= MAX_DEPTH || !/^\s*[[{]/.test(text)) return text;
+function scrubJson(text: string, depth: number): string | undefined {
+    if (depth >= MAX_DEPTH || !/^\s*[[{]/.test(text)) return undefined;
     try {
         const data: unknown = JSON.parse(text);
         const scrubbed = JSON.stringify(scrubValue(data, depth + 1));
         return scrubbed === JSON.stringify(data) ? text : scrubbed;
     } catch {
-        return text;
+        return undefined;
     }
 }
 
@@ -152,21 +193,25 @@ function filterValue(value: unknown, depth: number): unknown {
 
 /** Scrubs `value` by the name it is stored under, then by what it holds. */
 function scrubField(key: string, value: unknown, depth: number): unknown {
-    if (depth > MAX_DEPTH) return scrubValue(value, depth);
     const sensitive = SENSITIVE_KEY.test(key);
     if (!sensitive && key.toLowerCase() !== "code") {
         return scrubValue(value, depth);
     }
     // A span attribute is `{ value, type }` and is refused without its type.
-    if (isPlainObject(value) && "value" in value && "type" in value) {
+    if (
+        depth <= MAX_DEPTH &&
+        isPlainObject(value) &&
+        "value" in value &&
+        "type" in value
+    ) {
         const inner = scrubField(key, value.value, depth + 1);
-        return inner === value.value
-            ? value
-            : { ...value, value: inner, type: typeof inner };
+        // A number becomes a string; a list stays an "array".
+        const type =
+            typeof inner === typeof value.value ? value.type : typeof inner;
+        return { ...value, value: inner, type };
     }
     if (sensitive) {
-        // A plural with a number is a count, such as `input_tokens`.
-        return typeof value === "number" && /s$/i.test(key)
+        return typeof value === "number" && isCount(key, value)
             ? value
             : filterValue(value, depth);
     }
