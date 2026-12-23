@@ -7,18 +7,28 @@ jest.mock("@/lib/db", () => jest.requireActual("@/test/mock-db"));
 function accounts(...emails: string[]) {
     const users = emails.map((email) => ({ id: `id:${email}`, email }));
     db.user.findUnique.mockImplementation(
-        async ({ where }: { where: { email: string } }) =>
-            users.find((user) => user.email === where.email) ?? null,
+        async ({ where }: { where: { email?: string; id?: string } }) =>
+            users.find((user) =>
+                where.id ? user.id === where.id : user.email === where.email,
+            ) ?? null,
     );
     db.user.findMany.mockImplementation(
         async ({ where }: { where: { email: { equals: string } } }) => {
             const pattern = where.email.equals
                 .replace(/[.+*?^${}()|[\]\\]/g, "\\$&")
-                .replaceAll("_", ".");
+                .replaceAll("_", ".")
+                .replaceAll("%", ".*");
             return users.filter((user) =>
                 new RegExp(`^${pattern}$`, "i").test(user.email),
             );
         },
+    );
+    db.$queryRaw.mockImplementation(
+        async (_sql: TemplateStringsArray, address: string) =>
+            users
+                .filter((user) => user.email.toLowerCase() === address)
+                .slice(0, 2)
+                .map(({ id }) => ({ id })),
     );
 }
 
@@ -57,6 +67,32 @@ describe("findUserByEmail", () => {
         accounts("acb@x.co");
         await expect(found("a_b@x.co")).resolves.toBeNull();
         await expect(isEmailTaken("a_b@x.co")).resolves.toBe(false);
+    });
+
+    it("never fetches the accounts a wildcard would match", async () => {
+        accounts("acb@x.co", "adb@x.co", "a%@x.co");
+        await found("a_b@x.co");
+        await found("A%@x.co");
+        await isEmailTaken("%@x.co");
+
+        // Prisma's insensitive `equals` is an ILIKE.
+        expect(db.user.findMany).not.toHaveBeenCalled();
+        for (const [sql, address] of db.$queryRaw.mock.calls) {
+            expect(sql.join("?")).not.toMatch(/like/i);
+            // Sent as a parameter, never as part of the SQL.
+            expect(sql.join("?")).not.toContain(address);
+        }
+    });
+
+    it("never loads the password hash", async () => {
+        accounts("Ada@x.co");
+        await found("ada@x.co");
+
+        expect(db.user.findUnique).toHaveBeenCalled();
+        for (const [query] of db.user.findUnique.mock.calls) {
+            expect(query.select).toMatchObject({ id: true, email: true });
+            expect(query.select).not.toHaveProperty("password");
+        }
     });
 });
 

@@ -117,6 +117,10 @@ It covers code smells, security hotspots/vulnerabilities and coverage.
 3. `normalize_user_email` changes rows, not tables, so marking it applied
    skips its work. Run it once by hand (it is safe to repeat):
    `npx prisma db execute --file prisma/migrations/20261222120000_normalize_user_email/migration.sql`.
+4. `user_email_lower_index` adds an index that Prisma cannot describe, so
+   neither `db push` nor the check in step 1 notices that it is missing. Create
+   it by hand too (also safe to repeat):
+   `npx prisma db execute --file prisma/migrations/20261223120000_user_email_lower_index/migration.sql`.
 
 On a deploy host, where Postgres is not published and there is no checkout,
 run the same commands in the `migrate` container, with `APP_IMAGE` and
