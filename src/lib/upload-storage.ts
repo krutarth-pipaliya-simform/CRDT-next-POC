@@ -51,7 +51,9 @@ export async function readUpload(segments: string[]): Promise<Buffer | null> {
     if (!filePath) return null;
 
     try {
-        return await fs.readFile(filePath);
+        // The path is only known at runtime. Without the comment Turbopack
+        // traces the whole project into the standalone output.
+        return await fs.readFile(/* turbopackIgnore: true */ filePath);
     } catch {
         return null;
     }
