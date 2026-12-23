@@ -29,6 +29,23 @@ const nextConfig: NextConfig = {
             bodySizeLimit: "9mb",
         },
     },
+    // The browser must always ask for the current service worker, and never
+    // run one that was served as something else.
+    headers: async () =>
+        ["/sw.js", "/sw-push.js"].map((source) => ({
+            source,
+            headers: [
+                {
+                    key: "Content-Type",
+                    value: "application/javascript; charset=utf-8",
+                },
+                {
+                    key: "Cache-Control",
+                    value: "no-cache, no-store, must-revalidate",
+                },
+                { key: "X-Content-Type-Options", value: "nosniff" },
+            ],
+        })),
     // Required to allow other devices on LAN to use the dev server properly
     allowedDevOrigins: ["172.16.6.126"],
 };

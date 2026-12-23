@@ -218,6 +218,15 @@ Every page of the product is built in Paddock: off-white paper, olive ink, one a
     - **Shell UI store** (`src/stores/shell-ui-store.ts`): which header panel (notifications, account menu, workspace switcher, full-screen menu) is open, so opening one closes the others. Client-only UI state, so it is a plain module store. A panel also closes when its component unmounts, so none is still open after signing out and in again.
     - Stores use selectors, keep their actions inside, and enable `devtools` in development only. See "State Management (Zustand)" in `AGENTS.md` for the rules.
 
+16. **Progressive Web App (FR-22)**
+    - **Installable**: `src/app/manifest.ts`, icons in `public/icons/`, and an "Install app" item in the account menu when the browser offers it (on iPhone and iPad it explains the Share menu instead).
+    - **Offline Pages**: `public/sw.js` saves the dashboard, profile and workspace pages a person opens (not billing, and not single documents) and shows the saved copy when there is no connection, or when the server takes longer than five seconds. A line at the bottom of the screen says so and gives the copy's time. Pages never opened show `/offline`. Copies older than a week are not shown. API responses, event streams, sign-in pages, redirects and errors are never saved.
+    - **Private to One Sign-In**: saved pages are tied to a random id given at each sign-in. They are deleted on sign-out, when a session has expired, and when anyone else signs in; a response still on its way at that moment is dropped.
+    - **Background Sync**: a task created offline waits in IndexedDB, appears dashed on the board, and is created through `POST /api/sync/tasks` when the connection returns (Background Sync where the browser has it, otherwise when the app is next online or opened). A unique `Task.clientKey` makes repeats harmless. A task the server refuses stays on the board and the dashboard with its full text, the reason, and Retry and Discard; one written by another account waits for that account.
+    - **Updates**: a new service worker waits until the user presses Reload in a toast.
+    - **Push Notifications**: On the profile page a person can turn on system notifications for the device they are using. Every notification written by `notify()` is then also sent through Web Push (VAPID) after the response, so mentions and assignments arrive while the app is closed. Set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (`npx web-push generate-vapid-keys`); without them the section says push is not configured and everything else works as before. People on Do not disturb get no push. iPhone and iPad need the app installed to the Home Screen first.
+    - **Development**: the worker runs in production builds only; set `NEXT_PUBLIC_PWA_DEV="true"` to use it with `next dev`. Service workers and push need HTTPS, except on `localhost`.
+
 ## CI/CD, Docker and Sonar
 
 GitHub Actions (`ci.yml`: lint, type-check, unit tests + coverage, build, Playwright e2e on postgres, Sonar; `cd.yml`: GHCR images + SSH deploy, only after CI passes on `main`, with a pinned host key), a standalone-output `Dockerfile`, `server/Dockerfile` and `docker-compose.yml` (`docker compose up --build`). Details, required secrets/variables and honest verification limits: [docs/ci-cd.md](docs/ci-cd.md). Uploads live in `storage/` and need a volume in containers. The deploy job is unexercised scaffolding until a host exists.
@@ -294,6 +303,17 @@ Open [http://localhost:3000](http://localhost:3000) with your browser. You will 
 - **No cover images, localisation, draft preview or search.** Body images work; articles have no cover field.
 - **Changes appear within five minutes** unless the revalidation webhook is wired up. The webhook invalidates every CMS response, not just the entry that changed.
 - **The CMS is a single origin trusted for content**: `ctaUrl` and links are restricted to http(s), mailto and site-relative paths, but content authors are assumed to be staff.
+
+## Known Limitations (PWA)
+
+- **Only creating a task works offline.** Moving, editing or deleting one says it was not saved.
+- **Opening a document needs a connection.** The editor saves by itself from the text in the page, so starting from an old copy would overwrite newer work. A document that is already open keeps working offline.
+- **Losing access to a workspace is noticed on the next visit to it.** Until then its saved pages can be opened offline, for at most a week.
+- **Two kinds of data stay on the device after sign-out**: unsent tasks (shown to and sent for their author only) and the editor's local document copies (`crdt-doc-*`), because deleting either could lose work. The app does not show them to another account, but someone with developer tools on a shared browser could read them.
+- **A session that expires while the device is offline is noticed at the next connection.** Until then its saved pages can be opened, for at most a week after they were saved.
+- **Saving a page costs one extra request** after in-app navigation, at most once a minute per page, because such navigation never downloads the page's HTML.
+- **Pictures are not saved**: avatars and uploads are missing offline.
+- **A task deleted before its lost confirmation is replayed is created again**, since its key went with it.
 
 ## Known Limitations (Monitoring)
 

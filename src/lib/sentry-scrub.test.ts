@@ -28,6 +28,27 @@ describe("scrubText", () => {
         );
     });
 
+    it.each([
+        ["https://fcm.googleapis.com", "/fcm/send/abc:DEF"],
+        ["https://updates.push.services.mozilla.com", "/wpush/v2/abc"],
+        ["https://web.push.apple.com", "/abc"],
+        ["https://wns2-by3p.notify.windows.com", "/w/?token=a%2fb&x=1"],
+    ])("removes the secret part of a push endpoint on %s", (host, path) => {
+        expect(scrubText(`POST ${host}${path} failed`)).toBe(
+            `POST ${host}/[endpoint] failed`,
+        );
+    });
+
+    it("scrubs push endpoints in an HTTP breadcrumb", () => {
+        const breadcrumb = {
+            category: "http",
+            data: { url: "https://fcm.googleapis.com/fcm/send/abc" },
+        };
+        expect(
+            JSON.stringify(SENTRY_SCRUB_HOOKS.beforeBreadcrumb(breadcrumb)),
+        ).not.toContain("abc");
+    });
+
     it("also finds them percent-encoded, and in a query without its ?", () => {
         expect(scrubText("/login?callbackUrl=%2Finvite%2Fabc123&x=1")).toBe(
             "/login?callbackUrl=%2Finvite%2F[token]&x=1",

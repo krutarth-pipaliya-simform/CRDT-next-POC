@@ -6,6 +6,7 @@ import {
     ForbiddenNumeral,
 } from "@/features/auth/components/access-denied";
 import { PublicScreen } from "@/features/auth/components/public-screen";
+import { PwaAccessLost } from "@/features/pwa/components/pwa-access-lost";
 
 export const metadata: Metadata = {
     title: "Access denied",
@@ -20,6 +21,7 @@ export default function UnauthorizedPage() {
                 <ForbiddenNumeral className="-right-8 hidden text-[28.75rem] lg:block" />
             }
         >
+            <PwaAccessLost />
             <AccessDenied
                 code="403 · Access Denied"
                 serif="Unauthorized"

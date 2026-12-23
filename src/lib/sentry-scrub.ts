@@ -12,6 +12,8 @@ import type { init } from "@sentry/nextjs";
  *   join the workspace.
  * - `?token=` on `/reset-password` and `/verify-email` resets a password or
  *   verifies an account.
+ * - A Web Push endpoint (`https://fcm.googleapis.com/fcm/send/<id>`) is all
+ *   it takes to address someone's browser.
  *
  * Secrets also travel as fields: `{ token: "…" }` in an event's context or
  * extras, or the same as JSON inside a message or a URL. Those are found by the
@@ -61,6 +63,8 @@ const INVITE_PATH = new RegExp(
         `(?:(?!${encoded("2[0236F7]|3[CEF]")})[^/?#&\\s"'<>])+`,
     "gi",
 );
+const PUSH_ENDPOINT =
+    /(https:\/\/(?:fcm\.googleapis\.com|[\w.-]+\.(?:push\.services\.mozilla\.com|push\.apple\.com|notify\.windows\.com))\/)[^\s"'<>]+/gi;
 // Also in a fragment (`#access_token=`), and without its `?`, as in the
 // `url.query` attribute.
 const SECRET_QUERY = new RegExp(
@@ -116,6 +120,7 @@ export function scrubText(text: string): string {
 function scrubString(text: string, depth: number): string {
     const scrubbed = (scrubJson(text, depth) ?? scrubFields(text))
         .replace(INVITE_PATH, "$1[token]")
+        .replace(PUSH_ENDPOINT, "$1[endpoint]")
         .replace(SECRET_QUERY, (match, start: string, code: string, value) =>
             code && URL_ERROR_CODE.test(value) ? match : start + FILTERED,
         )

@@ -1,5 +1,11 @@
+import { NextResponse } from "next/server";
+
 import { auth } from "@/features/auth/lib/auth";
 import { safeReturnPath } from "@/lib/return-path";
+import {
+    ANONYMOUS_SESSION,
+    SESSION_HEADER,
+} from "@/features/pwa/lib/constants";
 import {
     DEFAULT_LOGIN_REDIRECT,
     DEFAULT_UNAUTHENTICATED_REDIRECT,
@@ -37,7 +43,7 @@ export const proxy = auth((req) => {
                 DEFAULT_LOGIN_REDIRECT;
             return Response.redirect(new URL(returnTo, nextUrl));
         }
-        return;
+        return withSessionHeader(ANONYMOUS_SESSION);
     }
 
     if (!isLoggedIn && !isPublicRoute && !isServerAction) {
@@ -48,10 +54,25 @@ export const proxy = auth((req) => {
         }
         return Response.redirect(loginUrl);
     }
+
+    if (req.auth?.sessionId && !isPublicRoute) {
+        return withSessionHeader(req.auth.sessionId);
+    }
 });
 
+/**
+ * Tells the service worker which sign-in rendered a page, so it stores the
+ * page for that sign-in only and wipes its copies when another one, or none,
+ * answers (FR-22). The value is an opaque id, not a credential.
+ */
+function withSessionHeader(sessionId: string): NextResponse {
+    return NextResponse.next({ headers: { [SESSION_HEADER]: sessionId } });
+}
+
 export const config = {
+    // `api/sync` and `api/push` answer with 401 instead of a redirect;
+    // the manifest and worker files must load for signed-out visitors too.
     matcher: [
-        "/((?!api/auth|api/uploads|api/webhooks|api/cms|monitoring|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+        "/((?!api/auth|api/uploads|api/webhooks|api/cms|api/sync|api/push|manifest.webmanifest$|sw.js$|sw-push.js$|monitoring|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
     ],
 };

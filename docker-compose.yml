@@ -1,5 +1,5 @@
 # Local / prod-like stack: postgres + schema sync + Next app + collab server.
-#   cp .env.example .env   # fill AUTH_SECRET (and optional OAuth/SMTP/Stripe)
+#   cp .env.example .env   # fill AUTH_SECRET (and optional OAuth/SMTP/Stripe/VAPID)
 #   docker compose up --build
 # Values come from `.env` (compose reads it automatically). DATABASE_URL in
 # .env is IGNORED here: the app talks to the `postgres` service below.

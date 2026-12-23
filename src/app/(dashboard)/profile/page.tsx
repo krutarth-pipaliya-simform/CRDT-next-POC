@@ -8,6 +8,8 @@ import { ProfileForm } from "@/features/profile/components/profile-form";
 import { ProfilePicture } from "@/features/profile/components/profile-picture";
 import { resolveProfileBackLink } from "@/features/profile/lib/resolve-profile-back-link";
 import { profileSearchParamsSchema } from "@/features/profile/schemas";
+import { PushSettings } from "@/features/push/components/push-settings";
+import { getPushPublicKey } from "@/features/push/lib/vapid";
 import { db } from "@/lib/db";
 
 const PROVIDER_NAMES: Record<string, string> = {
@@ -95,6 +97,8 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
                 />
 
                 <ProfileForm initialName={user.name || ""} />
+
+                <PushSettings publicKey={getPushPublicKey()} />
 
                 <PasswordForm hasPassword={hasPassword} providers={providers} />
             </div>

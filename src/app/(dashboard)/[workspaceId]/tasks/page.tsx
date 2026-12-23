@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 
+import { requireUserId } from "@/features/auth/lib/session";
 import { KanbanBoard } from "@/features/task/components/kanban-board";
 import { getWorkspaceTasks } from "@/features/task/queries/get-workspace-tasks";
 import {
@@ -18,6 +19,7 @@ export default async function TasksPage({
     params: Promise<{ workspaceId: string }>;
 }) {
     const { workspaceId } = await params;
+    const userId = await requireUserId(`/${workspaceId}/tasks`);
     await verifyWorkspaceRole(workspaceId, ["ADMIN", "MEMBER", "GUEST"]);
 
     const workspace = await getWorkspace(workspaceId);
@@ -40,6 +42,7 @@ export default async function TasksPage({
             <KanbanBoard
                 initialTasks={tasks}
                 workspaceId={workspaceId}
+                currentUserId={userId}
                 members={members}
                 canEdit={canEdit}
                 eyebrow={`${workspace.name} — Tasks`}

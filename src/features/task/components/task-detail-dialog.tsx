@@ -2,6 +2,7 @@
 
 import { startTransition, useActionState, useState } from "react";
 import type { TaskPriority, TaskStatus } from "@prisma/client";
+import { toast } from "sonner";
 
 import { PaddockAvatar } from "@/components/paddock/paddock-avatar";
 import { PaddockButton } from "@/components/paddock/paddock-button";
@@ -12,6 +13,7 @@ import {
     PaddockTextarea,
 } from "@/components/paddock/paddock-field";
 import { PriorityLabel, StatusPill } from "@/components/paddock/paddock-pills";
+import { settleAction } from "@/features/pwa/lib/action-failure";
 import {
     DUE_DATE_MAX,
     DUE_DATE_MIN,
@@ -91,7 +93,7 @@ function TaskDetailForm({
                 formData.set("dueDate", editedDueDate);
             }
 
-            const result = await updateTaskAction(formData);
+            const result = await settleAction(updateTaskAction(formData));
             if (!result.success) {
                 return { error: result.error };
             }
@@ -109,7 +111,9 @@ function TaskDetailForm({
         if (isDeleting) return;
         setIsDeleting(true);
 
-        const result = await deleteTaskAction({ taskId: task.id });
+        const result = await settleAction(
+            deleteTaskAction({ taskId: task.id }),
+        );
         setIsDeleting(false);
 
         if (result.success) {
@@ -117,6 +121,8 @@ function TaskDetailForm({
             startTransition(() => {
                 onClose();
             });
+        } else {
+            toast.error(result.error);
         }
     }
 

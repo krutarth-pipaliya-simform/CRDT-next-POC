@@ -9,15 +9,19 @@ import type { TaskStatus } from "@prisma/client";
 import { Plus } from "lucide-react";
 
 import { PaddockIconButton } from "@/components/paddock/paddock-button";
+import type { OutboxEntry } from "@/features/pwa/types";
 import { cn } from "@/lib/cn";
 
 import type { TaskWithAssignee } from "../types";
 import { TASK_STATUS_LABELS } from "../types";
+import { UnsentTaskCard } from "./unsent-task-card";
 import { TaskCard } from "./task-card";
 
 export interface KanbanColumnProps {
     status: TaskStatus;
     tasks: TaskWithAssignee[];
+    /** Written offline, waiting or refused; listed below the real cards. */
+    unsentTasks?: OutboxEntry[];
     canEdit?: boolean;
     /**
      * The dragged card would land in this column. The board decides this,
@@ -36,6 +40,7 @@ export interface KanbanColumnProps {
 export function KanbanColumn({
     status,
     tasks,
+    unsentTasks = [],
     canEdit = false,
     isDropTarget,
     onOpenDetail,
@@ -99,7 +104,11 @@ export function KanbanColumn({
                 ))}
             </SortableContext>
 
-            {tasks.length === 0 && (
+            {unsentTasks.map((entry) => (
+                <UnsentTaskCard key={entry.key} entry={entry} />
+            ))}
+
+            {tasks.length === 0 && unsentTasks.length === 0 && (
                 <div
                     className={cn(
                         "rounded-[10px] border-[1.5px] border-dashed border-paddock-rule px-4 py-7 text-center transition-colors",
