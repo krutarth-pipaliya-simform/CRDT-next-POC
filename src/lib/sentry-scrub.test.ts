@@ -2,6 +2,7 @@ import {
     SENTRY_SCRUB_HOOKS,
     scrubSentryData,
     scrubText,
+    sentryScrubIntegration,
 } from "@/lib/sentry-scrub";
 
 describe("scrubText", () => {
@@ -99,5 +100,37 @@ describe("scrubSentryData", () => {
             beforeSend: scrubSentryData,
             beforeBreadcrumb: scrubSentryData,
         });
+    });
+});
+
+describe("session replays", () => {
+    const send = jest.fn().mockResolvedValue({ statusCode: 200 });
+    const sendRecording = (recording: unknown) => {
+        const transport = { send };
+        type Client = Parameters<
+            NonNullable<(typeof sentryScrubIntegration)["setup"]>
+        >[0];
+        sentryScrubIntegration.setup?.({
+            getTransport: () => transport,
+            on: jest.fn(),
+        } as unknown as Client);
+        return transport.send([
+            {},
+            [[{ type: "replay_recording" }, recording]],
+        ]);
+    };
+
+    beforeEach(() => {
+        send.mockClear();
+        jest.spyOn(console, "error").mockImplementation(() => undefined);
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    it("are dropped when they cannot be scrubbed", async () => {
+        const large = `{}\n["${"a".repeat(4_000_000)}"]`;
+        for (const recording of [new Uint8Array(3), "{}\nnot JSON", large]) {
+            await expect(sendRecording(recording)).resolves.toEqual({});
+        }
+        expect(send).not.toHaveBeenCalled();
     });
 });

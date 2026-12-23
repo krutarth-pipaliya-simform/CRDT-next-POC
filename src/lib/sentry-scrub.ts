@@ -38,10 +38,13 @@ const EMAIL =
 const MAX_DEPTH = 12;
 
 export function scrubText(text: string): string {
-    return text
+    const scrubbed = text
         .replace(INVITE_PATH, "$1[token]")
-        .replace(TOKEN_QUERY, "$1[Filtered]")
-        .replace(EMAIL, "[email]");
+        .replace(TOKEN_QUERY, "$1[Filtered]");
+    // The slowest pattern by far on long text, such as an inlined image.
+    return /@|%40/.test(scrubbed)
+        ? scrubbed.replace(EMAIL, "[email]")
+        : scrubbed;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -77,6 +80,12 @@ type Transport = NonNullable<ReturnType<Client["getTransport"]>>;
 type Envelope = Parameters<Transport["send"]>[0];
 
 /**
+ * Longer recordings (in characters) are dropped: scrubbing happens on the
+ * page's main thread, and hosts such as Vercel refuse larger request bodies.
+ */
+const MAX_RECORDING_LENGTH = 4_000_000;
+
+/**
  * A replay recording: a line of JSON headers, then a JSON array of what
  * happened on the page, including its address and the target of every link.
  * Parsed rather than scrubbed as text, which could break its escaped quotes.
@@ -84,6 +93,9 @@ type Envelope = Parameters<Transport["send"]>[0];
 function scrubRecording(recording: unknown): string {
     if (typeof recording !== "string") {
         throw new Error("Compressed: set `useCompression: false` for replay");
+    }
+    if (recording.length > MAX_RECORDING_LENGTH) {
+        throw new Error("Too large to scrub without freezing the page");
     }
     const split = recording.indexOf("\n");
     const events: unknown = JSON.parse(
