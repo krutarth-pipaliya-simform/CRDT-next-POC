@@ -542,9 +542,12 @@ export function useDocumentCollab({
                 });
                 setReadOnlyReason(null);
             } else {
-                setSaveState((prev) =>
-                    prev === "offline" ? "offline" : "saved",
-                );
+                // What this tab still has to save keeps its real state.
+                if (!isDirtyRef.current) {
+                    setSaveState((prev) =>
+                        prev === "offline" ? "offline" : "saved",
+                    );
+                }
                 // The other tab takes this one's text for a peer's edit and
                 // does not save it. If this fails, the interval repeats it.
                 if (!wasReadOnly) {
@@ -659,11 +662,8 @@ export function useDocumentCollab({
         [ydoc, initialTitle],
     );
 
-    const effectiveSaveState: SaveState = isLocked
-        ? saveState === "offline"
-            ? "offline"
-            : "saved"
-        : saveState;
+    const effectiveSaveState: SaveState =
+        mayEdit || saveState === "offline" ? saveState : "saved";
 
     const resolveReadOnlyReason = (): ReadOnlyReason => {
         if (lostReason === "deleted" || lostReason === "no_access") {

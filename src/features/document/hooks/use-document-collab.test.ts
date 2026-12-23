@@ -389,9 +389,15 @@ describe("useDocumentCollab with two tabs of one person", () => {
         mockSave.mockRejectedValue(new Error("boom"));
         type(hook, "just typed");
         await hearOtherTab({ takeoverTimestamp: Date.now() + 1 });
+        await hearOtherTab({ takeoverTimestamp: Date.now() + 1 });
+        expect(hook.current).toMatchObject({
+            isReadOnly: true,
+            saveState: "failed",
+        });
 
         mockSave.mockReset().mockResolvedValue(SAVED);
         await wait(20_000);
+        expect(hook.current.saveState).toBe("saved");
         expect(mockSave).toHaveBeenCalledTimes(1);
         expect(savedText()).toBe("just typed");
     });
