@@ -11,7 +11,8 @@ import { liveQuerySchema } from "@/schemas/live";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const runtime = "nodejs";
-// Long-lived stream: opt out of the platform's default invocation ceiling where supported
+// Long-lived stream: opt out of the platform's default invocation ceiling where
+// supported. Keep it above `SSE_MAX_AGE_MS`, so the stream ends itself first.
 export const maxDuration = 300;
 
 /**

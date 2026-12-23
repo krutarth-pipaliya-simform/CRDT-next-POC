@@ -4,6 +4,12 @@ import { reportError } from "@/lib/report-error";
 /** Comment frame interval that keeps proxies from closing an idle stream. */
 export const SSE_HEARTBEAT_INTERVAL_MS = 25_000;
 
+/**
+ * A host that stops a request at `maxDuration` (300 s on `/api/live`) cuts it
+ * off without a `renew` frame, so a stream ends itself well before that.
+ */
+export const SSE_MAX_AGE_MS = 280_000;
+
 export const SSE_HEADERS: Record<string, string> = {
     "Content-Type": "text/event-stream; charset=utf-8",
     "Cache-Control": "no-cache, no-transform",
@@ -49,7 +55,10 @@ export interface SseStreamOptions {
     /** Runs after every heartbeat frame, e.g. to re-check access. */
     onHeartbeat?: (channel: SseChannel) => void;
     heartbeatMs?: number;
-    /** When the client must connect again, which checks its session again. */
+    /**
+     * When the client must connect again, which checks its session again.
+     * Defaults to the access limit or `SSE_MAX_AGE_MS`, whichever is shorter.
+     */
     maxAgeMs?: number;
 }
 
@@ -70,7 +79,7 @@ export function createSseResponse({
     catchUp,
     onHeartbeat,
     heartbeatMs = SSE_HEARTBEAT_INTERVAL_MS,
-    maxAgeMs = liveAccessTtlSeconds() * 1000,
+    maxAgeMs = Math.min(liveAccessTtlSeconds() * 1000, SSE_MAX_AGE_MS),
 }: SseStreamOptions): Response {
     const encoder = new TextEncoder();
     let teardown = () => {};

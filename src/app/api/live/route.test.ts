@@ -1,4 +1,4 @@
-import { GET } from "@/app/api/live/route";
+import { GET, maxDuration } from "@/app/api/live/route";
 import { getActivityEventsForUser } from "@/features/activity/queries/get-activity-events";
 import { getNotificationsForUser } from "@/features/notification/queries/get-notifications";
 import { getWorkspaceRoleForUser } from "@/features/workspace/lib/rbac";
@@ -99,7 +99,8 @@ it.each([
 ])("ends /api/live%s when access must be checked again", async (query, all) => {
     jest.useFakeTimers();
     const { response } = await open(query);
-    await jest.advanceTimersByTimeAsync(5 * 60_000);
+    // Well before the host would cut it off, which sends no `renew`.
+    await jest.advanceTimersByTimeAsync((maxDuration - 15) * 1000);
     jest.useRealTimers();
     // Only ends if the stream closed itself.
     const text = await response.text();
