@@ -36,7 +36,6 @@ export const db = {
     activityEvent: model(),
     subscription: model(),
     pushSubscription: model(),
-    task: model(),
     $transaction: jest.fn(),
     $queryRaw: jest.fn(),
 };
