@@ -13,9 +13,18 @@ export const collabRooms = {
 /**
  * Permission to join one room on the collaboration server, signed by the app.
  * The browser sends `token` as the `token` query parameter of the WebSocket
- * URL; `expiresAt` (epoch ms) tells it when to ask for a new one.
+ * URL, and again over the open socket when it renews.
  */
 export interface CollabTicket {
     token: string;
-    expiresAt: number;
+    /**
+     * How long the ticket lasts from now. A duration, not a time of day: the
+     * browser's clock may be wrong.
+     */
+    lifetimeMs: number;
+    /** The collaboration server drops this holder's changes. */
+    readOnly: boolean;
 }
+
+/** Close code of a socket whose ticket ran out (`server/src/services/ws-service.ts`). */
+export const COLLAB_CLOSE_TICKET_EXPIRED = 4401;

@@ -7,10 +7,15 @@ const MESSAGE_SYNC = 0;
 const MESSAGE_AWARENESS = 1;
 const MESSAGE_QUERY_AWARENESS = 3;
 const SYNC_STEP_1 = 0;
+// Ours, not y-websocket's: a renewed ticket for the open socket. Sent by
+// `src/features/collab/lib/ticket-renewal.ts` in the app.
+const MESSAGE_TICKET = 100;
 
 export interface CollabGrant {
     userId: string;
     readOnly: boolean;
+    /** Epoch ms; the socket closes then unless the ticket is renewed. */
+    expiresAt: number;
 }
 
 /**
@@ -58,7 +63,7 @@ export function verifyCollabTicket(
         return null;
     }
 
-    return { userId: u, readOnly: a === "ro" };
+    return { userId: u, readOnly: a === "ro", expiresAt: e * 1000 };
 }
 
 /**
@@ -81,6 +86,15 @@ export function isReadOnlyMessage(message: Uint8Array): boolean {
     } catch {
         return false;
     }
+}
+
+/**
+ * The ticket in a renewal message (byte 100, then the token as ASCII), or null
+ * for every other message.
+ */
+export function readTicketMessage(message: Uint8Array): string | null {
+    if (message[0] !== MESSAGE_TICKET) return null;
+    return Buffer.from(message.subarray(1)).toString("latin1");
 }
 
 /** Whose awareness entry this is, by the field its kind of room publishes. */

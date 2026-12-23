@@ -9,9 +9,13 @@ import type { CollabRoomSummary, CollabStatsResponse } from "../types/index.js";
 import {
     createAwarenessGuard,
     isReadOnlyMessage,
+    readTicketMessage,
     verifyCollabTicket,
     type CollabGrant,
 } from "./collab-auth.js";
+
+/** Close code for a ticket that ran out; the app has it in `collab-rooms.ts`. */
+const CLOSE_TICKET_EXPIRED = 4401;
 
 let wssInstance: WebSocketServer | null = null;
 
@@ -93,7 +97,12 @@ function filterIncoming(
 }
 
 /**
- * Joins an accepted socket to its room.
+ * Joins an accepted socket to its room for as long as its ticket is valid.
+ *
+ * When the ticket runs out the socket is closed, so someone who lost access,
+ * and gets no new ticket, is out within one ticket lifetime. A client that
+ * still has access sends a renewed ticket over the open socket, which also
+ * applies a changed role without a reconnect.
  *
  * Read-only clients keep their reads (sync step 1) and awareness but lose
  * document changes (`isReadOnlyMessage`), and every connection may publish
@@ -103,20 +112,57 @@ export function joinRoom(
     conn: WebSocket,
     req: IncomingMessage,
     room: string,
-    grant: CollabGrant,
+    initialGrant: CollabGrant,
 ): void {
+    let grant = initialGrant;
+    let expired = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const closeAtExpiry = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+            // The peer may not answer the close and go on sending.
+            expired = true;
+            conn.close(CLOSE_TICKET_EXPIRED, "Ticket expired");
+        }, grant.expiresAt - Date.now());
+    };
+
+    const renew = (token: string) => {
+        const next = verifyCollabTicket(token, room, envConfig.collabSecret);
+        // An older ticket is refused, or it could bring back a role that a
+        // newer one took away.
+        if (
+            next?.userId === grant.userId &&
+            next.expiresAt >= grant.expiresAt
+        ) {
+            grant = next;
+            closeAtExpiry();
+        }
+    };
+
     connectionUsers.set(conn, grant.userId);
     const mayPublish = createAwarenessGuard(room, grant.userId, (clientId) =>
         claimClientId(room, conn, clientId),
     );
 
-    filterIncoming(
-        conn,
-        (message) =>
+    filterIncoming(conn, (message) => {
+        if (expired) return false;
+
+        const token = readTicketMessage(message);
+        if (token !== null) {
+            renew(token);
+            return false;
+        }
+        return (
+            grant.expiresAt > Date.now() &&
             (!grant.readOnly || isReadOnlyMessage(message)) &&
-            mayPublish(message),
-    );
+            mayPublish(message)
+        );
+    });
+    conn.on("close", () => clearTimeout(timer));
+
     setupWSConnection(conn, req, { docName: room, gc: true });
+    closeAtExpiry();
 }
 
 /**

@@ -9,6 +9,8 @@ import {
 } from "y-protocols/awareness";
 import * as Y from "yjs";
 
+import { useCollabTicketRenewal } from "@/features/collab/hooks/use-collab-ticket-renewal";
+
 import { saveDocumentAction } from "../actions/save-document";
 import { readDocumentTitle, writeDocumentTitle } from "../lib/document-title";
 import { useDocumentCollab } from "./use-document-collab";
@@ -94,7 +96,7 @@ const SAVED = {
     data: { id: "d1", updatedAt: new Date(0) },
 };
 
-function render(initial?: Y.Doc) {
+function render(initial?: Y.Doc, canEdit = true) {
     const props = {
         documentId: "d1",
         workspaceId: "w1",
@@ -103,8 +105,8 @@ function render(initial?: Y.Doc) {
             ? Buffer.from(Y.encodeStateAsUpdate(initial)).toString("base64")
             : null,
         currentUser: { id: "u1", name: "Ada" },
-        collabTicket: { token: "t", expiresAt: 0 },
-        canEdit: true,
+        collabTicket: { token: "t", lifetimeMs: 1000, readOnly: false },
+        canEdit,
     };
     return renderHook(() => useDocumentCollab(props)).result;
 }
@@ -340,4 +342,75 @@ describe("useDocumentCollab losing the document", () => {
             expect(hook.current.ydoc.getText("default").toString()).toBe("x");
         },
     );
+});
+
+describe("useDocumentCollab when the ticket renews", () => {
+    const renewal = () =>
+        jest.mocked(useCollabTicketRenewal).mock.lastCall![3]!;
+    const ticket = (readOnly: boolean) => ({
+        token: "t2",
+        lifetimeMs: 1000,
+        readOnly,
+    });
+
+    it("locks the editor and keeps the text after a demotion to Guest", async () => {
+        const hook = render();
+        await connect();
+        type(hook, "mine");
+        act(() => renewal().onTicket?.(ticket(true)));
+        expect(hook.current).toMatchObject({
+            isReadOnly: true,
+            readOnlyReason: "no_edit_access",
+        });
+        expect(hook.current.ydoc.getText("default").toString()).toBe("mine");
+    });
+
+    it("changes nothing for a guest who stays one", async () => {
+        const hook = render(undefined, false);
+        await connect();
+        act(() => renewal().onTicket?.(ticket(true)));
+        expect(hook.current.readOnlyReason).toBe("guest");
+    });
+
+    it.each([true, false])(
+        "says so when access is gone (could edit: %s)",
+        async (canEdit) => {
+            const hook = render(undefined, canEdit);
+            await connect();
+            act(() => renewal().onRefused?.("forbidden"));
+            expect(hook.current).toMatchObject({
+                isReadOnly: true,
+                readOnlyReason: "no_access",
+            });
+        },
+    );
+
+    it("keeps unsaved text through a sign-out and saves it after the login", async () => {
+        const hook = render();
+        await connect();
+        mockSave.mockResolvedValue({
+            success: false,
+            code: "signed_out",
+            error: "x",
+        });
+        act(() => {
+            FakeProvider.last.drop();
+            renewal().onRefused?.("signed_out");
+        });
+        expect(hook.current.isSignedOut).toBe(true);
+        type(hook, "typed while signed out");
+        await wait(10_000);
+
+        mockSave.mockReset().mockResolvedValue(SAVED);
+        act(() => renewal().onTicket?.(ticket(false)));
+        await connect();
+        expect(hook.current).toMatchObject({
+            isSignedOut: false,
+            isReadOnly: false,
+            saveState: "saved",
+        });
+        expect(lastSavedDoc().getText("default").toString()).toBe(
+            "typed while signed out",
+        );
+    });
 });

@@ -27,7 +27,7 @@ export async function saveDocumentAction(
         return {
             success: false,
             code: "signed_out",
-            error: "You are signed out. Log in again, then reload this page.",
+            error: "You are signed out. Log in again in another tab.",
         };
     }
 

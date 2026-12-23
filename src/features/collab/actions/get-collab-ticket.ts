@@ -9,8 +9,20 @@ import { reportError } from "@/lib/report-error";
 
 import { collabTargetSchema } from "../schemas";
 
+/**
+ * Why there is no ticket. "unavailable" says nothing about access (the server
+ * is not set up), so the browser asks again; the others end the connection.
+ */
+export type TicketRefusal =
+    "signed_out" | "forbidden" | "deleted" | "unavailable";
+
 export type GetCollabTicketResult =
-    { success: true; data: CollabTicket } | { success: false; error: string };
+    | { success: true; data: CollabTicket }
+    | { success: false; reason: TicketRefusal; error: string };
+
+function refuse(reason: TicketRefusal, error: string): GetCollabTicketResult {
+    return { success: false, reason, error };
+}
 
 /**
  * Signs a ticket to join one room on the collaboration server, after the same
@@ -27,18 +39,18 @@ export async function getCollabTicketAction(
 ): Promise<GetCollabTicketResult> {
     const session = await auth();
     if (!session?.user?.id) {
-        return { success: false, error: "Log in to collaborate." };
+        return refuse("signed_out", "Log in to collaborate.");
     }
 
     const validated = collabTargetSchema.safeParse(input);
     if (!validated.success) {
-        return { success: false, error: "Invalid collaboration room." };
+        return refuse("unavailable", "Invalid collaboration room.");
     }
     const target = validated.data;
 
     const role = await getWorkspaceRole(target.workspaceId);
     if (!role) {
-        return { success: false, error: "You cannot open this workspace." };
+        return refuse("forbidden", "You cannot open this workspace.");
     }
 
     let room: string;
@@ -48,7 +60,7 @@ export async function getCollabTicketAction(
             select: { id: true },
         });
         if (!document) {
-            return { success: false, error: "Document not found." };
+            return refuse("deleted", "Document not found.");
         }
         room = collabRooms.document(target.workspaceId, target.documentId);
     } else if (target.kind === "chat") {
@@ -74,9 +86,6 @@ export async function getCollabTicketAction(
         reportError("Collab ticket error:", error, {
             workspaceId: target.workspaceId,
         });
-        return {
-            success: false,
-            error: "Live collaboration is not configured.",
-        };
+        return refuse("unavailable", "Live collaboration is not configured.");
     }
 }
