@@ -134,6 +134,21 @@ it("saves the first value again after a save whose answer was lost", async () =>
     expect(sent()).toEqual(["MEDIUM", "LOW"]);
 });
 
+it("doubts the value it just saved when the next answer is lost", async () => {
+    render(<Harness />);
+    click(1);
+    await pause();
+    click(1);
+    await pause();
+    await answers[0]();
+    // High may have been saved although the card goes back to Medium.
+    await answers[1]({ success: false, error: "No luck" });
+    expect(screen.getByRole("button")).toHaveTextContent("Medium");
+    click(4);
+    await pause();
+    expect(sent()).toEqual(["MEDIUM", "HIGH", "MEDIUM"]);
+});
+
 it("trusts a new value from the board after a lost answer", async () => {
     const props = { taskId: "t1", canEdit: true };
     const { rerender } = render(<PriorityBadge {...props} priority="LOW" />);

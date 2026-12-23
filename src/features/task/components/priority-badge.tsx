@@ -77,8 +77,9 @@ export function PriorityBadge({
                 onTaskUpdated?.(result.data);
                 continue;
             }
+            // `priority` is from when the loop began; a save since is newer.
+            doubtedRef.current = stored ?? doubtedRef.current ?? priority;
             stored = null;
-            doubtedRef.current = priority;
             const isGone = isTaskGone(result);
             if (isGone) onTaskDeleted?.(taskId);
             if (isGone || wantedRef.current === target) {
