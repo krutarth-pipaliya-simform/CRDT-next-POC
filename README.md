@@ -37,7 +37,7 @@ Every page of the product is built in Paddock: off-white paper, olive ink, one a
 - **Motion stops on request.** The menu reveal, drifting recent documents, scribbles, marquee and word reveal all stop under `prefers-reduced-motion`, and the marquee has a pause control.
 - **Where you are never looks like where you could go.** The current workspace tab is a lime pill (lime is selection) and ignores hover; the hand-drawn scribble only answers hover and focus on the other tabs.
 - **Every page has a way out.** Pages below a top-level section carry a `BackLink` to a real parent route (never browser history): the editor back to Documents, a workspace's overview back to All workspaces, and Profile back to the page it was opened from (`/profile?from=…`, validated server-side as a same-origin path in a workspace the caller can still open). Missing pages and errors render inside the shell (`not-found.tsx` / `error.tsx` at the root, `(dashboard)` and `[workspaceId]` levels) with links out.
-- **Charts sit on a night band.** Analytics reads `--color-paddock-chart-*` (lime, paper, neutrals and one blue) through `readChartPalette(theme)`.
+- **Charts sit on a night band.** Analytics reads `--color-paddock-chart-*` (lime, paper and neutrals) through `readChartPalette(theme)`.
 
 > **Note on tokens read at runtime.** Tailwind v4 only emits an `@theme` variable whose name appears literally in the source. The people and chart palettes are composed or read at runtime (`paddockPresenceVar()`, `readChartPalette()`), so they are declared as plain custom properties in `:root`, outside `@theme`. Any future runtime-read token belongs there too.
 
