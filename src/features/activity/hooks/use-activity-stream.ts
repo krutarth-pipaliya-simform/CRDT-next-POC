@@ -62,6 +62,11 @@ export function useActivityStream(
             };
             source.addEventListener("ready", markLive);
             source.addEventListener("activity", handleActivity);
+            // The server ends every stream after a while to check access again
+            source.addEventListener("renew", () => {
+                source?.close();
+                connect();
+            });
             source.addEventListener("revoked", () => {
                 disposed = true;
                 source?.close();

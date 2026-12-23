@@ -6,7 +6,8 @@ export type ConnectionStatus =
 
 /**
  * Why the editor is read-only: another tab of yours, a guest's role, or
- * (found out while it was open) the document or your edit access is gone.
+ * (found out while it was open) the document, your edit access or all your
+ * access is gone.
  */
 export type ReadOnlyReason =
     | "another_session"
@@ -14,6 +15,7 @@ export type ReadOnlyReason =
     | "guest"
     | "deleted"
     | "no_edit_access"
+    | "no_access"
     | null;
 
 export interface SaveFailure {

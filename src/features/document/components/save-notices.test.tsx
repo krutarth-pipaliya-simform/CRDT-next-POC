@@ -23,6 +23,8 @@ it("shows why a save failed, next to Retry", () => {
 it.each([
     ["deleted", /was deleted/, false],
     ["no_edit_access", /no longer edit/, false],
+    ["no_access", /no longer have access/, false],
+    ["signed_out", /signed out/, false],
     ["guest", /View only/, false],
     ["another_session", /another tab/, true],
     ["taken_over", /taken over/, true],

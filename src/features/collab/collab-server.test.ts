@@ -12,11 +12,15 @@ import {
 } from "y-protocols/awareness";
 import * as Y from "yjs";
 
+import { signCollabTicket } from "@/lib/collab-token";
+
 import { joinRoom } from "../../../server/src/services/ws-service";
 
 jest.mock("../../../server/src/config/env", () => ({
     envConfig: { collabSecret: "test-secret" },
 }));
+
+const LIFETIME = 300_000;
 
 let room: string;
 let roomCount = 0;
@@ -29,7 +33,9 @@ class FakeSocket extends EventEmitter {
     ping() {
         this.emit("pong");
     }
-    close() {
+    closedWith: number | undefined;
+    close(code?: number) {
+        this.closedWith ??= code;
         if (this.readyState === 3) return;
         this.readyState = 3;
         this.emit("close");
@@ -39,14 +45,17 @@ class FakeSocket extends EventEmitter {
     }
 }
 
-function join(userId: string, readOnly = false): FakeSocket {
-    const socket = new FakeSocket();
+function join(
+    userId: string,
+    readOnly = false,
+    socket = new FakeSocket(),
+): FakeSocket {
     joinRoom(
         // `ws` sockets cannot be built without a connection.
         socket as unknown as Parameters<typeof joinRoom>[0],
         {} as IncomingMessage,
         room,
-        { userId, readOnly },
+        { userId, readOnly, expiresAt: Date.now() + LIFETIME },
     );
     return socket;
 }
@@ -149,14 +158,104 @@ describe.each(["ws:doc", "chat:ws", "presence:ws"])("room %s", (kind) => {
     });
 });
 
+const edit = (text: string) => {
+    const doc = new Y.Doc();
+    doc.getText("default").insert(0, text);
+    return frame([0, 2], Y.encodeStateAsUpdate(doc));
+};
+
 it("takes edits, a rename included, from members but not from guests", () => {
     room = `ws:doc-${++roomCount}`;
-    const edit = (text: string) => {
-        const doc = new Y.Doc();
-        doc.getText("default").insert(0, text);
-        return frame([0, 2], Y.encodeStateAsUpdate(doc));
-    };
     join("ben").receive(edit("member"));
     join("guest", true).receive(edit("guest"));
     expect(look().text).toBe("member");
+});
+
+describe("a ticket's lifetime", () => {
+    /** The message the browser sends over the open socket to renew. */
+    const renewal = (
+        userId: string,
+        { access = "read-write", secret = "test-secret", name = room } = {},
+    ) => {
+        const { token } = signCollabTicket(
+            {
+                room: name,
+                userId,
+                access: access as "read-write" | "read-only",
+            },
+            { secret },
+        );
+        return Uint8Array.from([100, ...Buffer.from(token)]);
+    };
+
+    beforeEach(() => {
+        room = `ws:doc-${++roomCount}`;
+    });
+
+    it("closes the socket when it ends, and stops what it receives", () => {
+        const ben = join("ben");
+        jest.advanceTimersByTime(LIFETIME - 1);
+        expect(ben.readyState).toBe(1);
+        jest.advanceTimersByTime(1);
+        expect(ben.closedWith).toBe(4401);
+
+        ben.send.mockClear();
+        join("ada").receive(edit("later"));
+        expect(ben.send).not.toHaveBeenCalled();
+    });
+
+    it("ignores everything after the end from a peer that will not close", () => {
+        const stubborn = new FakeSocket();
+        stubborn.close = () => {};
+        join("ben", false, stubborn);
+        jest.advanceTimersByTime(LIFETIME);
+        stubborn.receive(renewal("ben"));
+        stubborn.receive(edit("too late"));
+        expect(look().text).toBe("");
+    });
+
+    it("lasts as long as it is renewed", () => {
+        const ben = join("ben");
+        for (let i = 0; i < 20; i++) {
+            jest.advanceTimersByTime(LIFETIME * 0.6);
+            ben.receive(renewal("ben"));
+        }
+        ben.receive(edit("still here"));
+        expect(ben.readyState).toBe(1);
+        expect(look().text).toBe("still here");
+        jest.advanceTimersByTime(LIFETIME);
+        expect(ben.closedWith).toBe(4401);
+    });
+
+    it("applies a demotion at once and refuses the older ticket after it", () => {
+        const ben = join("ben");
+        const old = renewal("ben");
+        jest.advanceTimersByTime(60_000);
+        ben.receive(renewal("ben", { access: "read-only" }));
+        ben.receive(old);
+        ben.receive(edit("no"));
+        expect(look().text).toBe("");
+
+        ben.send.mockClear();
+        join("ada").receive(edit("yes"));
+        expect(ben.send).toHaveBeenCalled();
+    });
+
+    it("is not extended by another user's, another room's or a forged ticket", () => {
+        const ben = join("ben");
+        jest.advanceTimersByTime(60_000);
+        ben.receive(renewal("ada"));
+        ben.receive(renewal("ben", { name: "ws:other" }));
+        ben.receive(renewal("ben", { secret: "guess" }));
+        ben.receive(Uint8Array.from([100]));
+        jest.advanceTimersByTime(LIFETIME - 60_000);
+        expect(ben.closedWith).toBe(4401);
+    });
+
+    it("leaves no timer behind when the socket closes first", () => {
+        const ben = join("ben");
+        ben.close();
+        jest.advanceTimersByTime(LIFETIME);
+        expect(ben.closedWith).toBeUndefined();
+    });
 });
