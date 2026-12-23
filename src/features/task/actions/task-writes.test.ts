@@ -77,6 +77,16 @@ describe.each(WRITES)("%s", (_name, write) => {
         expect(published).not.toHaveBeenCalled();
     });
 
+    it("holds the board lock while it writes", async () => {
+        await write();
+        const [lock] = db.$executeRaw.mock.invocationCallOrder;
+        const [saved] = [
+            ...db.task.update.mock.invocationCallOrder,
+            ...db.task.delete.mock.invocationCallOrder,
+        ];
+        expect(lock).toBeLessThan(saved);
+    });
+
     it("says when the task went away just before the write", async () => {
         db.task.findUnique
             .mockResolvedValueOnce(makeTask())

@@ -11,6 +11,7 @@ import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
 import { deleteTaskSchema } from "@/schemas/task";
 
+import { withBoardLock } from "../lib/board-lock";
 import { TASK_GONE, type TaskWriteFailure } from "../types";
 
 export type DeleteTaskResult = { success: true } | TaskWriteFailure;
@@ -54,10 +55,12 @@ export async function deleteTaskAction(
     }
 
     try {
-        await db.$transaction([
-            forgetActivity(task.workspaceId, taskId),
-            db.task.delete({ where: { id: taskId } }),
-        ]);
+        // Under the lock, so no other write is between reading the task and
+        // saving it: that one then finds it gone instead of failing.
+        await withBoardLock(task.workspaceId, async (tx) => {
+            await forgetActivity(task.workspaceId, taskId, tx);
+            await tx.task.delete({ where: { id: taskId } });
+        });
 
         boardBus.publish(task.workspaceId, { taskId });
         revalidatePath(`/${task.workspaceId}/tasks`);
