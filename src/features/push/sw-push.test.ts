@@ -123,16 +123,19 @@ describe("push", () => {
         );
     });
 
-    it.each(["https://evil.io/x", "//evil.io", "/\\evil.io", "javascript:1"])(
-        "replaces the foreign link %s",
-        async (href) => {
-            const worker = loadWorker();
-            await worker.dispatch("push", pushOf({ title: "Hi", href }));
-            expect(worker.showNotification.mock.calls[0]?.[1].data.url).toBe(
-                `${ORIGIN}/dashboard`,
-            );
-        },
-    );
+    it.each([
+        "https://evil.io/x",
+        "//evil.io",
+        "/\\evil.io",
+        "javascript:1",
+        `blob:${ORIGIN}/abc`,
+    ])("replaces the foreign link %s", async (href) => {
+        const worker = loadWorker();
+        await worker.dispatch("push", pushOf({ title: "Hi", href }));
+        expect(worker.showNotification.mock.calls[0]?.[1].data.url).toBe(
+            `${ORIGIN}/dashboard`,
+        );
+    });
 
     it("is shown quietly, not dropped, while the app is focused", async () => {
         const worker = loadWorker([windowAt("/dashboard", true)]);
@@ -199,6 +202,17 @@ describe("pushsubscriptionchange", () => {
             oldEndpoint: old.endpoint,
             subscription: { endpoint: "new" },
         });
+    });
+
+    it("lets go of the lock when the push service never answers", async () => {
+        const worker = loadWorker();
+        worker.subscribe.mockReturnValue(new Promise(() => {}));
+        await worker.dispatch("pushsubscriptionchange", {
+            oldSubscription: old,
+        });
+        expect(worker.fetchMock).not.toHaveBeenCalled();
+        // For the app to finish, should it still succeed.
+        expect(worker.saved.get("/push-rotation")).toBe(old.endpoint);
     });
 
     it("uses the browser's replacement, and stops without an old one", async () => {

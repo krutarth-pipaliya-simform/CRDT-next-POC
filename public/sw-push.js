@@ -14,6 +14,7 @@
     const ROTATION_CACHE = "push-state";
     const ROTATION_KEY = "/push-rotation";
     const REPORT_TIMEOUT_MS = 10000;
+    const SUBSCRIBE_TIMEOUT_MS = 20000;
     const RETRY_DELAYS_MS = [0, 3000, 10000];
 
     const text = (value) =>
@@ -25,7 +26,11 @@
         if (typeof href !== "string") return home.href;
         try {
             const url = new URL(href, self.location.origin);
-            return url.origin === self.location.origin ? url.href : home.href;
+            // A blob: URL also has the origin of the page that made it.
+            const isPage = /^https?:$/.test(url.protocol);
+            return isPage && url.origin === self.location.origin
+                ? url.href
+                : home.href;
         } catch {
             return home.href;
         }
@@ -124,10 +129,18 @@
         const run = async () => {
             const subscription =
                 event.newSubscription ??
-                (await self.registration.pushManager.subscribe({
-                    userVisibleOnly: true,
-                    applicationServerKey: old.options.applicationServerKey,
-                }));
+                (await Promise.race([
+                    self.registration.pushManager.subscribe({
+                        userVisibleOnly: true,
+                        applicationServerKey: old.options.applicationServerKey,
+                    }),
+                    // Never settles while the push service is unreachable.
+                    new Promise((resolve) =>
+                        setTimeout(resolve, SUBSCRIBE_TIMEOUT_MS),
+                    ),
+                ]));
+            // The app finishes the job if it still succeeds later.
+            if (!subscription) return;
             const accepted = await report(old.endpoint, subscription);
             if (accepted === null) return;
             await cache.delete(ROTATION_KEY);

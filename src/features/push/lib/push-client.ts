@@ -36,6 +36,12 @@ function withPushLock<T>(run: () => Promise<T>): Promise<T> {
 /** How long to wait for the service worker before giving up on turning on. */
 const WORKER_TIMEOUT_MS = 10_000;
 
+/**
+ * How long to wait for the browser's push service. `subscribe()` has no limit
+ * of its own and never settles while that service cannot be reached.
+ */
+const SUBSCRIBE_TIMEOUT_MS = 20_000;
+
 export function getPushSupport(): PushSupport {
     if (
         "serviceWorker" in navigator &&
@@ -60,6 +66,7 @@ export async function getBrowserSubscription(): Promise<PushSubscription | null>
 
 /** Removes notifications already on screen: they are someone else's now. */
 export async function closeShownNotifications(): Promise<void> {
+    if (!("serviceWorker" in navigator)) return;
     const registration = await navigator.serviceWorker.getRegistration();
     const shown = (await registration?.getNotifications()) ?? [];
     shown.forEach((notification) => notification.close());
@@ -91,6 +98,13 @@ async function finishRotation(
     return response.status === 204;
 }
 
+async function check(): Promise<boolean> {
+    // Nothing to check, so do not wait for a tab that is turning push on:
+    // that can take as long as the browser's push service does.
+    if (!(await getBrowserSubscription())) return false;
+    return withPushLock(reconcile);
+}
+
 async function reconcile(): Promise<boolean> {
     const subscription = await getBrowserSubscription();
     if (!subscription) return false;
@@ -116,7 +130,7 @@ let pending: Promise<boolean> | null = null;
  * when the server cannot say. Concurrent callers share one check.
  */
 export function reconcilePushSubscription(): Promise<boolean> {
-    pending ??= withPushLock(reconcile).finally(() => {
+    pending ??= check().finally(() => {
         pending = null;
     });
     return pending;
@@ -150,22 +164,29 @@ export async function hasOutdatedKey(publicKey: string): Promise<boolean> {
     );
 }
 
-async function readyRegistration(): Promise<ServiceWorkerRegistration> {
+/** `work`, or null when it takes longer than `ms`. */
+async function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
         return await Promise.race([
-            navigator.serviceWorker.ready,
-            // `ready` never settles when no worker was registered.
-            new Promise<never>((_, reject) => {
-                timer = setTimeout(
-                    () => reject(new Error("No service worker")),
-                    WORKER_TIMEOUT_MS,
-                );
+            work,
+            new Promise<null>((resolve) => {
+                timer = setTimeout(() => resolve(null), ms);
             }),
         ]);
     } finally {
         clearTimeout(timer);
     }
+}
+
+async function readyRegistration(): Promise<ServiceWorkerRegistration> {
+    const registration = await within(
+        navigator.serviceWorker.ready,
+        // `ready` never settles when no worker was registered.
+        WORKER_TIMEOUT_MS,
+    );
+    if (!registration) throw new Error("No service worker");
+    return registration;
 }
 
 /** Subscribes this browser; permission must already be granted. */
@@ -184,10 +205,22 @@ async function subscribe(
     const existing = await pushManager.getSubscription();
     if (existing && !usesKey(existing, key)) await existing.unsubscribe();
 
-    const subscription = await pushManager.subscribe({
+    const subscribing = pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: key,
     });
+    const subscription = await within(subscribing, SUBSCRIBE_TIMEOUT_MS);
+    if (!subscription) {
+        // It may still succeed later. The server does not know that one, so
+        // the check drops it, unless another attempt has registered it.
+        void subscribing
+            .then(() => reconcilePushSubscription())
+            .catch(() => undefined);
+        return {
+            success: false,
+            error: "Your browser could not reach its notification service. Check your connection, or try again later.",
+        };
+    }
 
     const saved = await subscribeToPushAction(
         // toJSON() also has expirationTime; the plain copy is what an action

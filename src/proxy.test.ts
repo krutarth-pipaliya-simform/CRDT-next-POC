@@ -53,7 +53,8 @@ describe("matcher", () => {
         "/manifest.webmanifest",
         "/icons/icon-192.png",
         "/api/sync/tasks",
-    ])("lets %s load without signing in", (path) => {
+        "/api/push/subscription",
+    ])("lets %s through without signing in", (path) => {
         expect(matcher.test(path)).toBe(false);
     });
 

@@ -911,6 +911,11 @@ describe("outbox replay", () => {
         expect(outbox(worker)).toEqual([
             expect.objectContaining({ status: "pending" }),
         ]);
+        // A tab asks this way when it believes it is online: if it is not,
+        // the browser has to take over.
+        expect(worker.registerSync).toHaveBeenCalledWith(
+            constants.OUTBOX_SYNC_TAG,
+        );
     });
 
     it.each([

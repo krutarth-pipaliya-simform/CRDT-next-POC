@@ -2,7 +2,10 @@
 
 import { useEffect } from "react";
 
-import { reconcilePushSubscription } from "@/features/push/lib/push-client";
+import {
+    closeShownNotifications,
+    reconcilePushSubscription,
+} from "@/features/push/lib/push-client";
 
 import { forgetSignedOutPages } from "../lib/saved-pages";
 
@@ -13,11 +16,13 @@ import { forgetSignedOutPages } from "../lib/saved-pages";
  * pages saved for offline use go now. The service worker also does this when
  * it sees a signed-out response; this covers arriving without a page load
  * and loads that bypass the worker. A push subscription left by a session that
- * expired goes too, so its notifications stop arriving here.
+ * expired goes too, so its notifications stop arriving here, and the ones
+ * still on screen are closed.
  */
 export function PwaSignedOut() {
     useEffect(() => {
         void forgetSignedOutPages().catch(() => undefined);
+        void closeShownNotifications().catch(() => undefined);
         // Asks the server first, so a page restored from history after signing
         // in again cannot turn that person's notifications off.
         void reconcilePushSubscription().catch(() => undefined);

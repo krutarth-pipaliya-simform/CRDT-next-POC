@@ -142,17 +142,23 @@ test.describe("Offline use", () => {
             page.getByRole("heading", { name: "The Board", exact: true }),
         ).toBeVisible();
 
+        // Each in its own tab: the offline page reloads itself on `online`,
+        // which would interrupt the next `goto` in the same tab.
         // Never opened, so there is nothing to show but the offline page.
-        await page.goto(`/${workspaceId}/activity`);
+        const unopened = await context.newPage();
+        await unopened.goto(`/${workspaceId}/activity`);
         await expect(
-            page.getByRole("button", { name: "Try again" }),
+            unopened.getByRole("button", { name: "Try again" }),
         ).toBeVisible();
+        await unopened.close();
 
         // A document is never opened from an old copy.
-        await page.goto(`/${workspaceId}/documents/some-document`);
+        const document = await context.newPage();
+        await document.goto(`/${workspaceId}/documents/some-document`);
         await expect(
-            page.getByText("Documents always need a connection to open"),
+            document.getByText("Documents always need a connection to open"),
         ).toBeVisible();
+        await document.close();
 
         await context.setOffline(false);
         await page.goto("/dashboard");
@@ -177,6 +183,9 @@ test.describe("Offline use", () => {
         await openBoard(page);
 
         // The session ends without our sign-out button.
+        // Leaving first ends the board's prefetches: an answer arriving after
+        // the cookies are gone would set the session cookie again.
+        await page.goto("about:blank");
         await context.clearCookies();
         await loginAs(page, users[1].email);
         await expect

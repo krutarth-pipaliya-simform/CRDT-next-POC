@@ -63,9 +63,9 @@ function withSessionHeader(sessionId: string): NextResponse {
 }
 
 export const config = {
-    // `api/sync` answers the service worker with 401 instead of a redirect;
+    // `api/sync` and `api/push` answer with 401 instead of a redirect;
     // the manifest and worker files must load for signed-out visitors too.
     matcher: [
-        "/((?!api/auth|api/uploads|api/webhooks|api/cms|api/sync|manifest.webmanifest$|sw.js$|sw-push.js$|monitoring|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+        "/((?!api/auth|api/uploads|api/webhooks|api/cms|api/sync|api/push|manifest.webmanifest$|sw.js$|sw-push.js$|monitoring|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
     ],
 };

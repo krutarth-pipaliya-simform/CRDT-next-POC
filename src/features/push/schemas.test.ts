@@ -1,3 +1,5 @@
+import { createECDH } from "node:crypto";
+
 import {
     isPushServiceEndpoint,
     pushSubscriptionSchema,
@@ -29,15 +31,22 @@ describe("isPushServiceEndpoint", () => {
         ["another port", "https://fcm.googleapis.com:8443/x"],
         ["a backslash trick", "https://evil.io\\.push.apple.com/x"],
         ["not a URL", "nope"],
+        ["a NUL byte", "https://fcm.googleapis.com/x\0"],
+        ["surrounding space", " https://fcm.googleapis.com/x"],
     ])("refuses %s", (_, endpoint) => {
         expect(isPushServiceEndpoint(endpoint)).toBe(false);
     });
 });
 
 describe("pushSubscriptionSchema", () => {
+    const point = createECDH("prime256v1").generateKeys();
+    const offCurve = Buffer.from(point);
+    offCurve[64] ^= 1;
+    const hybrid = Buffer.from(point);
+    hybrid[0] = 6 + (point[64] % 2);
     const valid = {
         endpoint: "https://fcm.googleapis.com/fcm/send/abc",
-        keys: { p256dh: "B".repeat(87), auth: "a".repeat(22) },
+        keys: { p256dh: point.toString("base64url"), auth: "a".repeat(22) },
     };
 
     it("accepts what a browser produces and drops the rest", () => {
@@ -49,6 +58,10 @@ describe("pushSubscriptionSchema", () => {
     it("refuses malformed keys and overlong endpoints", () => {
         for (const bad of [
             { ...valid, keys: { ...valid.keys, p256dh: "short" } },
+            ...[offCurve, hybrid].map((key) => ({
+                ...valid,
+                keys: { ...valid.keys, p256dh: key.toString("base64url") },
+            })),
             { ...valid, keys: { ...valid.keys, auth: "!".repeat(22) } },
             { ...valid, endpoint: valid.endpoint + "x".repeat(2048) },
         ]) {

@@ -1,3 +1,4 @@
+import { ECDH } from "node:crypto";
 import { z } from "zod";
 
 /**
@@ -13,6 +14,10 @@ export const PUSH_SERVICE_HOSTS = [
 ] as const;
 
 export function isPushServiceEndpoint(endpoint: string): boolean {
+    // Browsers hand out serialized URLs. `new URL()` would quietly repair
+    // spaces and control characters that the stored text still has.
+    if (!/^[\x21-\x7e]+$/.test(endpoint)) return false;
+
     let url: URL;
     try {
         url = new URL(endpoint);
@@ -34,6 +39,17 @@ export function isPushServiceEndpoint(endpoint: string): boolean {
     );
 }
 
+/** Whether a key is a real P-256 point; nothing can be encrypted for others. */
+function isPublicKey(p256dh: string): boolean {
+    try {
+        ECDH.convertKey(p256dh, "prime256v1", "base64url");
+        // 4 marks an uncompressed point.
+        return Buffer.from(p256dh, "base64url")[0] === 4;
+    } catch {
+        return false;
+    }
+}
+
 export const pushEndpointSchema = z
     .string()
     .max(2048, "Push endpoint is too long")
@@ -44,7 +60,10 @@ export const pushSubscriptionSchema = z.object({
     endpoint: pushEndpointSchema,
     keys: z.object({
         // An uncompressed P-256 point: 65 bytes in base64url.
-        p256dh: z.string().regex(/^[\w-]{87}=?$/, "Invalid push key"),
+        p256dh: z
+            .string()
+            .regex(/^[\w-]{87}=?$/, "Invalid push key")
+            .refine(isPublicKey, "Invalid push key"),
         // 16 random bytes in base64url.
         auth: z.string().regex(/^[\w-]{22}(==)?$/, "Invalid push secret"),
     }),

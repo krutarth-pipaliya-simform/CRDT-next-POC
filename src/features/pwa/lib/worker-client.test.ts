@@ -77,6 +77,7 @@ beforeEach(() => {
 
 afterEach(() => {
     jest.useRealTimers();
+    jest.restoreAllMocks();
     delete process.env.NEXT_PUBLIC_PWA_DEV;
 });
 
@@ -133,7 +134,22 @@ describe("canQueueOffline", () => {
 });
 
 describe("requestReplay", () => {
-    it("uses Background Sync when there is one", async () => {
+    const goOffline = () =>
+        jest.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+
+    // The browser may be backing off from the tag, and then waits minutes.
+    it("asks the worker now when online, even with Background Sync", async () => {
+        registration = { ...registration, sync: { register: registerSync } };
+        await requestReplay("a");
+        expect(postMessage).toHaveBeenCalledWith({
+            type: "REPLAY",
+            userId: "a",
+        });
+        expect(registerSync).not.toHaveBeenCalled();
+    });
+
+    it("leaves it to Background Sync when offline", async () => {
+        goOffline();
         registration = { ...registration, sync: { register: registerSync } };
         await requestReplay("a");
         expect(registerSync).toHaveBeenCalledWith(OUTBOX_SYNC_TAG);
@@ -141,6 +157,7 @@ describe("requestReplay", () => {
     });
 
     it("asks the worker when it is missing or refused", async () => {
+        goOffline();
         await requestReplay("a");
         registerSync.mockRejectedValue(new Error("denied"));
         registration = { ...registration, sync: { register: registerSync } };

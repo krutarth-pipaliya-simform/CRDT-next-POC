@@ -19,8 +19,13 @@ async function reportRejectedTasks(userId: string): Promise<void> {
     // A hidden tab would use up the message without anyone reading it.
     if (document.visibilityState !== "visible") return;
     for (const entry of await takeUnreportedRefusals(userId)) {
+        // The server's reasons do not all end with a full stop.
+        const reason = (entry.error ?? "The server refused it").replace(
+            /\.?$/,
+            ".",
+        );
         toast.error(`"${entry.task.title}" was not created`, {
-            description: `${entry.error ?? "The server refused it."} Its text is kept on the board and on your dashboard.`,
+            description: `${reason} Its text is kept on the board and on your dashboard.`,
             duration: 15_000,
         });
     }

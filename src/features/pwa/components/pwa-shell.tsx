@@ -26,6 +26,12 @@ function offerUpdate(worker: ServiceWorker): void {
         action: {
             label: "Reload",
             onClick: () => {
+                // Another tab already let it take over, so nothing more will
+                // change here: this tab only has to load the new version.
+                if (worker.state !== "installed") {
+                    window.location.reload();
+                    return;
+                }
                 navigator.serviceWorker.addEventListener(
                     "controllerchange",
                     () => window.location.reload(),

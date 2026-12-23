@@ -1,3 +1,5 @@
+import { createECDH } from "node:crypto";
+
 import { Prisma } from "@prisma/client";
 
 import { DELETE, POST } from "@/app/api/push/subscription/route";
@@ -21,7 +23,10 @@ const { pushSubscription } = db;
 const endpoint = "https://fcm.googleapis.com/fcm/send/abc";
 const subscription = {
     endpoint,
-    keys: { p256dh: "B".repeat(87), auth: "a".repeat(22) },
+    keys: {
+        p256dh: createECDH("prime256v1").generateKeys("base64url"),
+        auth: "a".repeat(22),
+    },
 };
 const internal = { ...subscription, endpoint: "https://10.0.0.1/admin" };
 
@@ -129,5 +134,27 @@ it("route: refuses another site", async () => {
         (await DELETE(request("DELETE", { endpoint }, foreign))).status,
     ).toBe(403);
     expect((await POST(request("POST", {}, foreign))).status).toBe(403);
+    expectNoWrites();
+});
+
+it("route: answers a signed-out caller with 401 JSON", async () => {
+    signOutSession();
+    for (const response of [
+        await POST(request("POST", { oldEndpoint: endpoint, subscription })),
+        await DELETE(request("DELETE", { endpoint })),
+    ]) {
+        expect(response.status).toBe(401);
+        expect(await response.json()).toMatchObject({ code: "SIGNED_OUT" });
+    }
+    expectNoWrites();
+});
+
+it("route: refuses text the database cannot store", async () => {
+    const broken = `${endpoint}\0`;
+    const rotation = { oldEndpoint: broken, subscription };
+    expect((await POST(request("POST", rotation))).status).toBe(400);
+    expect((await DELETE(request("DELETE", { endpoint: broken }))).status).toBe(
+        400,
+    );
     expectNoWrites();
 });

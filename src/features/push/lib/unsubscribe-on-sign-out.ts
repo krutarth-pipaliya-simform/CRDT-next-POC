@@ -4,7 +4,8 @@ const SIGN_OUT_TIMEOUT_MS = 3_000;
 
 async function unsubscribe(): Promise<void> {
     const subscription = await getBrowserSubscription();
-    if (!subscription) return;
+    // Shown before push was turned off, so there is still something to close.
+    if (!subscription) return closeShownNotifications();
 
     // Without the shared lock: a stuck tab must not keep this one subscribed.
     // Turning on at the same moment fails to save once the session is gone,

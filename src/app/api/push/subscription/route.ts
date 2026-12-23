@@ -9,17 +9,26 @@ import {
 } from "@/features/push/schemas";
 import { isSameOriginRequest } from "@/lib/same-origin";
 
+function signedOut(): Response {
+    return Response.json(
+        { success: false, code: "SIGNED_OUT", error: "Sign in first." },
+        { status: 401, headers: { "Cache-Control": "no-store" } },
+    );
+}
+
 /**
  * The two subscription changes that cannot be Server Actions: the service
  * worker reporting a replaced subscription (POST), and signing out (DELETE),
  * which needs a request it can time out and that survives leaving the page.
+ * `api/push` is excluded from the `proxy.ts` matcher, so a signed-out caller
+ * gets a 401 instead of a redirect.
  */
 export async function POST(request: Request): Promise<Response> {
     if (!isSameOriginRequest(request)) {
         return new Response(null, { status: 403 });
     }
     const session = await auth();
-    if (!session?.user?.id) return new Response(null, { status: 401 });
+    if (!session?.user?.id) return signedOut();
 
     const validated = rotatePushSubscriptionSchema.safeParse(
         await request.json().catch(() => null),
@@ -40,7 +49,7 @@ export async function DELETE(request: Request): Promise<Response> {
         return new Response(null, { status: 403 });
     }
     const session = await auth();
-    if (!session?.user?.id) return new Response(null, { status: 401 });
+    if (!session?.user?.id) return signedOut();
 
     const validated = pushEndpointInputSchema.safeParse(
         await request.json().catch(() => null),

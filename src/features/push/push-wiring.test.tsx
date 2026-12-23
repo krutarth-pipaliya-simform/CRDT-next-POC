@@ -5,7 +5,10 @@ import { render, screen } from "@testing-library/react";
 
 import { NotificationBell } from "@/features/notification/components/notification-bell";
 import { NotificationStoreProvider } from "@/features/notification/stores/notification-store-provider";
-import { reconcilePushSubscription } from "@/features/push/lib/push-client";
+import {
+    closeShownNotifications,
+    reconcilePushSubscription,
+} from "@/features/push/lib/push-client";
 import { PwaSignedOut } from "@/features/pwa/components/pwa-signed-out";
 
 /**
@@ -13,6 +16,7 @@ import { PwaSignedOut } from "@/features/pwa/components/pwa-signed-out";
  * these two mounts keep asking about it; neither shows anything when it stops.
  */
 jest.mock("@/features/push/lib/push-client", () => ({
+    closeShownNotifications: jest.fn().mockResolvedValue(undefined),
     reconcilePushSubscription: jest.fn(),
 }));
 jest.mock("@/features/pwa/lib/saved-pages", () => ({
@@ -40,6 +44,8 @@ beforeEach(() => {
 
 it("the sign-in pages check this device's subscription", async () => {
     render(<PwaSignedOut />);
+    // Whether or not push is still on.
+    expect(closeShownNotifications).toHaveBeenCalledTimes(1);
     expect(reconcile).toHaveBeenCalledTimes(1);
 });
 

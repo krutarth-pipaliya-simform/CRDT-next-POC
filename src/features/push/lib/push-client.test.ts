@@ -232,6 +232,61 @@ describe("enablePush", () => {
     });
 });
 
+describe("when the push service cannot be reached", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    /** Starts turning on; `finish` lets the browser succeed after all. */
+    function hangingSubscribe() {
+        const created = makeBrowserSubscription();
+        let resolve: (value: typeof created) => void = () => undefined;
+        browser.subscribe.mockReturnValue(
+            new Promise((done) => {
+                resolve = done;
+            }),
+        );
+        const enabling = enablePush(KEY);
+        const finish = async () => {
+            browser.getSubscription.mockResolvedValue(created);
+            resolve(created);
+            await jest.advanceTimersByTimeAsync(0);
+        };
+        return { created, enabling, finish };
+    }
+
+    it("gives up with a message", async () => {
+        const { enabling } = hangingSubscribe();
+        await jest.advanceTimersByTimeAsync(20_000);
+        expect(await enabling).toEqual({
+            success: false,
+            error: expect.stringContaining("could not reach"),
+        });
+        expect(subscribe).not.toHaveBeenCalled();
+    });
+
+    it("does not hold up the check in another tab", async () => {
+        installLocks();
+        hangingSubscribe();
+        await jest.advanceTimersByTimeAsync(0);
+        expect(await reconcilePushSubscription()).toBe(false);
+    });
+
+    it.each([
+        [false, 1],
+        [true, 0],
+    ])(
+        "settles a late success the server knows: %s",
+        async (owned, unsubscribed) => {
+            check.mockResolvedValue({ success: true, data: { owned } });
+            const { created, enabling, finish } = hangingSubscribe();
+            await jest.advanceTimersByTimeAsync(20_000);
+            await enabling;
+            await finish();
+            expect(created.unsubscribe).toHaveBeenCalledTimes(unsubscribed);
+        },
+    );
+});
+
 describe("disablePush", () => {
     it("unsubscribes the browser even when the server call fails", async () => {
         const current = makeBrowserSubscription();
@@ -277,7 +332,14 @@ describe("unsubscribeOnSignOut", () => {
         );
     });
 
-    it("does nothing where push is off or unsupported", async () => {
+    it("closes what is still shown after push was turned off", async () => {
+        const shown = { close: jest.fn() };
+        browser.getNotifications.mockResolvedValue([shown]);
+        await unsubscribeOnSignOut();
+        expect(shown.close).toHaveBeenCalled();
+    });
+
+    it("sends nothing where push is off or unsupported", async () => {
         await unsubscribeOnSignOut();
         removePushBrowser();
         await unsubscribeOnSignOut();

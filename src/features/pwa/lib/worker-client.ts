@@ -95,14 +95,17 @@ export async function canQueueOffline(): Promise<boolean> {
 }
 
 /**
- * Has the outbox replayed when there is a connection: through Background
- * Sync, which works even after the tab is closed, or by asking the worker
- * now (and again on `online` and on the next page load) where it is missing.
+ * Has the outbox replayed as soon as there is a connection. Online, the
+ * worker is asked right away, and schedules Background Sync itself if that
+ * fails: registering a tag the browser is already backing off from would not
+ * send anything for minutes. Offline, Background Sync waits for the
+ * connection, even after the tab is closed; where it is missing, the worker
+ * is asked again on `online` and on the next page load.
  */
 export async function requestReplay(userId: string): Promise<void> {
     if (!isWorkerEnabled()) return;
     const registration = await navigator.serviceWorker.ready;
-    if (hasSyncManager(registration)) {
+    if (!navigator.onLine && hasSyncManager(registration)) {
         try {
             await registration.sync.register(OUTBOX_SYNC_TAG);
             return;
