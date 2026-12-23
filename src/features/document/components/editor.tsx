@@ -325,8 +325,10 @@ export function CollaborativeEditor({
 
                 {/* The toolbar floats over the top edge of the canvas and
                     sticks below the site header (81px) while you scroll, except
-                    on a short viewport, where both would hide the text. */}
-                <div className="sticky top-[5.5625rem] z-20 -mb-6 flex flex-col items-center gap-2 short-viewport:relative short-viewport:top-auto">
+                    on a short viewport, where both would hide the text. There
+                    it sticks (at the top) only while focus is inside it, so
+                    the link field does not leave with the page. */}
+                <div className="sticky top-[5.5625rem] z-20 -mb-6 flex flex-col items-center gap-2 short-viewport:top-2 short-viewport:not-focus-within:relative short-viewport:not-focus-within:top-auto">
                     <EditorToolbar
                         editor={editor}
                         onOpenImageDialog={() => setIsImageDialogOpen(true)}

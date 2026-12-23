@@ -19,6 +19,13 @@ beforeEach(() => {
     });
 });
 
+let stop: () => void;
+
+beforeEach(() => {
+    stop = trackShortViewport();
+});
+afterEach(() => stop());
+
 describe("caretScrollRoom", () => {
     it("clears the sticky bars on a normal screen", () => {
         expect(caretScrollRoom(5)).toEqual({
@@ -34,15 +41,15 @@ describe("caretScrollRoom", () => {
 
         resizeTo(240);
         expect(room.top).toBe(24);
-        resizeTo(320);
+        resizeTo(800);
         expect(room.top).toBe(215);
     });
 
     it("always leaves room for a line between the two margins", () => {
         const room = caretScrollRoom(0);
 
-        for (let height = 100; height <= 800; height += 1) {
-            viewport.height = height;
+        for (let height = 800; height >= 100; height -= 1) {
+            resizeTo(height);
             expect(height - room.top - room.bottom).toBeGreaterThan(50);
         }
     });
@@ -50,21 +57,30 @@ describe("caretScrollRoom", () => {
 
 describe("trackShortViewport", () => {
     it("flags the page only while the viewport is short", () => {
-        const stop = trackShortViewport();
         expect(isFlagged()).toBe(false);
-
-        resizeTo(240);
+        resizeTo(319);
         expect(isFlagged()).toBe(true);
-        resizeTo(800);
+        resizeTo(352);
         expect(isFlagged()).toBe(false);
+    });
+
+    it("does not flip while the height hovers around the limit", () => {
+        resizeTo(330);
+        expect(isFlagged()).toBe(false);
+        resizeTo(319);
+        resizeTo(330);
+        expect(isFlagged()).toBe(true);
+    });
+
+    it("flags a page that opens on a short viewport", () => {
         stop();
+        viewport.height = 240;
+        stop = trackShortViewport();
+        expect(isFlagged()).toBe(true);
     });
 
     it("clears the flag and stops listening on cleanup", () => {
-        viewport.height = 240;
-        const stop = trackShortViewport();
-        expect(isFlagged()).toBe(true);
-
+        resizeTo(240);
         stop();
         expect(isFlagged()).toBe(false);
         resizeTo(200);
