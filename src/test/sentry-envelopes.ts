@@ -18,6 +18,8 @@ export const SECRET_URLS = {
     oauth: `/api/auth/callback/github?code=${SECRETS.oauth}&state=s`,
     /** Where a signed-out visitor to an invite link is sent. */
     login: `/login?callbackUrl=${encodeURIComponent(`/invite/${SECRETS.invite}`)}`,
+    /** The same after a second redirect: encoded twice. */
+    nested: `/login?callbackUrl=${encodeURIComponent(`/login?callbackUrl=${encodeURIComponent(`/invite/${SECRETS.invite}`)}`)}`,
     email: `/search?q=${encodeURIComponent(`${SECRETS.email}@corp.io`)}`,
 } as const;
 

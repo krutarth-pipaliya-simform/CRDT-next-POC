@@ -41,7 +41,7 @@ function form(callbackUrl: string) {
 beforeEach(() => {
     resetDb();
     db.user.findUnique.mockResolvedValue(null);
-    db.user.findMany.mockResolvedValue([]);
+    db.$queryRaw.mockResolvedValue([]);
 });
 
 describe("the return path through sign-up and sign-in", () => {
