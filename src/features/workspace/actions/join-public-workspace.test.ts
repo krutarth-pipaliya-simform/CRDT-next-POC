@@ -1,0 +1,59 @@
+import { Prisma } from "@prisma/client";
+
+import { notify } from "@/features/notification/lib/notify";
+import { joinPublicWorkspaceAction } from "@/features/workspace/actions/join-public-workspace";
+import { auth, signInAs } from "@/test/mock-auth";
+import { db, resetDb } from "@/test/mock-db";
+
+jest.mock("@/lib/db", () => jest.requireActual("@/test/mock-db"));
+jest.mock("@/features/auth/lib/auth", () =>
+    jest.requireActual("@/test/mock-auth"),
+);
+jest.mock("@/features/activity/lib/record-activity", () => ({
+    recordActivity: jest.fn(),
+}));
+jest.mock("@/features/notification/lib/notify", () => ({ notify: jest.fn() }));
+jest.mock("@/lib/report-error", () => ({ reportError: jest.fn() }));
+jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+
+beforeEach(() => {
+    resetDb();
+    auth.mockReset();
+    jest.mocked(notify).mockClear();
+    signInAs("u1");
+    db.workspace.findUnique.mockResolvedValue({
+        id: "w1",
+        visibility: "PUBLIC",
+        members: [],
+    });
+});
+
+describe("joinPublicWorkspaceAction", () => {
+    it("announces a new member", async () => {
+        db.workspaceMember.create.mockResolvedValue({});
+        await expect(joinPublicWorkspaceAction("w1")).resolves.toEqual({
+            success: true,
+        });
+        expect(notify).toHaveBeenCalledTimes(1);
+    });
+
+    it("treats losing a double submit as already joined, without a second announcement", async () => {
+        db.workspaceMember.create.mockRejectedValue(
+            new Prisma.PrismaClientKnownRequestError("duplicate", {
+                code: "P2002",
+                clientVersion: "test",
+            }),
+        );
+        await expect(joinPublicWorkspaceAction("w1")).resolves.toEqual({
+            success: true,
+        });
+        expect(notify).not.toHaveBeenCalled();
+    });
+
+    it("reports any other failure", async () => {
+        db.workspaceMember.create.mockRejectedValue(new Error("down"));
+        await expect(joinPublicWorkspaceAction("w1")).resolves.toEqual({
+            error: "Failed to join workspace",
+        });
+    });
+});

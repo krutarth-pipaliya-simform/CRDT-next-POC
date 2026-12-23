@@ -28,10 +28,13 @@ export const db = {
     workspace: model(),
     workspaceMember: model(),
     workspaceInvitation: model(),
+    message: model(),
     notification: model(),
     activityEvent: model(),
     subscription: model(),
+    document: model(),
     $transaction: jest.fn(),
+    $queryRaw: jest.fn(),
 };
 
 export function resetDb(): void {

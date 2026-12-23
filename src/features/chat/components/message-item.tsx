@@ -100,7 +100,7 @@ export function MessageItem({
                 {message.attachment && (
                     <MessageAttachment
                         attachment={message.attachment}
-                        isAvailable={message.deliveryState === "sent"}
+                        deliveryState={message.deliveryState}
                     />
                 )}
 

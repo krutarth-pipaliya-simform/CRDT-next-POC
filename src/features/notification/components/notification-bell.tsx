@@ -88,7 +88,13 @@ export function NotificationBell({ muted = false }: NotificationBellProps) {
     const streamStatus = STREAM_STATUS[status];
 
     return (
-        <div className="relative" ref={dropdownRef} onKeyDown={handleKeyDown}>
+        // On a phone the dropdown is placed against the sticky header, not the
+        // bell: the bell sits too far left for a full-width panel to hang off.
+        <div
+            className="sm:relative"
+            ref={dropdownRef}
+            onKeyDown={handleKeyDown}
+        >
             <button
                 type="button"
                 onClick={toggle}
@@ -117,7 +123,7 @@ export function NotificationBell({ muted = false }: NotificationBellProps) {
             {isOpen && (
                 <div
                     data-testid="notification-dropdown"
-                    className="paddock-in absolute right-0 z-50 mt-2 w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-paddock-card border-[1.5px] border-paddock-ink bg-paddock-sheet shadow-paddock-float"
+                    className="paddock-in absolute inset-x-4 top-full z-50 mt-2 overflow-hidden sm:inset-x-auto sm:right-0 sm:w-96 rounded-paddock-card border-[1.5px] border-paddock-ink bg-paddock-sheet shadow-paddock-float"
                 >
                     <div className="flex items-center justify-between gap-2 border-b border-paddock-rule px-4 py-3">
                         <div className="flex min-w-0 items-center gap-2">
