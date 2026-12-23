@@ -38,6 +38,10 @@ const MESSAGES: Record<
         title: "You are signed out",
         body: "Live updates and saving have stopped. Keep this page open and log in again in another tab; it then reconnects and saves what you wrote.",
     },
+    other_user: {
+        title: "Someone else is logged in on this browser now",
+        body: "Live updates and saving have stopped, so nothing of yours is saved under their name. Copy what you need, then reload the page.",
+    },
     no_access: {
         title: "You no longer have access to this document",
         body: "You were removed from the workspace, or it was deleted or made private. Live updates have stopped. Your last edits may not be saved; copy what you need before you leave.",

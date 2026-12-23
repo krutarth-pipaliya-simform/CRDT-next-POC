@@ -41,6 +41,7 @@ const panel = (access: ChatAccess, canPost = true) => {
 it.each([
     ["read_only", /changed to Guest/, true],
     ["none", /no longer have access/, true],
+    ["other_user", /someone else is logged in.*reload/i, true],
     ["signed_out", /signed out/, false],
 ] as const)("explains %s and keeps the draft", (access, notice, isLocked) => {
     const { rerender } = render(panel("unchanged"));

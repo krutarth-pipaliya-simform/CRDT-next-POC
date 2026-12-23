@@ -110,7 +110,7 @@ export function useDocumentCollab({
     const [readOnlyReason, setReadOnlyReason] = useState<ReadOnlyReason>(null);
     // Set once the server says the document or the access is gone.
     const [lostReason, setLostReason] = useState<
-        "deleted" | "no_edit_access" | "no_access" | null
+        "deleted" | "no_edit_access" | "no_access" | "other_user" | null
     >(null);
     const [isSignedOut, setIsSignedOut] = useState(false);
     const [saveError, setSaveError] = useState<string | null>(null);
@@ -212,9 +212,12 @@ export function useDocumentCollab({
         mayEditRef.current = mayEdit;
     }, [mayEdit]);
 
-    // A deleted document has no live room to stay in.
+    // A deleted document has no live room to stay in; nor may this page go on
+    // syncing once someone else is logged in.
     useEffect(() => {
-        if (lostReason === "deleted") provider?.disconnect();
+        if (lostReason === "deleted" || lostReason === "other_user") {
+            provider?.disconnect();
+        }
     }, [lostReason, provider]);
 
     useEffect(() => {
@@ -225,14 +228,17 @@ export function useDocumentCollab({
     }, [isLocked]);
 
     /** The document or the edit access is gone: lock the editor, keep the text. */
-    const endEditing = useCallback((reason: "deleted" | "forbidden") => {
-        isDirtyRef.current = false;
-        setLostReason((prev) => {
-            if (reason === "deleted") return "deleted";
-            // Being out of the workspace explains more than a refused save.
-            return prev ?? "no_edit_access";
-        });
-    }, []);
+    const endEditing = useCallback(
+        (reason: "deleted" | "forbidden" | "other_user") => {
+            isDirtyRef.current = false;
+            setLostReason((prev) => {
+                if (reason !== "forbidden") return reason;
+                // Being out of the workspace explains more than a refused save.
+                return prev ?? "no_edit_access";
+            });
+        },
+        [],
+    );
 
     // Save procedure. One save runs at a time: a request made while one is
     // in flight joins it, and edits typed meanwhile stay dirty for the next.
@@ -248,7 +254,13 @@ export function useDocumentCollab({
         setSaveState((prev) => (prev === "offline" ? prev : "saving"));
 
         const fail = ({ code, error }: SaveFailure) => {
-            if (code === "deleted" || code === "forbidden") endEditing(code);
+            if (
+                code === "deleted" ||
+                code === "forbidden" ||
+                code === "other_user"
+            ) {
+                endEditing(code);
+            }
             if (code === "rejected") rejectedVersionRef.current = version;
             setSaveError(error);
             setSaveState("failed");
@@ -268,6 +280,7 @@ export function useDocumentCollab({
                 const result = await saveDocumentAction({
                     id: documentId,
                     workspaceId,
+                    userId: currentUser.id,
                     contentBase64: btoa(binaryString),
                 });
 
@@ -302,7 +315,7 @@ export function useDocumentCollab({
         })();
         saveInFlightRef.current = save;
         return save;
-    }, [documentId, workspaceId, ydoc, provider, endEditing]);
+    }, [documentId, workspaceId, currentUser.id, ydoc, provider, endEditing]);
 
     useCollabTicketRenewal(
         provider,
@@ -321,6 +334,7 @@ export function useDocumentCollab({
                     setIsSignedOut(true);
                     return;
                 }
+                setIsSignedOut(false);
                 endEditing(reason);
                 if (reason === "forbidden") setLostReason("no_access");
             },
@@ -351,8 +365,10 @@ export function useDocumentCollab({
             joinedAtRef.current = Date.now();
         }
 
+        // Per user: it can hold text that was never saved, which the next
+        // person to log in here would otherwise save as theirs.
         const indexeddbProvider = new IndexeddbPersistence(
-            `crdt-doc-${documentId}`,
+            `crdt-doc-${documentId}-${currentUser.id}`,
             ydoc,
         );
 
@@ -648,7 +664,11 @@ export function useDocumentCollab({
         : saveState;
 
     const resolveReadOnlyReason = (): ReadOnlyReason => {
-        if (lostReason === "deleted" || lostReason === "no_access") {
+        if (
+            lostReason === "deleted" ||
+            lostReason === "no_access" ||
+            lostReason === "other_user"
+        ) {
             return lostReason;
         }
         if (!canEdit) return "guest";

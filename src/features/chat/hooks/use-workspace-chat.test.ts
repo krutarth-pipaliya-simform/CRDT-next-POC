@@ -162,4 +162,25 @@ describe("useWorkspaceChat unsent messages", () => {
         expect(send).toHaveBeenCalledTimes(3);
         expect(requests()[2]).toEqual(requests()[0]);
     });
+
+    it("stops when the server says someone else is logged in", async () => {
+        send.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+        const { result } = open();
+        await act(() => result.current.sendMessage("one"));
+        send.mockResolvedValue({
+            success: false,
+            code: "other_user",
+            error: "Someone else",
+        });
+        await online();
+        expect(send.mock.lastCall?.[0]).toBeInstanceOf(FormData);
+        expect((send.mock.lastCall?.[0] as FormData).get("userId")).toBe("u1");
+        expect(result.current.access).toBe("other_user");
+
+        await act(() => result.current.sendMessage("two"));
+        await online();
+        await act(() => jest.advanceTimersByTimeAsync(120_000));
+        expect(send).toHaveBeenCalledTimes(2);
+        expect(result.current.messages.map((m) => m.body)).toEqual(["one"]);
+    });
 });

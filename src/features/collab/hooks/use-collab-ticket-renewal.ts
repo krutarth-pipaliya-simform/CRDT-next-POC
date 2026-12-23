@@ -13,7 +13,8 @@ import type { CollabTarget } from "../schemas";
  * Keeps `provider`'s ticket valid while the component is mounted (see
  * `startTicketRenewal`). A re-render can bring a newer ticket than the
  * provider holds (after a `revalidatePath`); renewal restarts from it, and
- * reconnects if an earlier refusal had disconnected the provider.
+ * reconnects if an earlier refusal had disconnected the provider. A ticket
+ * for someone else than the page was opened by ends access instead.
  */
 export function useCollabTicketRenewal(
     provider: TicketedProvider | null,
@@ -26,11 +27,17 @@ export function useCollabTicketRenewal(
         handlersRef.current = handlers;
     });
 
+    const firstTicketRef = useRef(ticket);
     const lastTicketRef = useRef(ticket);
     const targetKey = JSON.stringify(target);
 
     useEffect(() => {
         if (!provider || !ticket) return;
+        if (firstTicketRef.current?.userId !== ticket.userId) {
+            provider.disconnect();
+            handlersRef.current.onRefused?.("other_user");
+            return;
+        }
         const stop = startTicketRenewal(
             provider,
             ticket,

@@ -40,7 +40,14 @@ export async function saveDocumentAction(
         };
     }
 
-    const { id, workspaceId, contentBase64 } = validated.data;
+    const { id, workspaceId, userId, contentBase64 } = validated.data;
+    if (userId !== session.user.id) {
+        return {
+            success: false,
+            code: "other_user",
+            error: "Someone else is logged in on this browser now",
+        };
+    }
 
     const role = await getWorkspaceRole(workspaceId);
     if (role !== "ADMIN" && role !== "MEMBER") {

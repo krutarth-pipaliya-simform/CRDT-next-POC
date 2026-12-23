@@ -62,9 +62,11 @@ export type ChatConnectionStatus =
 
 /**
  * The user's access as last seen while the chat is open: as when it loaded,
- * lowered to reading, gone, or paused until they log in again.
+ * lowered to reading, gone, paused until they log in again, or over because
+ * someone else logged in on this browser.
  */
-export type ChatAccess = "unchanged" | "read_only" | "none" | "signed_out";
+export type ChatAccess =
+    "unchanged" | "read_only" | "none" | "signed_out" | "other_user";
 
 /** Awareness field written while the local user is composing. */
 export interface ChatTypingAwareness {

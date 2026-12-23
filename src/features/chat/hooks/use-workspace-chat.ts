@@ -171,13 +171,19 @@ export function useWorkspaceChat({
         { kind: "chat", workspaceId },
         {
             onTicket: (ticket) =>
-                setAccess(
-                    ticket.readOnly && canPostOnLoad
+                setAccess((prev) => {
+                    // Final until a reload
+                    if (prev === "other_user") return prev;
+                    return ticket.readOnly && canPostOnLoad
                         ? "read_only"
-                        : "unchanged",
-                ),
+                        : "unchanged";
+                }),
             onRefused: (reason) =>
-                setAccess(reason === "signed_out" ? reason : "none"),
+                setAccess(
+                    reason === "signed_out" || reason === "other_user"
+                        ? reason
+                        : "none",
+                ),
         },
     );
 
@@ -433,6 +439,7 @@ export function useWorkspaceChat({
             try {
                 const formData = new FormData();
                 formData.set("workspaceId", workspaceId);
+                formData.set("userId", currentUser.id);
                 formData.set("messageId", messageId);
                 formData.set("body", body);
                 if (file) formData.set("file", file);
@@ -440,6 +447,10 @@ export function useWorkspaceChat({
                 const result = await sendMessageAction(formData);
 
                 if (!result.success) {
+                    if (result.code === "other_user") {
+                        setAccess("other_user");
+                        provider?.disconnect();
+                    }
                     markFailed(localId);
                     return result.error;
                 }
@@ -473,7 +484,7 @@ export function useWorkspaceChat({
                 setIsSending(false);
             }
         },
-        [workspaceId, broadcast, markFailed],
+        [workspaceId, currentUser.id, provider, broadcast, markFailed],
     );
 
     const markSending = useCallback((localId: string) => {

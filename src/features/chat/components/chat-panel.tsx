@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { DisplayHeading } from "@/components/paddock/display-heading";
 
+import { usePageUser } from "@/features/collab/hooks/use-page-user";
+
 import { useWorkspaceChat } from "../hooks/use-workspace-chat";
 import type { ChatAccess, ChatMessage, ChatReadReceipt } from "../types";
 import { MessageComposer } from "./message-composer";
@@ -35,6 +37,8 @@ const ACCESS_NOTICES: Record<Exclude<ChatAccess, "unchanged">, string> = {
     none: "You no longer have access to this workspace, so new messages have stopped. Copy anything you need before you leave.",
     signed_out:
         "You are signed out, so new messages have stopped. Log in again in another tab and this chat reconnects.",
+    other_user:
+        "Someone else is logged in on this browser now, so this chat has stopped. Copy anything you need, then reload the page.",
 };
 
 /**
@@ -76,10 +80,11 @@ export function ChatPanel({
     workspaceName,
     initialMessages,
     initialReadReceipts,
-    currentUser,
+    currentUser: loggedInUser,
     canPost,
     collabTicket,
 }: ChatPanelProps) {
+    const currentUser = usePageUser(loggedInUser);
     const frameRef = useFillViewport();
     // The log opens scrolled to the newest message
     const [isViewingLatest, setIsViewingLatest] = useState(true);
@@ -173,7 +178,9 @@ export function ChatPanel({
                         <MessageComposer
                             // Stays on screen, so a draft can be copied
                             disabled={
-                                access === "read_only" || access === "none"
+                                access === "read_only" ||
+                                access === "none" ||
+                                access === "other_user"
                             }
                             onSend={handleSend}
                             onTyping={notifyTyping}

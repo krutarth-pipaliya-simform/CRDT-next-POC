@@ -29,6 +29,8 @@ import { Tag } from "@/components/paddock/tag";
 import { cn } from "@/lib/cn";
 import { getUserColor } from "@/lib/presence";
 
+import { usePageUser } from "@/features/collab/hooks/use-page-user";
+
 import { useDocumentCollab } from "../hooks/use-document-collab";
 import { lowlight } from "../lib/syntax-highlighter";
 import type { DocumentDetail } from "../types";
@@ -64,11 +66,12 @@ export interface CollaborativeEditorProps {
 
 export function CollaborativeEditor({
     document,
-    currentUser,
+    currentUser: loggedInUser,
     workspaceId,
     collabTicket,
     canEdit,
 }: CollaborativeEditorProps) {
+    const currentUser = usePageUser(loggedInUser);
     const [isImageDialogOpen, setIsImageDialogOpen] = useState(false);
 
     const {
@@ -283,7 +286,11 @@ export function CollaborativeEditor({
                         currentUserId={currentUser.id}
                         connectionStatus={connectionStatus}
                         isReadOnly={isReadOnly}
-                        isEnded={isSignedOut || readOnlyReason === "no_access"}
+                        isEnded={
+                            isSignedOut ||
+                            readOnlyReason === "no_access" ||
+                            readOnlyReason === "other_user"
+                        }
                     />
 
                     <SaveStatusIndicator
@@ -357,7 +364,8 @@ export function CollaborativeEditor({
                                 {isReadOnly
                                     ? readOnlyReason === "deleted" ||
                                       readOnlyReason === "no_edit_access" ||
-                                      readOnlyReason === "no_access"
+                                      readOnlyReason === "no_access" ||
+                                      readOnlyReason === "other_user"
                                         ? "Editing has ended; your text is still here to copy"
                                         : "Read-only mode (spectating live changes)"
                                     : "Markdown shortcuts and slash commands work here"}

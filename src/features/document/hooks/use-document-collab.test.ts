@@ -63,7 +63,7 @@ class FakeProvider {
 class FakeIndexeddb {
     static last: FakeIndexeddb;
     constructor(
-        _name: string,
+        readonly name: string,
         readonly doc: Y.Doc,
     ) {
         FakeIndexeddb.last = this;
@@ -105,7 +105,12 @@ function render(initial?: Y.Doc, canEdit = true) {
             ? Buffer.from(Y.encodeStateAsUpdate(initial)).toString("base64")
             : null,
         currentUser: { id: "u1", name: "Ada" },
-        collabTicket: { token: "t", lifetimeMs: 1000, readOnly: false },
+        collabTicket: {
+            token: "t",
+            userId: "u1",
+            lifetimeMs: 1000,
+            readOnly: false,
+        },
         canEdit,
     };
     return renderHook(() => useDocumentCollab(props)).result;
@@ -321,6 +326,7 @@ describe("useDocumentCollab losing the document", () => {
     it.each([
         ["deleted", "deleted"],
         ["forbidden", "no_edit_access"],
+        ["other_user", "other_user"],
     ] as const)(
         "stops editing when a save answers %s",
         async (code, readOnlyReason) => {
@@ -335,7 +341,7 @@ describe("useDocumentCollab losing the document", () => {
             });
             expect(hook.current.saveState).not.toBe("failed");
             expect(FakeProvider.last.disconnect).toHaveBeenCalledTimes(
-                code === "deleted" ? 1 : 0,
+                code === "forbidden" ? 0 : 1,
             );
             await wait(20_000);
             expect(mockSave).toHaveBeenCalledTimes(1);
@@ -349,6 +355,7 @@ describe("useDocumentCollab when the ticket renews", () => {
         jest.mocked(useCollabTicketRenewal).mock.lastCall![3]!;
     const ticket = (readOnly: boolean) => ({
         token: "t2",
+        userId: "u1",
         lifetimeMs: 1000,
         readOnly,
     });
@@ -384,6 +391,34 @@ describe("useDocumentCollab when the ticket renews", () => {
             });
         },
     );
+
+    it("ends for good when someone else logs in after the sign-out", async () => {
+        const hook = render();
+        await connect();
+        act(() => {
+            FakeProvider.last.drop();
+            renewal().onRefused?.("signed_out");
+        });
+        type(hook, "mine");
+        act(() => renewal().onRefused?.("other_user"));
+        expect(hook.current).toMatchObject({
+            isSignedOut: false,
+            isReadOnly: true,
+            readOnlyReason: "other_user",
+        });
+        await wait(20_000);
+        expect(mockSave).not.toHaveBeenCalled();
+        expect(hook.current.ydoc.getText("default").toString()).toBe("mine");
+    });
+
+    it("saves as, and keeps offline text for, the person who opened the page", async () => {
+        const hook = render();
+        await connect();
+        type(hook, "x");
+        await wait(5000);
+        expect(mockSave.mock.lastCall?.[0]).toMatchObject({ userId: "u1" });
+        expect(FakeIndexeddb.last.name).toContain("u1");
+    });
 
     it("keeps unsaved text through a sign-out and saves it after the login", async () => {
         const hook = render();

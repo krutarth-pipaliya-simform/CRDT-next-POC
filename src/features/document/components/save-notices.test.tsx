@@ -25,6 +25,7 @@ it.each([
     ["no_edit_access", /no longer edit/, false],
     ["no_access", /no longer have access/, false],
     ["signed_out", /signed out/, false],
+    ["other_user", /someone else is logged in.*reload/i, false],
     ["guest", /View only/, false],
     ["another_session", /another tab/, true],
     ["taken_over", /taken over/, true],

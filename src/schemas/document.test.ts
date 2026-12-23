@@ -47,13 +47,14 @@ describe("document schemas", () => {
         expect(
             saveDocumentStateSchema.safeParse({
                 id: "d1",
+                userId: "u1",
                 contentBase64: "AAA=",
             }).success,
         ).toBe(false);
     });
 
     it("requires content on save and caps its size with a reason", () => {
-        const save = { id: "d1", workspaceId: "w1" };
+        const save = { id: "d1", workspaceId: "w1", userId: "u1" };
         const largest = Math.ceil(DOCUMENT_STATE_MAX_BYTES / 3) * 4;
         const parse = (contentBase64?: string) =>
             saveDocumentStateSchema.safeParse({ ...save, contentBase64 });
