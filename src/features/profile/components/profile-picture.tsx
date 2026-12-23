@@ -2,6 +2,7 @@
 
 import {
     useActionState,
+    useEffect,
     useId,
     useRef,
     useState,
@@ -17,7 +18,12 @@ import {
     removeProfilePicture,
     uploadProfilePicture,
     type RemoveProfilePictureResult,
+    type UploadProfilePictureResult,
 } from "@/features/profile/actions/upload-image";
+import {
+    findPictureProblem,
+    PICTURE_NOT_AN_IMAGE,
+} from "@/features/profile/lib/picture-rules";
 import { cn } from "@/lib/cn";
 
 import { ProfileNotice, ProfileSection } from "./profile-section";
@@ -34,25 +40,55 @@ export function ProfilePicture({
     initials,
     userId,
 }: ProfilePictureProps) {
-    const [uploadState, uploadAction, isUploading] = useActionState(
-        uploadProfilePicture,
-        null,
-    );
+    /** The picture on the account now; `previewUrl` is a chosen, unsaved one. */
+    const [savedUrl, setSavedUrl] = useState(initialImageUrl ?? null);
+    const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+    /** Why the browser refused the chosen file; it was never sent. */
+    const [fileError, setFileError] = useState<string | null>(null);
     const [removeState, setRemoveState] =
         useState<RemoveProfilePictureResult | null>(null);
+    const [uploadState, uploadAction, isUploading] = useActionState(
+        async (
+            previous: UploadProfilePictureResult | null,
+            formData: FormData,
+        ) => {
+            const result = await uploadProfilePicture(previous, formData);
+            // React has emptied the file input either way, so the preview goes
+            // too: the saved picture shows, new after a success.
+            setPreviewUrl(null);
+            setRemoveState(null);
+            if (result.success) setSavedUrl(result.data.imageUrl);
+            return result;
+        },
+        null,
+    );
     const [isRemoving, startRemoving] = useTransition();
     const [confirmOpen, setConfirmOpen] = useState(false);
-    const [previewUrl, setPreviewUrl] = useState<string | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const fileInputId = useId();
     const hintId = useId();
 
+    useEffect(() => {
+        if (!previewUrl) return;
+        return () => URL.revokeObjectURL(previewUrl);
+    }, [previewUrl]);
+
+    const refuseFile = (error: string) => {
+        setPreviewUrl(null);
+        setFileError(error);
+        if (fileInputRef.current) fileInputRef.current.value = "";
+    };
+
     const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+        // Undefined when the person emptied the choice again.
         const file = e.target.files?.[0];
-        if (file) {
-            const url = URL.createObjectURL(file);
-            setPreviewUrl(url);
+        const problem = file ? findPictureProblem(file) : null;
+        if (problem) {
+            refuseFile(problem.error);
+            return;
         }
+        setFileError(null);
+        setPreviewUrl(file ? URL.createObjectURL(file) : null);
     };
 
     const closeConfirm = () => {
@@ -66,14 +102,18 @@ export function ProfilePicture({
         startRemoving(async () => {
             const result = await removeProfilePicture();
             setRemoveState(result);
-            if (result.success) setConfirmOpen(false);
+            if (!result.success) return;
+            setFileError(null);
+            setSavedUrl(null);
+            setPreviewUrl(null);
+            if (fileInputRef.current) fileInputRef.current.value = "";
+            setConfirmOpen(false);
         });
     };
 
-    const displayUrl =
-        previewUrl || uploadState?.data?.imageUrl || initialImageUrl;
+    const displayUrl = previewUrl ?? savedUrl;
     const isBlobUrl = displayUrl?.startsWith("blob:");
-    const showImage = Boolean(displayUrl) && !removeState?.success;
+    const showImage = Boolean(displayUrl);
 
     return (
         <ProfileSection
@@ -109,6 +149,11 @@ export function ProfilePicture({
                             sizes="128px"
                             className="object-cover"
                             unoptimized={isBlobUrl}
+                            onError={
+                                isBlobUrl
+                                    ? () => refuseFile(PICTURE_NOT_AN_IMAGE)
+                                    : undefined
+                            }
                         />
                     ) : (
                         <span aria-hidden="true">{initials}</span>
@@ -116,17 +161,26 @@ export function ProfilePicture({
                 </span>
 
                 <div className="flex min-w-0 flex-[1_1_16.25rem] flex-col gap-3.5">
-                    {uploadState?.error && (
+                    {fileError && (
                         <ProfileNotice intent="danger">
-                            {uploadState.error}
+                            {fileError}
                         </ProfileNotice>
                     )}
-                    {uploadState?.success && (
-                        <ProfileNotice intent="success">
-                            {uploadState.data?.message}
-                        </ProfileNotice>
-                    )}
-                    {removeState?.success && (
+                    {!fileError &&
+                        uploadState?.error &&
+                        !removeState?.success && (
+                            <ProfileNotice intent="danger">
+                                {uploadState.error}
+                            </ProfileNotice>
+                        )}
+                    {!fileError &&
+                        uploadState?.success &&
+                        !removeState?.success && (
+                            <ProfileNotice intent="success">
+                                {uploadState.data?.message}
+                            </ProfileNotice>
+                        )}
+                    {!fileError && removeState?.success && (
                         <ProfileNotice intent="success">
                             {removeState.data?.message}
                         </ProfileNotice>
@@ -168,21 +222,20 @@ export function ProfilePicture({
                             </div>
                         </form>
 
-                        {(initialImageUrl || displayUrl) &&
-                            !removeState?.success && (
-                                <PaddockButton
-                                    variant="outline"
-                                    voice="plain"
-                                    size="sm"
-                                    onClick={() => {
-                                        setRemoveState(null);
-                                        setConfirmOpen(true);
-                                    }}
-                                    className="border-paddock-danger text-paddock-danger"
-                                >
-                                    Remove
-                                </PaddockButton>
-                            )}
+                        {savedUrl && (
+                            <PaddockButton
+                                variant="outline"
+                                voice="plain"
+                                size="sm"
+                                onClick={() => {
+                                    setRemoveState(null);
+                                    setConfirmOpen(true);
+                                }}
+                                className="border-paddock-danger text-paddock-danger"
+                            >
+                                Remove
+                            </PaddockButton>
+                        )}
                     </div>
                     <p
                         id={hintId}

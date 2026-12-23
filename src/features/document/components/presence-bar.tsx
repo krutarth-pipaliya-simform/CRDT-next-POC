@@ -12,6 +12,8 @@ export interface PresenceBarProps {
     currentUserId: string;
     connectionStatus: ConnectionStatus;
     isReadOnly?: boolean;
+    /** Signed out, or without access: disconnected on purpose, not offline. */
+    isEnded?: boolean;
 }
 
 /**
@@ -24,6 +26,7 @@ export function PresenceBar({
     currentUserId,
     connectionStatus,
     isReadOnly = false,
+    isEnded = false,
 }: PresenceBarProps) {
     const isOnline =
         connectionStatus === "connected" || connectionStatus === "synced";
@@ -82,7 +85,11 @@ export function PresenceBar({
                 ) : (
                     <>
                         <WifiOff className="size-3.5" aria-hidden="true" />
-                        Offline — edits are saved here
+                        {isEnded
+                            ? "Not connected"
+                            : isReadOnly
+                              ? "Offline"
+                              : "Offline — edits are saved here"}
                     </>
                 )}
             </span>

@@ -32,7 +32,7 @@ export function MessageItem({
     seenBy,
     onRetry,
 }: MessageItemProps) {
-    const authorName = message.author.name || message.author.email || "Unknown";
+    const authorName = message.author.name || "Unknown";
     const isFailed = message.deliveryState === "failed";
     const isSending = message.deliveryState === "sending";
     const colour = paddockPresenceVar(message.author.id);
@@ -100,7 +100,7 @@ export function MessageItem({
                 {message.attachment && (
                     <MessageAttachment
                         attachment={message.attachment}
-                        isAvailable={message.deliveryState === "sent"}
+                        deliveryState={message.deliveryState}
                     />
                 )}
 

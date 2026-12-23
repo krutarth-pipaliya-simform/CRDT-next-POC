@@ -32,10 +32,7 @@ export function NotificationItem({
     const actor = notification.actor
         ? {
               id: notification.actor.id,
-              name:
-                  notification.actor.name ||
-                  notification.actor.email ||
-                  "Someone",
+              name: notification.actor.name || "Someone",
               image: notification.actor.image,
           }
         : null;

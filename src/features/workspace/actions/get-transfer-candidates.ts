@@ -28,11 +28,12 @@ export async function getTransferCandidatesAction(
             return { success: false, error: "Unauthorized" };
         }
 
-        const role = await getWorkspaceRole(workspaceId);
-        if (!role) {
+        // Only an admin hands the workspace over, and this list carries email
+        // addresses.
+        if ((await getWorkspaceRole(workspaceId)) !== "ADMIN") {
             return {
                 success: false,
-                error: "You do not have access to this workspace",
+                error: "Only an admin can choose a new admin",
             };
         }
 

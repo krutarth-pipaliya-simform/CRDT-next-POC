@@ -39,9 +39,8 @@ async function main() {
         console.log(`Created user: ${user.name} (${user.email})`);
 
         // 3. Assign roles in the workspace
-        // Check if member already exists to prevent duplicate unique errors if there's no unique constraint
-        // Wait, WorkspaceMember doesn't have a unique constraint on [workspaceId, userId] in schema? Let's check.
-        // It has `id`, `workspaceId`, `userId`. I will just use findFirst, then create.
+        // Memberships are unique per person and workspace: skip existing ones
+        // so the seed can run again.
 
         const existingMember = await prisma.workspaceMember.findFirst({
             where: {

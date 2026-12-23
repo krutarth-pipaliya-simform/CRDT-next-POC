@@ -65,16 +65,7 @@ export function TaskCard({
 
     const formattedDueDate = task.dueDate ? formatDueDate(task.dueDate) : null;
 
-    const assignee = task.assignee?.user
-        ? {
-              id: task.assignee.user.id,
-              name:
-                  task.assignee.user.name ??
-                  task.assignee.user.email ??
-                  "Member",
-              image: task.assignee.user.image,
-          }
-        : null;
+    const assignee = task.assignee?.user ?? null;
 
     const isPastDue =
         task.dueDate !== null &&

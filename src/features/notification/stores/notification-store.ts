@@ -133,6 +133,32 @@ export interface NotificationSeed {
  * hydrating render matches the server.
  */
 export function createNotificationStore(seed: NotificationSeed) {
+    // When each row was marked read here, once the server agreed. A list read
+    // just before that can still arrive after it (a refresh or an `inbox`
+    // frame on its way) and must not turn the row unread again. A mark the
+    // server refused is not here, so the server's copy then wins.
+    const confirmedReads = new Map<string, string>();
+
+    const keepConfirmedReads = (
+        rows: NotificationPayload[],
+        unreadCount: number | undefined,
+    ) => {
+        let outdated = 0;
+        const notifications = rows.map((item) => {
+            const readAt = confirmedReads.get(item.id);
+            if (item.readAt !== null || !readAt) return item;
+            outdated += 1;
+            return { ...item, readAt };
+        });
+        return {
+            notifications,
+            unreadCount:
+                unreadCount === undefined
+                    ? undefined
+                    : Math.max(0, unreadCount - outdated),
+        };
+    };
+
     return createStore<NotificationStore>()(
         devtools(
             (set, get) => ({
@@ -140,31 +166,41 @@ export function createNotificationStore(seed: NotificationSeed) {
                 unreadCount: seed.unreadCount,
                 status: "connecting",
 
-                mergeFromServer: (notifications, unreadCount) =>
+                mergeFromServer: (rows, total) => {
+                    const fresh = keepConfirmedReads(rows, total);
                     set(
                         (s) => ({
                             notifications: mergeNotifications(
                                 s.notifications,
-                                notifications,
+                                fresh.notifications,
                             ),
-                            unreadCount: unreadCount ?? s.unreadCount,
+                            unreadCount: fresh.unreadCount ?? s.unreadCount,
                         }),
                         undefined,
                         "mergeFromServer",
-                    ),
+                    );
+                },
 
-                reconcileFromServer: (snapshot, unreadCount) =>
+                reconcileFromServer: (snapshot, total) => {
+                    const fresh = keepConfirmedReads(
+                        snapshot.notifications,
+                        total,
+                    );
                     set(
                         (s) => ({
                             notifications: reconcileNotifications(
                                 s.notifications,
-                                snapshot,
+                                {
+                                    ...snapshot,
+                                    notifications: fresh.notifications,
+                                },
                             ),
-                            unreadCount,
+                            unreadCount: fresh.unreadCount ?? s.unreadCount,
                         }),
                         undefined,
                         "reconcileFromServer",
-                    ),
+                    );
+                },
 
                 receive: (notification) =>
                     set(
@@ -227,8 +263,16 @@ export function createNotificationStore(seed: NotificationSeed) {
                         notificationId,
                     });
                     if (result.success) {
+                        confirmedReads.set(notificationId, readAt);
                         set(
-                            { unreadCount: result.data.unreadCount },
+                            (s) => ({
+                                // Again: an older list may have come between
+                                notifications: keepConfirmedReads(
+                                    s.notifications,
+                                    undefined,
+                                ).notifications,
+                                unreadCount: result.data.unreadCount,
+                            }),
                             undefined,
                             "markRead/server",
                         );
@@ -242,8 +286,7 @@ export function createNotificationStore(seed: NotificationSeed) {
                         (workspaceId === undefined ||
                             item.workspaceId === workspaceId);
 
-                    const clearedCount =
-                        get().notifications.filter(inScope).length;
+                    const cleared = get().notifications.filter(inScope);
 
                     set(
                         (s) => ({
@@ -255,7 +298,10 @@ export function createNotificationStore(seed: NotificationSeed) {
                             unreadCount:
                                 workspaceId === undefined
                                     ? 0
-                                    : Math.max(0, s.unreadCount - clearedCount),
+                                    : Math.max(
+                                          0,
+                                          s.unreadCount - cleared.length,
+                                      ),
                         }),
                         undefined,
                         "markAllRead",
@@ -265,8 +311,17 @@ export function createNotificationStore(seed: NotificationSeed) {
                         workspaceId ? { workspaceId } : {},
                     );
                     if (result.success) {
+                        for (const { id } of cleared) {
+                            confirmedReads.set(id, readAt);
+                        }
                         set(
-                            { unreadCount: result.data.unreadCount },
+                            (s) => ({
+                                notifications: keepConfirmedReads(
+                                    s.notifications,
+                                    undefined,
+                                ).notifications,
+                                unreadCount: result.data.unreadCount,
+                            }),
                             undefined,
                             "markAllRead/server",
                         );

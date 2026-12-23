@@ -217,6 +217,60 @@ describe("createNotificationStore", () => {
     });
 });
 
+describe("a server list older than a read", () => {
+    const row = (readAt: string | null = null) =>
+        n("a", "2026-01-01T00:00:00Z", { readAt });
+    const stale = {
+        notifications: [row(), n("b", "2026-01-01T00:00:01Z")],
+        asOf: "2026-01-01T00:01:00Z",
+        complete: true,
+    };
+    const seeded = () =>
+        createNotificationStore({
+            notifications: stale.notifications,
+            unreadCount: 2,
+        });
+    const readRows = (store: ReturnType<typeof seeded>) =>
+        store
+            .getState()
+            .notifications.filter((item) => item.readAt)
+            .map((item) => item.id);
+
+    it("does not turn it unread again, during or after the request", async () => {
+        const store = seeded();
+        markOne.mockImplementation(async () => {
+            store.getState().reconcileFromServer(stale, 2);
+            return { success: true, data: { unreadCount: 1 } };
+        });
+        await store.getState().markRead("a");
+        expect(readRows(store)).toEqual(["a"]);
+        expect(store.getState().unreadCount).toBe(1);
+
+        store.getState().reconcileFromServer(stale, 2);
+        store.getState().mergeFromServer(stale.notifications, 2);
+        expect(readRows(store)).toEqual(["a"]);
+        expect(store.getState().unreadCount).toBe(1);
+    });
+
+    it("does not undo mark all read", async () => {
+        const store = seeded();
+        markAll.mockResolvedValue({ success: true, data: { unreadCount: 0 } });
+        await store.getState().markAllRead();
+        store.getState().reconcileFromServer(stale, 2);
+        expect(readRows(store)).toEqual(["b", "a"]);
+        expect(store.getState().unreadCount).toBe(0);
+    });
+
+    it("wins when the server had refused the read", async () => {
+        const store = seeded();
+        markOne.mockResolvedValue({ success: false, error: "no" });
+        await store.getState().markRead("a");
+        store.getState().reconcileFromServer(stale, 2);
+        expect(readRows(store)).toEqual([]);
+        expect(store.getState().unreadCount).toBe(2);
+    });
+});
+
 describe("notificationSignature", () => {
     it("changes with the total, ids and read state", () => {
         const base = [n("a", "2026-01-01T00:00:00Z")];

@@ -27,7 +27,11 @@ export function ProfileForm({ initialName }: ProfileFormProps) {
                     id={nameId}
                     name="name"
                     label="Full Name"
-                    defaultValue={initialName}
+                    // Keeps what was typed when React resets the form after a
+                    // failed save.
+                    defaultValue={
+                        state?.success === false ? state.name : initialName
+                    }
                     placeholder="John Doe"
                     autoComplete="name"
                 />

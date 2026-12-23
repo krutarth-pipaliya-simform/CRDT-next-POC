@@ -2,8 +2,8 @@
 
 import { devOnlyLink } from "@/features/auth/lib/dev-link";
 import { sendPasswordResetEmail } from "@/features/auth/lib/email";
+import { findUserByEmail } from "@/features/auth/lib/find-user";
 import { createPasswordResetToken } from "@/features/auth/lib/password-reset-tokens";
-import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
 import { getAppUrl } from "@/lib/url";
 import { forgotPasswordSchema } from "@/schemas/auth";
@@ -34,25 +34,24 @@ export async function requestPasswordResetAction(
         };
     }
 
-    const { email } = parsed.data;
+    const typedEmail = formData.get("email");
 
     try {
-        const user = await db.user.findUnique({
-            where: { email },
-            select: { id: true },
-        });
-        if (!user) {
+        const user = await findUserByEmail(
+            typeof typedEmail === "string" ? typedEmail : parsed.data.email,
+        );
+        if (!user?.email) {
             return { success: true, message: GENERIC_MESSAGE };
         }
 
-        const issued = await createPasswordResetToken(email);
+        const issued = await createPasswordResetToken(user.email);
         if (issued.status === "cooldown") {
             return { success: true, message: GENERIC_MESSAGE };
         }
 
         const appUrl = await getAppUrl();
         const resetUrl = `${appUrl}/reset-password?token=${issued.token}`;
-        await sendPasswordResetEmail(email, resetUrl);
+        await sendPasswordResetEmail(user.email, resetUrl);
 
         return {
             success: true,
