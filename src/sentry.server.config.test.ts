@@ -90,10 +90,15 @@ it("keeps secrets out of the trace header and out of what is propagated", async 
 
 it("keeps secrets out of errors, their context and breadcrumbs", async () => {
     setContext("request", { request_path: SECRET_URLS.invite });
+    setContext("invitation", { token: SECRETS.invite, status: 404 });
     for (const url of Object.values(SECRET_URLS)) await request(url);
-    captureException(new Error(`550 ${SECRETS.email}@corp.io rejected`));
+    captureException(new Error(`550 ${SECRETS.email}@corp.io rejected`), {
+        extra: { body: JSON.stringify({ code: SECRETS.oauth }), code: "P2002" },
+    });
     await flush(2000);
 
     expect(envelopes.join("\n")).toContain('"breadcrumbs"');
+    expect(envelopes.join("\n")).toContain('"code":"P2002"');
+    expect(envelopes.join("\n")).toContain('"status":404');
     expect(findLeaks()).toEqual([]);
 });

@@ -40,7 +40,7 @@ describe("registerAction", () => {
 
     it("refuses an address that differs from an account only by case", async () => {
         db.user.findUnique.mockResolvedValue(null);
-        db.user.findMany.mockResolvedValue([{ id: "u1", email: "Ada@x.co" }]);
+        db.$queryRaw.mockResolvedValue([{ id: "u1" }]);
 
         const result = await registerAction(
             null,
@@ -55,7 +55,7 @@ describe("registerAction", () => {
     });
 
     it("stores the address in lower case", async () => {
-        db.user.findMany.mockResolvedValue([]);
+        db.$queryRaw.mockResolvedValue([]);
         db.verificationToken.create.mockImplementation(
             async ({ data }: { data: object }) => data,
         );
