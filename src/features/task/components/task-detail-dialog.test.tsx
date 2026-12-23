@@ -92,7 +92,12 @@ describe("TaskDetailDialog due date", () => {
     it("names a date the field cannot show, and removes it on request", async () => {
         open(unshowable);
         expect(screen.getByText(/Jun 1, 2206/)).toBeInTheDocument();
-        fireEvent.click(screen.getByRole("button", { name: "Remove date" }));
+        const remove = screen.getByRole("button", { name: "Remove date" });
+        expect(remove).toHaveAccessibleDescription(/Saved as Jun 1, 2206/);
+        fireEvent.click(remove);
+        expect(
+            screen.getByRole("button", { name: "Keep date" }),
+        ).toHaveAccessibleDescription(/will be removed when you save/);
         expect(await savedDueDate()).toBe("");
     });
 

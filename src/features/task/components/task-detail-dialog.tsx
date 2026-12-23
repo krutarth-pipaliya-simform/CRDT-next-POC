@@ -262,6 +262,7 @@ function TaskDetailForm({
                                 variant="outline"
                                 voice="plain"
                                 size="sm"
+                                aria-describedby="detail-due-date-hint"
                                 onClick={() =>
                                     setEditedDueDate(removesDueDate ? null : "")
                                 }
