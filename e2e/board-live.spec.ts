@@ -126,6 +126,9 @@ test.describe("Live board", () => {
             ).toBeVisible();
         }
 
+        // The dragged copy stays for the length of the drop animation.
+        await expect(card(ada, "Renamed card")).toHaveCount(1);
+
         // Bob deletes it while Ada has it open.
         await openTask(ada, "Renamed card");
         await openTask(bob, "Renamed card");
