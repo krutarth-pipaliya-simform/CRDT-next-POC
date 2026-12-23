@@ -65,9 +65,17 @@ function TaskDetailForm({
     const [assigneeId, setAssigneeId] = useState<string | null>(
         task.assigneeId,
     );
-    const [dueDate, setDueDate] = useState<string>(
-        toDueDateInputValue(task.dueDate),
-    );
+    const storedDueDate = toDueDateInputValue(task.dueDate);
+    // Null until edited: only an edited date is saved.
+    const [editedDueDate, setEditedDueDate] = useState<string | null>(null);
+    const dueDate = editedDueDate ?? storedDueDate;
+    // The field is blank for a stored date it cannot show, so say what is
+    // stored and offer to remove it: a blank field cannot be cleared.
+    const unshownDueDate =
+        task.dueDate && !storedDueDate && !dueDate
+            ? formatDueDate(task.dueDate)
+            : null;
+    const removesDueDate = editedDueDate === "";
     const [isDeleting, setIsDeleting] = useState(false);
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
@@ -79,7 +87,9 @@ function TaskDetailForm({
             formData.set("status", status);
             formData.set("priority", priority);
             formData.set("assigneeId", assigneeId ?? "");
-            formData.set("dueDate", dueDate);
+            if (editedDueDate !== null) {
+                formData.set("dueDate", editedDueDate);
+            }
 
             const result = await updateTaskAction(formData);
             if (!result.success) {
@@ -237,16 +247,38 @@ function TaskDetailForm({
                 )}
 
                 {canEdit ? (
-                    <PaddockInput
-                        id="detail-due-date"
-                        type="date"
-                        label="Due date"
-                        min={DUE_DATE_MIN}
-                        max={DUE_DATE_MAX}
-                        value={dueDate}
-                        onChange={(e) => setDueDate(e.target.value)}
-                        className="cursor-pointer"
-                    />
+                    <div className="flex flex-col items-start gap-1.5">
+                        <PaddockInput
+                            id="detail-due-date"
+                            type="date"
+                            label="Due date"
+                            min={DUE_DATE_MIN}
+                            max={DUE_DATE_MAX}
+                            value={dueDate}
+                            onChange={(e) => setEditedDueDate(e.target.value)}
+                            className="cursor-pointer"
+                            wrapperClassName="w-full"
+                            hint={
+                                unshownDueDate
+                                    ? removesDueDate
+                                        ? `${unshownDueDate} will be removed when you save.`
+                                        : `Saved as ${unshownDueDate}, which this field cannot show. Pick a new date or remove it.`
+                                    : undefined
+                            }
+                        />
+                        {unshownDueDate ? (
+                            <PaddockButton
+                                variant="outline"
+                                voice="plain"
+                                size="sm"
+                                onClick={() =>
+                                    setEditedDueDate(removesDueDate ? null : "")
+                                }
+                            >
+                                {removesDueDate ? "Keep date" : "Remove date"}
+                            </PaddockButton>
+                        ) : null}
+                    </div>
                 ) : (
                     <TaskField label="Due date">
                         <span className="paddock-mono text-sm">
