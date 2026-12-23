@@ -202,6 +202,8 @@ function TaskDetailForm({
     }
 
     const assignee = task.assignee?.user ?? null;
+    // Text typed before this person became a guest stays, to copy.
+    const hasLostText = !canEdit && Boolean(drafts.title || drafts.description);
 
     return (
         // Not `action`: React resets a form after an action, which would show
@@ -209,7 +211,7 @@ function TaskDetailForm({
         <form
             onSubmit={(event) => {
                 event.preventDefault();
-                if (!isSaving && !isDeleted) void handleSave();
+                if (canEdit && !isSaving && !isDeleted) void handleSave();
             }}
             className="flex flex-col"
         >
@@ -222,8 +224,13 @@ function TaskDetailForm({
                     }
                 />
             ) : null}
-            {error && !isDeleted ? <TaskFormError message={error} /> : null}
-            {clashes.length > 0 && !isDeleted ? (
+            {hasLostText && !isDeleted ? (
+                <TaskFormError message="Your role changed, so you can no longer edit this task. Your changes cannot be saved, but the text is still here to copy." />
+            ) : null}
+            {error && canEdit && !isDeleted ? (
+                <TaskFormError message={error} />
+            ) : null}
+            {clashes.length > 0 && canEdit && !isDeleted ? (
                 <TaskClashes
                     wasRefused={refused.length > 0}
                     clashes={clashes.map((field) => ({
@@ -242,13 +249,14 @@ function TaskDetailForm({
 
             <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 sm:grid-cols-2">
                 {/* Title */}
-                {canEdit ? (
+                {canEdit || drafts.title ? (
                     <PaddockInput
                         id="detail-title"
                         name="title"
                         label="Task title"
                         value={values.title}
                         onChange={(e) => edit("title", e.target.value)}
+                        readOnly={!canEdit}
                         required
                         maxLength={200}
                         wrapperClassName="sm:col-span-2"
@@ -260,7 +268,7 @@ function TaskDetailForm({
                 )}
 
                 {/* Description */}
-                {canEdit ? (
+                {canEdit || drafts.description ? (
                     <PaddockTextarea
                         id="detail-description"
                         name="description"
@@ -268,6 +276,7 @@ function TaskDetailForm({
                         rows={4}
                         value={values.description}
                         onChange={(e) => edit("description", e.target.value)}
+                        readOnly={!canEdit}
                         placeholder="Add description..."
                         maxLength={2000}
                         wrapperClassName="sm:col-span-2"

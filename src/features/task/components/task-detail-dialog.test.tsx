@@ -2,7 +2,13 @@
  * @jest-environment jsdom
  */
 import { useEffect, useState } from "react";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+    act,
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { makeTask } from "@/test/factories";
@@ -32,7 +38,13 @@ beforeAll(() => {
 /** What a live update does: hands the open dialog a newer task. */
 let receive: (task: TaskWithAssignee) => void = () => {};
 
-function Harness({ isDeleted = false }: { isDeleted?: boolean }) {
+function Harness({
+    isDeleted = false,
+    canEdit = true,
+}: {
+    isDeleted?: boolean;
+    canEdit?: boolean;
+}) {
     const [task, setTask] = useState(makeTask({ description: "Old text" }));
     useEffect(() => {
         receive = setTask;
@@ -42,7 +54,7 @@ function Harness({ isDeleted = false }: { isDeleted?: boolean }) {
             task={task}
             members={[]}
             open
-            canEdit
+            canEdit={canEdit}
             isDeleted={isDeleted}
             onOpenChange={onOpenChange}
             onTaskUpdated={setTask}
@@ -138,6 +150,33 @@ it("keeps the text to copy when the task was deleted meanwhile", async () => {
     expect(screen.getByRole("alert")).toHaveTextContent("was deleted");
     expect(description()).toHaveValue("Mine");
     expect(screen.queryByText("Save changes")).not.toBeInTheDocument();
+});
+
+it("keeps the text to copy when the person may no longer edit", async () => {
+    const { rerender } = render(<Harness />);
+    await type(description(), "Mine");
+    rerender(<Harness canEdit={false} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Your role changed");
+    expect(description()).toHaveValue("Mine");
+    expect(description()).toHaveAttribute("readonly");
+    // Untouched fields are read-only values, as for any guest.
+    expect(screen.queryByLabelText("Task title")).not.toBeInTheDocument();
+    expect(screen.queryByText("Save changes")).not.toBeInTheDocument();
+    fireEvent.submit(description().closest("form")!);
+    expect(update).not.toHaveBeenCalled();
+
+    // Promoted again: the draft can be saved after all.
+    rerender(<Harness />);
+    await save();
+    expect(update).toHaveBeenCalledWith(
+        expect.objectContaining({ description: "Mine" }),
+    );
+});
+
+it("says nothing about a role when nothing was typed", () => {
+    const { rerender } = render(<Harness />);
+    rerender(<Harness canEdit={false} />);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
 it("treats deleting an already deleted task as done", async () => {
