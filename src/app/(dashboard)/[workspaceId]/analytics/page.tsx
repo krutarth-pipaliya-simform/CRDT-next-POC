@@ -50,7 +50,11 @@ export default async function AnalyticsPage({
         searchParams,
     ]);
 
-    await verifyWorkspaceRole(workspaceId, ["ADMIN", "MEMBER", "GUEST"]);
+    const role = await verifyWorkspaceRole(workspaceId, [
+        "ADMIN",
+        "MEMBER",
+        "GUEST",
+    ]);
 
     const [workspace, subscription] = await Promise.all([
         getWorkspace(workspaceId),
@@ -72,6 +76,7 @@ export default async function AnalyticsPage({
     // Entitlement is resolved on the server: a hand-typed ?range=90d on the Free
     // plan falls back to the included window rather than serving paid history.
     const plan = subscription.effectivePlan;
+    const canManageBilling = role === "ADMIN";
     const rangeLocked = !planAllowsRange(plan, requestedRange);
     // Paid reporting perks: a locked chart is not rendered, so its series
     // never reach the browser. The board itself still shows every task's
@@ -113,6 +118,7 @@ export default async function AnalyticsPage({
                                 subject="Longer history"
                                 plan={cheapestPlanWithRange("30d")}
                                 workspaceId={workspaceId}
+                                canManageBilling={canManageBilling}
                                 className="max-w-[22rem] sm:text-right"
                                 data-testid="analytics-range-lock"
                             />
@@ -284,6 +290,7 @@ export default async function AnalyticsPage({
                                         <LockedChart
                                             perk="priorityMix"
                                             workspaceId={workspaceId}
+                                            canManageBilling={canManageBilling}
                                             testId="chart-priority-locked"
                                         />
                                     )}
@@ -300,6 +307,7 @@ export default async function AnalyticsPage({
                                         <LockedChart
                                             perk="contributorLeaderboard"
                                             workspaceId={workspaceId}
+                                            canManageBilling={canManageBilling}
                                             testId="chart-contributors-locked"
                                         />
                                     ) : analytics.contributors.length > 0 ? (
@@ -343,16 +351,23 @@ export default async function AnalyticsPage({
 interface LockedChartProps {
     perk: PlanPerk;
     workspaceId: string;
+    canManageBilling: boolean;
     testId: string;
 }
 
 /** Stands in for a chart the workspace's plan does not include. */
-function LockedChart({ perk, workspaceId, testId }: LockedChartProps) {
+function LockedChart({
+    perk,
+    workspaceId,
+    canManageBilling,
+    testId,
+}: LockedChartProps) {
     return (
         <PlanUpsell
             subject="This chart"
             plan={cheapestPlanWithPerk(perk)}
             workspaceId={workspaceId}
+            canManageBilling={canManageBilling}
             surface="night"
             className="py-10 text-center"
             data-testid={testId}
