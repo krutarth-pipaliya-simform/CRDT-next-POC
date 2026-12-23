@@ -4,8 +4,29 @@ export type SaveState =
 export type ConnectionStatus =
     "connecting" | "connected" | "disconnected" | "synced";
 
-/** Why the editor is read-only: another tab of yours, or a guest's role. */
-export type ReadOnlyReason = "another_session" | "taken_over" | "guest" | null;
+/**
+ * Why the editor is read-only: another tab of yours, a guest's role, or
+ * (found out while it was open) the document, your edit access or all your
+ * access is gone.
+ */
+export type ReadOnlyReason =
+    | "another_session"
+    | "taken_over"
+    | "guest"
+    | "deleted"
+    | "no_edit_access"
+    | "no_access"
+    | null;
+
+export interface SaveFailure {
+    /**
+     * "deleted" and "forbidden" end editing. "rejected" means the same state
+     * would be refused again. The others are worth retrying.
+     */
+    code: "deleted" | "forbidden" | "signed_out" | "rejected" | "failed";
+    /** Shown to the user. */
+    error: string;
+}
 
 export interface SessionAwarenessData {
     sessionId: string;

@@ -57,4 +57,31 @@ describe("useShellPanel", () => {
         act(() => useShellUiStore.getState().togglePanel("menu"));
         expect(result.current.open).toBe(false);
     });
+
+    // Signing out removes the header without a page load, whichever way the
+    // session ended, and the module store survives it.
+    it("does not reopen after its component unmounts and mounts again", () => {
+        const first = renderHook(() => useShellPanel("account"));
+        act(() => first.result.current.toggle());
+        first.unmount();
+
+        const second = renderHook(() => useShellPanel("account"));
+        expect(second.result.current.open).toBe(false);
+    });
+
+    it("leaves another open panel alone when it unmounts", () => {
+        const account = renderHook(() => useShellPanel("account"));
+        const menu = renderHook(() => useShellPanel("menu"));
+        act(() => menu.result.current.toggle());
+
+        account.unmount();
+        expect(menu.result.current.open).toBe(true);
+    });
+
+    it("stays open while its component re-renders", () => {
+        const { result, rerender } = renderHook(() => useShellPanel("account"));
+        act(() => result.current.toggle());
+        rerender();
+        expect(result.current.open).toBe(true);
+    });
 });

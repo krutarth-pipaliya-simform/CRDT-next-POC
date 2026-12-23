@@ -2,26 +2,31 @@
 
 import { devOnlyLink } from "@/features/auth/lib/dev-link";
 import { sendVerificationEmail } from "@/features/auth/lib/email";
+import { findUserByEmail } from "@/features/auth/lib/find-user";
 import { generateVerificationToken } from "@/features/auth/lib/tokens";
 import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
+import { withReturnPath } from "@/lib/return-path";
 import { getAppUrl } from "@/lib/url";
+import { emailSchema } from "@/schemas/auth";
 
 export type ResendVerificationResult =
     | { success: true; message: string; verifyUrl?: string; error?: never }
     | { success?: false; error: string; message?: never; verifyUrl?: never };
 
 export async function resendVerificationAction(
-    email: string,
+    typedEmail: string,
+    returnTo?: string,
 ): Promise<ResendVerificationResult> {
     try {
-        const user = await db.user.findUnique({
-            where: { email },
-        });
+        const user = emailSchema.safeParse(typedEmail).success
+            ? await findUserByEmail(typedEmail)
+            : null;
 
-        if (!user) {
+        if (!user?.email) {
             return { error: "User not found" };
         }
+        const { email } = user;
 
         if (user.emailVerified) {
             return { error: "Email already verified" };
@@ -49,12 +54,16 @@ export async function resendVerificationAction(
 
         const verificationToken = await generateVerificationToken(email);
         const appUrl = await getAppUrl();
-        const verifyUrl = `${appUrl}/verify-email?token=${verificationToken.token}`;
+        const verifyUrl = withReturnPath(
+            `${appUrl}/verify-email?token=${verificationToken.token}`,
+            returnTo,
+        );
 
         await sendVerificationEmail(
             verificationToken.identifier,
             verificationToken.token,
             appUrl,
+            returnTo,
         );
 
         return {

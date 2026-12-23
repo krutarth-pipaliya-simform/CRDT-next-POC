@@ -8,7 +8,7 @@ export interface ReadReceiptProps {
 }
 
 function displayName(reader: ChatAuthor): string {
-    return reader.name || reader.email || "Someone";
+    return reader.name || "Someone";
 }
 
 /**

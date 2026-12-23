@@ -1,5 +1,7 @@
 import nodemailer from "nodemailer";
 
+import { withReturnPath } from "@/lib/return-path";
+
 let testAccount: nodemailer.TestAccount | null = null;
 
 async function getTransporter() {
@@ -45,13 +47,18 @@ async function getTransporter() {
     return globalThis.nodemailerTransporter;
 }
 
+/** `returnTo` (checked here) rides along, so the link works in any browser. */
 export async function sendVerificationEmail(
     email: string,
     token: string,
     appUrl: string,
+    returnTo?: unknown,
 ) {
     const transporter = await getTransporter();
-    const verifyUrl = `${appUrl}/verify-email?token=${token}`;
+    const verifyUrl = withReturnPath(
+        `${appUrl}/verify-email?token=${token}`,
+        returnTo,
+    ).replaceAll("&", "&amp;");
 
     const info = await transporter.sendMail({
         from: '"CRDT Next POC" <noreply@crdtnext.com>',

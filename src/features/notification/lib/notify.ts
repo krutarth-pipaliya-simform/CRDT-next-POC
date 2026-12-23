@@ -23,7 +23,6 @@ export interface NotifyInput {
 const ACTOR_SELECT = {
     id: true,
     name: true,
-    email: true,
     image: true,
 } as const;
 

@@ -4,7 +4,12 @@ import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 
 import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
-import { notificationPayloadSchema } from "@/schemas/notification";
+import { useRetrier } from "@/hooks/use-retrier";
+import { canReachServer } from "@/lib/can-reach-server";
+import {
+    inboxFrameSchema,
+    notificationPayloadSchema,
+} from "@/schemas/notification";
 
 import { useNotificationStoreApi } from "../stores/notification-store-provider";
 import type { NotificationPayload } from "../types";
@@ -31,6 +36,10 @@ const REFRESH_DEBOUNCE_MS = 750;
  * connection status all live in the store, which the server-rendered inbox
  * seeded, so the bell is correct on first paint and stays current without
  * polling. Mount this once, in the header bell.
+ *
+ * Every connection opens with an `inbox` frame, which the store reconciles
+ * like a server-rendered inbox: that is how notifications created while the
+ * stream was down arrive. They do not toast; the badge counts them.
  */
 export function useNotificationStream({
     onNotification,
@@ -38,10 +47,18 @@ export function useNotificationStream({
 }: UseNotificationStreamOptions = {}): void {
     const store = useNotificationStoreApi();
     const router = useRouter();
-    const refresh = useDebouncedCallback(
-        () => router.refresh(),
-        REFRESH_DEBOUNCE_MS,
+    // A refresh whose fetch fails makes Next fall back to a full navigation,
+    // which replaces the page (and anything typed) with the browser's offline
+    // page. So it runs only once the server has answered a probe; until then
+    // it stays owed and is retried.
+    const { run: refreshNow, nudge: retryOwedRefresh } = useRetrier(
+        async () => {
+            if (!(await canReachServer())) return false;
+            router.refresh();
+            return true;
+        },
     );
+    const refresh = useDebouncedCallback(refreshNow, REFRESH_DEBOUNCE_MS);
     const onNotificationRef = useRef(onNotification);
 
     useEffect(() => {
@@ -84,6 +101,31 @@ export function useNotificationStream({
             if (refreshOnNotification) refresh.schedule();
         };
 
+        const handleInbox = (event: MessageEvent<string>) => {
+            let frame: ReturnType<typeof inboxFrameSchema.parse>;
+            try {
+                frame = inboxFrameSchema.parse(JSON.parse(event.data));
+            } catch (error) {
+                console.error(
+                    "[Notifications] Received an unparsable inbox frame:",
+                    error,
+                );
+                return;
+            }
+
+            const { unreadCount, ...snapshot } = frame;
+            const known = new Set(
+                store.getState().notifications.map((item) => item.id),
+            );
+            const missedSome = snapshot.notifications.some(
+                (item) => !known.has(item.id),
+            );
+            store.getState().reconcileFromServer(snapshot, unreadCount);
+
+            if (missedSome && refreshOnNotification) refresh.schedule();
+            else retryOwedRefresh();
+        };
+
         const connect = () => {
             if (disposed) return;
 
@@ -102,6 +144,12 @@ export function useNotificationStream({
             };
             source.addEventListener("ready", markLive);
             source.addEventListener("notification", handleNotification);
+            source.addEventListener("inbox", handleInbox);
+            // The server ends every stream after a while to check access again
+            source.addEventListener("renew", () => {
+                source?.close();
+                connect();
+            });
 
             source.onopen = markLive;
 
@@ -129,5 +177,5 @@ export function useNotificationStream({
             }
             source?.close();
         };
-    }, [refresh, refreshOnNotification, store]);
+    }, [refresh, refreshOnNotification, retryOwedRefresh, store]);
 }

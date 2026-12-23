@@ -2,7 +2,10 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-import { activityPayloadSchema } from "@/schemas/activity";
+import {
+    activityCatchUpSchema,
+    activityPayloadSchema,
+} from "@/schemas/activity";
 
 import { mergeActivity } from "../lib/serialize";
 import { ACTIVITY_STREAM_LIMIT, type ActivityPayload } from "../types";
@@ -14,7 +17,8 @@ const MAX_RECONNECT_DELAY_MS = 60_000;
 
 /**
  * Streams one workspace's activity over SSE and merges it with what the
- * server rendered. Reconnects with backoff after an error; stops for good on
+ * server rendered. Every connection opens with a `catch-up` frame, so events
+ * recorded while the stream was down appear too. Reconnects with backoff after an error; stops for good on
  * `revoked` (the user lost access).
  */
 export function useActivityStream(
@@ -49,6 +53,28 @@ export function useActivityStream(
             );
         };
 
+        const handleCatchUp = (event: MessageEvent<string>) => {
+            try {
+                const { events } = activityCatchUpSchema.parse(
+                    JSON.parse(event.data),
+                );
+                setStreamed((prev) =>
+                    mergeActivity(
+                        prev,
+                        events.filter(
+                            (item) => item.workspaceId === workspaceId,
+                        ),
+                        ACTIVITY_STREAM_LIMIT,
+                    ),
+                );
+            } catch (error) {
+                console.error(
+                    "[Activity] Received an unparsable catch-up frame:",
+                    error,
+                );
+            }
+        };
+
         const connect = () => {
             if (disposed) return;
             setStatus("connecting");
@@ -62,6 +88,12 @@ export function useActivityStream(
             };
             source.addEventListener("ready", markLive);
             source.addEventListener("activity", handleActivity);
+            source.addEventListener("catch-up", handleCatchUp);
+            // The server ends every stream after a while to check access again
+            source.addEventListener("renew", () => {
+                source?.close();
+                connect();
+            });
             source.addEventListener("revoked", () => {
                 disposed = true;
                 source?.close();

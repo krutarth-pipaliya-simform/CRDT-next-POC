@@ -3,12 +3,16 @@
 import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
+import { sniffAttachment } from "@/features/chat/lib/sniff-attachment";
 import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
 import { deleteUpload, saveUpload } from "@/lib/upload-storage";
 
-const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
-const MAX_SIZE = 5 * 1024 * 1024; // 5 MB
+import {
+    findPictureProblem,
+    PICTURE_EXTENSIONS,
+    PICTURE_NOT_AN_IMAGE,
+} from "../lib/picture-rules";
 
 export type UploadProfilePictureResult =
     | {
@@ -52,23 +56,27 @@ export async function uploadProfilePicture(
         return { success: false, error: "No file provided", code: "NO_FILE" };
     }
 
-    if (!ALLOWED_TYPES.includes(file.type)) {
-        return {
-            success: false,
-            error: "Invalid file type. Only JPEG, PNG, and WebP are allowed.",
-            code: "INVALID_TYPE",
-        };
-    }
-
-    if (file.size > MAX_SIZE) {
-        return {
-            success: false,
-            error: "File size exceeds 5MB limit",
-            code: "FILE_TOO_LARGE",
-        };
+    const problem = findPictureProblem(file);
+    if (problem) {
+        return { success: false, ...problem };
     }
 
     try {
+        // The browser takes the type from the file name, so any file renamed
+        // to .png claims to be one. Only the bytes say what it is, and they
+        // also pick the stored extension: a JPEG named .png is still a JPEG.
+        const buffer = Buffer.from(await file.arrayBuffer());
+        const extension = Object.values(PICTURE_EXTENSIONS).find((signature) =>
+            sniffAttachment(buffer, signature),
+        );
+        if (!extension) {
+            return {
+                success: false,
+                error: PICTURE_NOT_AN_IMAGE,
+                code: "INVALID_CONTENT",
+            };
+        }
+
         // Fetch current user to get old image URL
         const user = await db.user.findUnique({
             where: { id: session.user.id },
@@ -76,8 +84,6 @@ export async function uploadProfilePicture(
         });
         const oldImageUrl = user?.image || null;
 
-        const buffer = Buffer.from(await file.arrayBuffer());
-        const extension = file.type.split("/")[1];
         const filename = `${session.user.id}-${Date.now()}.${extension}`;
 
         // Upload the new profile picture

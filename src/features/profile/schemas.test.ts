@@ -5,6 +5,13 @@ import {
 } from "@/features/profile/schemas";
 
 describe("updateProfileSchema", () => {
+    it("trims the name and refuses one made of spaces", () => {
+        expect(updateProfileSchema.parse({ name: " Ada " }).name).toBe("Ada");
+        expect(updateProfileSchema.safeParse({ name: "    " }).success).toBe(
+            false,
+        );
+    });
+
     it("allows omitting the name and bounds it otherwise", () => {
         expect(updateProfileSchema.safeParse({}).success).toBe(true);
         expect(updateProfileSchema.safeParse({ name: "A" }).success).toBe(

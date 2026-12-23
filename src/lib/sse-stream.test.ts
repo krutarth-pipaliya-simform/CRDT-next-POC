@@ -76,6 +76,20 @@ describe("createSseResponse", () => {
         expect(onHeartbeat).toHaveBeenCalledTimes(1);
     });
 
+    it("ends with a renew frame at its maximum age", async () => {
+        const { reader, unsubscribe } = open({
+            heartbeatMs: 10_000_000,
+            maxAgeMs: 5000,
+        });
+        await readChunk(reader);
+        jest.advanceTimersByTime(4999);
+        expect(unsubscribe).not.toHaveBeenCalled();
+        jest.advanceTimersByTime(1);
+        expect(await readChunk(reader)).toBe(formatSseEvent("renew", {}));
+        expect(await readChunk(reader)).toBeNull();
+        expect(unsubscribe).toHaveBeenCalledTimes(1);
+    });
+
     it("tears down once when the request aborts", async () => {
         const onHeartbeat = jest.fn();
         const { reader, controller, unsubscribe } = open({ onHeartbeat });
@@ -156,5 +170,65 @@ describe("createSseResponse", () => {
             },
         });
         expect(unsubscribe).toHaveBeenCalledTimes(1);
+    });
+
+    describe("catchUp", () => {
+        beforeEach(() => jest.spyOn(console, "error").mockImplementation());
+        afterEach(() => jest.restoreAllMocks());
+
+        it("sends the snapshot first and holds live frames until it is sent", async () => {
+            let finishRead = () => {};
+            const read = new Promise<void>((resolve) => {
+                finishRead = resolve;
+            });
+            const { reader, channel } = open({
+                catchUp: async (direct) => {
+                    await read;
+                    direct.send("snapshot", { ids: ["n1"] });
+                },
+            });
+            expect(await readChunk(reader)).toMatch(/^event: ready/);
+
+            channel().send("notification", { id: "n2" });
+            finishRead();
+
+            expect(await readChunk(reader)).toBe(
+                formatSseEvent("snapshot", { ids: ["n1"] }),
+            );
+            expect(await readChunk(reader)).toBe(
+                formatSseEvent("notification", { id: "n2" }),
+            );
+            channel().send("notification", { id: "n3" });
+            expect(await readChunk(reader)).toBe(
+                formatSseEvent("notification", { id: "n3" }),
+            );
+        });
+
+        it("closes the stream when the read fails, so the client asks again", async () => {
+            const { reader, unsubscribe } = open({
+                catchUp: () => Promise.reject(new Error("db down")),
+            });
+            expect(await readChunk(reader)).toMatch(/^event: ready/);
+            expect(await readChunk(reader)).toBeNull();
+            expect(unsubscribe).toHaveBeenCalledTimes(1);
+        });
+
+        it("writes nothing when the client left during the read", async () => {
+            let finishRead = () => {};
+            const read = new Promise<void>((resolve) => {
+                finishRead = resolve;
+            });
+            const { reader, controller, channel } = open({
+                catchUp: async (direct) => {
+                    await read;
+                    direct.send("snapshot", {});
+                },
+            });
+            await readChunk(reader);
+            channel().send("notification", {});
+            controller.abort();
+            finishRead();
+            expect(await readChunk(reader)).toBeNull();
+        });
     });
 });
