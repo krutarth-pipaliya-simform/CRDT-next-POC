@@ -58,7 +58,7 @@ export async function moveTaskAction(input: unknown): Promise<MoveTaskResult> {
             data: {
                 status,
                 position,
-                completedAt: completedAtFor(status, task.completedAt),
+                completedAt: completedAtFor(status, task),
             },
             include: {
                 assignee: {

@@ -260,7 +260,7 @@ All TypeScript/React source files MUST strictly follow these ordering and naming
 ### Kanban Columns (Binding)
 
 - **`COLUMN_ORDER` Is the Board**: Backlog, To Do, In Progress, Review, Completed. Status labels, select options, pills and chart ordering read from `TASK_STATUS_LABELS` / `COLUMN_ORDER` (`src/features/task/types.ts`); `DONE` is the completion state that notifications and analytics key on.
-- **`completedAt` Follows `status`**: every write that sets `Task.status` also sets `completedAt: completedAtFor(status, previousCompletedAt)` (`src/features/task/lib/completed-at.ts`), including seeds. Date completions by it, never by `updatedAt`.
+- **`completedAt` Follows `status`**: every write that sets `Task.status` also sets `completedAt: completedAtFor(status, previousRow)` (`src/features/task/lib/completed-at.ts`), including seeds. Date completions by it, never by `updatedAt`.
 
 ### Local Testing
 
