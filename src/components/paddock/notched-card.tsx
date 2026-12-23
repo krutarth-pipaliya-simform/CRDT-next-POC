@@ -44,7 +44,9 @@ const TAB_TONE: Record<NotchedCardTone, string> = {
 /**
  * Paddock's card: a clipped corner instead of a shadow. The bottom notch
  * leaves 28px at the lower left; the top notch drops 18px at the upper left.
- * Body padding reserves that space so content never runs into the cut.
+ * Body padding reserves that space so content never runs into the cut. A
+ * `bodyClassName` that sets padding replaces it, so with the bottom notch it
+ * must keep a bottom padding clear of the 28px (`pb-12` or more, never `p-6`).
  */
 export function NotchedCard({
     children,
