@@ -24,14 +24,16 @@ describe("TaskCard due date", () => {
             setTimeZone(zone);
             // Local noon on Dec 22, then on Dec 23.
             jest.useFakeTimers({ now: new Date(2026, 11, 22, 12) });
-            const { unmount } = render(<TaskCard task={task} />);
+            const { unmount } = render(
+                <TaskCard currentUserId="u1" task={task} />,
+            );
             expect(screen.getByTitle("Due")).toHaveTextContent(
                 "Due Dec 22, 2026",
             );
             unmount();
 
             jest.setSystemTime(new Date(2026, 11, 23, 12));
-            render(<TaskCard task={task} />);
+            render(<TaskCard currentUserId="u1" task={task} />);
             expect(screen.getByTitle("Overdue")).toHaveTextContent(
                 "Overdue Dec 22, 2026",
             );
@@ -40,13 +42,17 @@ describe("TaskCard due date", () => {
 
     it("never marks a finished task overdue", () => {
         jest.useFakeTimers({ now: new Date("2027-01-15T12:00:00.000Z") });
-        render(<TaskCard task={{ ...task, status: "DONE" }} />);
+        render(
+            <TaskCard currentUserId="u1" task={{ ...task, status: "DONE" }} />,
+        );
         expect(screen.getByTitle("Due")).toBeInTheDocument();
     });
 
     it("leaves overdue out of the server HTML, which cannot know the zone", () => {
         jest.useFakeTimers({ now: new Date("2027-01-15T12:00:00.000Z") });
-        const html = renderToString(<TaskCard task={task} />);
+        const html = renderToString(
+            <TaskCard currentUserId="u1" task={task} />,
+        );
         expect(html).toContain("Dec 22, 2026");
         expect(html).not.toContain("Overdue");
     });

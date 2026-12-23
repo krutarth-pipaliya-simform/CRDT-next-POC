@@ -98,6 +98,7 @@ describe("creates nothing", () => {
     it.each([
         ["no JSON", "nope"],
         ["no title", { ...TASK, title: " " }],
+        ["a day that does not exist", { ...TASK, dueDate: "2026-02-30" }],
         ["no key", { ...TASK, clientKey: undefined }],
         ["a key that is not a UUID", { ...TASK, clientKey: "1" }],
     ])("for %s", async (_name, body) => {

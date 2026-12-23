@@ -39,7 +39,7 @@ import {
 
 export interface CreateTaskDialogProps {
     workspaceId: string;
-    /** Whose offline outbox keeps the task when there is no connection. */
+    /** Who writes the task; their offline outbox keeps it without a connection. */
     currentUserId: string;
     members: MemberOption[];
     open: boolean;
@@ -47,15 +47,6 @@ export interface CreateTaskDialogProps {
     defaultStatus?: TaskStatus;
     onTaskCreated?: (task: TaskWithAssignee) => void;
 }
-
-/** Handed back after a failure: React empties the form after every submit. */
-interface TypedFields {
-    title: string;
-    description: string;
-    dueDate: string;
-}
-
-const NOTHING_TYPED: TypedFields = { title: "", description: "", dueDate: "" };
 
 type SubmitResult =
     | { status: "created"; task: TaskWithAssignee }
@@ -73,7 +64,7 @@ async function submitTask(
 ): Promise<SubmitResult> {
     if (navigator.onLine) {
         try {
-            const result = await createTaskAction(input);
+            const result = await createTaskAction({ ...input, userId });
             return result.success
                 ? { status: "created", task: result.data }
                 : { status: "error", error: result.error };
@@ -107,15 +98,26 @@ function textField(formData: FormData, name: string): string {
     return typeof value === "string" ? value : "";
 }
 
-export function CreateTaskDialog({
+interface CreateTaskFormProps extends Omit<
+    CreateTaskDialogProps,
+    "open" | "onOpenChange"
+> {
+    defaultStatus: TaskStatus;
+    onClose: () => void;
+    /** A request is running; closing now would lose its answer. */
+    onBusyChange: (isBusy: boolean) => void;
+}
+
+/** Mounted while the dialog is open, so closing it clears everything typed. */
+function CreateTaskForm({
     workspaceId,
     currentUserId,
     members,
-    open,
-    onOpenChange,
-    defaultStatus = "TODO",
+    defaultStatus,
     onTaskCreated,
-}: CreateTaskDialogProps) {
+    onClose,
+    onBusyChange,
+}: CreateTaskFormProps) {
     const [selectedAssignee, setSelectedAssignee] = useState<string | null>(
         null,
     );
@@ -126,17 +128,11 @@ export function CreateTaskDialog({
     );
 
     const [state, formAction, isPending] = useActionState(
-        async (
-            prev: { error: string | null; key: number; typed: TypedFields },
-            formData: FormData,
-        ) => {
-            const typed: TypedFields = {
+        async (_previous: { error: string | null }, formData: FormData) => {
+            const input = {
                 title: textField(formData, "title"),
                 description: textField(formData, "description"),
                 dueDate: textField(formData, "dueDate"),
-            };
-            const input = {
-                ...typed,
                 workspaceId,
                 status,
                 priority,
@@ -151,15 +147,14 @@ export function CreateTaskDialog({
                     clientKey: createUuid(),
                 };
             }
+            onBusyChange(true);
             const result = await submitTask(currentUserId, {
                 ...input,
                 clientKey: attemptRef.current.clientKey,
             });
-            if (result.status === "error") {
-                return { error: result.error, key: prev.key, typed };
-            }
+            onBusyChange(false);
+            if (result.status === "error") return { error: result.error };
 
-            attemptRef.current = null;
             if (result.status === "created") {
                 onTaskCreated?.(result.task);
             } else {
@@ -167,127 +162,141 @@ export function CreateTaskDialog({
                     description: "It will be created when you are back online.",
                 });
             }
-            setSelectedAssignee(null);
-            setPriority("MEDIUM");
-            setStatus(defaultStatus);
-
-            startTransition(() => {
-                onOpenChange(false);
-            });
-
-            return { error: null, key: prev.key + 1, typed: NOTHING_TYPED };
+            startTransition(onClose);
+            return { error: null };
         },
-        { error: null, key: 0, typed: NOTHING_TYPED },
+        { error: null },
     );
 
-    function handleClose() {
-        if (isPending) return;
-        onOpenChange(false);
-    }
+    return (
+        // Not `action`: React resets a form after an action, which would
+        // drop the text and show the first option of every select.
+        <form
+            onSubmit={(event) => {
+                event.preventDefault();
+                if (isPending) return;
+                const formData = new FormData(event.currentTarget);
+                startTransition(() => formAction(formData));
+            }}
+            className="flex flex-col"
+        >
+            {state.error && <TaskFormError message={state.error} />}
+
+            <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 sm:grid-cols-2">
+                <PaddockInput
+                    id="task-title"
+                    name="title"
+                    label="Task title"
+                    placeholder="e.g. Implement real-time notifications"
+                    required
+                    data-autofocus
+                    maxLength={200}
+                    wrapperClassName="sm:col-span-2"
+                />
+
+                <PaddockTextarea
+                    id="task-description"
+                    name="description"
+                    label="Description"
+                    rows={3}
+                    placeholder="Add context, details, or checklist..."
+                    maxLength={2000}
+                    wrapperClassName="sm:col-span-2"
+                />
+
+                <PaddockSelect
+                    id="task-status"
+                    label="Column"
+                    options={TASK_STATUS_OPTIONS}
+                    value={status}
+                    onChange={(e) => {
+                        const parsed = taskStatusSchema.safeParse(
+                            e.target.value,
+                        );
+                        if (parsed.success) setStatus(parsed.data);
+                    }}
+                />
+
+                <PaddockSelect
+                    id="task-priority"
+                    label="Priority"
+                    options={TASK_PRIORITY_OPTIONS}
+                    value={priority}
+                    onChange={(e) => {
+                        const parsed = taskPrioritySchema.safeParse(
+                            e.target.value,
+                        );
+                        if (parsed.success) setPriority(parsed.data);
+                    }}
+                />
+
+                <TaskField htmlFor="task-assignee" label="Assignee">
+                    <AssigneePicker
+                        id="task-assignee"
+                        members={members}
+                        selectedMemberId={selectedAssignee}
+                        onChange={setSelectedAssignee}
+                    />
+                </TaskField>
+
+                <PaddockInput
+                    id="task-due-date"
+                    name="dueDate"
+                    type="date"
+                    label="Due date"
+                    min={DUE_DATE_MIN}
+                    max={DUE_DATE_MAX}
+                    className="cursor-pointer"
+                />
+            </div>
+
+            {/* Actions */}
+            <div className="mt-6 flex flex-wrap items-center justify-end gap-2.5 border-t border-paddock-rule pt-4.5">
+                <PaddockButton
+                    variant="outline"
+                    voice="plain"
+                    onClick={onClose}
+                    disabled={isPending}
+                >
+                    Cancel
+                </PaddockButton>
+                <PaddockButton
+                    type="submit"
+                    variant="primary"
+                    disabled={isPending}
+                >
+                    {isPending ? "Creating…" : "Create task"}
+                </PaddockButton>
+            </div>
+        </form>
+    );
+}
+
+export function CreateTaskDialog({
+    open,
+    onOpenChange,
+    defaultStatus = "TODO",
+    ...formProps
+}: CreateTaskDialogProps) {
+    const isBusyRef = useRef(false);
 
     return (
         <PaddockDialog
             open={open}
-            onClose={handleClose}
+            onClose={() => {
+                if (!isBusyRef.current) onOpenChange(false);
+            }}
             titleSerif="New"
             titleHeavy="task"
         >
-            <form action={formAction} className="flex flex-col">
-                {state.error && <TaskFormError message={state.error} />}
-
-                <div
-                    key={state.key}
-                    className="grid grid-cols-1 gap-x-4 gap-y-3.5 sm:grid-cols-2"
-                >
-                    <PaddockInput
-                        id="task-title"
-                        name="title"
-                        defaultValue={state.typed.title}
-                        label="Task title"
-                        placeholder="e.g. Implement real-time notifications"
-                        required
-                        data-autofocus
-                        maxLength={200}
-                        wrapperClassName="sm:col-span-2"
-                    />
-
-                    <PaddockTextarea
-                        id="task-description"
-                        name="description"
-                        defaultValue={state.typed.description}
-                        label="Description"
-                        rows={3}
-                        placeholder="Add context, details, or checklist..."
-                        maxLength={2000}
-                        wrapperClassName="sm:col-span-2"
-                    />
-
-                    <PaddockSelect
-                        id="task-status"
-                        label="Column"
-                        options={TASK_STATUS_OPTIONS}
-                        value={status}
-                        onChange={(e) => {
-                            const parsed = taskStatusSchema.safeParse(
-                                e.target.value,
-                            );
-                            if (parsed.success) setStatus(parsed.data);
-                        }}
-                    />
-
-                    <PaddockSelect
-                        id="task-priority"
-                        label="Priority"
-                        options={TASK_PRIORITY_OPTIONS}
-                        value={priority}
-                        onChange={(e) => {
-                            const parsed = taskPrioritySchema.safeParse(
-                                e.target.value,
-                            );
-                            if (parsed.success) setPriority(parsed.data);
-                        }}
-                    />
-
-                    <TaskField htmlFor="task-assignee" label="Assignee">
-                        <AssigneePicker
-                            id="task-assignee"
-                            members={members}
-                            selectedMemberId={selectedAssignee}
-                            onChange={setSelectedAssignee}
-                        />
-                    </TaskField>
-
-                    <PaddockInput
-                        id="task-due-date"
-                        name="dueDate"
-                        defaultValue={state.typed.dueDate}
-                        type="date"
-                        label="Due date"
-                        min={DUE_DATE_MIN}
-                        max={DUE_DATE_MAX}
-                        className="cursor-pointer"
-                    />
-                </div>
-
-                {/* Actions */}
-                <div className="mt-6 flex flex-wrap items-center justify-end gap-2.5 border-t border-paddock-rule pt-4.5">
-                    <PaddockButton
-                        variant="outline"
-                        voice="plain"
-                        onClick={handleClose}
-                        disabled={isPending}
-                    >
-                        Cancel
-                    </PaddockButton>
-                    <PaddockButton
-                        type="submit"
-                        variant="primary"
-                        disabled={isPending}
-                    >
-                        {isPending ? "Creating…" : "Create task"}
-                    </PaddockButton>
-                </div>
-            </form>
+            <CreateTaskForm
+                {...formProps}
+                defaultStatus={defaultStatus}
+                onClose={() => onOpenChange(false)}
+                onBusyChange={(isBusy) => {
+                    isBusyRef.current = isBusy;
+                }}
+            />
         </PaddockDialog>
     );
 }

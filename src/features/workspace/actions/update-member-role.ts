@@ -10,6 +10,7 @@ import {
     CONFLICT_ERROR,
     isSerializationConflict,
 } from "@/features/workspace/lib/serialization-conflict";
+import { boardBus } from "@/lib/board-bus";
 import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
 import { grantsMoreAccess, updateMemberRoleSchema } from "@/schemas/workspace";
@@ -58,6 +59,7 @@ export async function updateMemberRoleAction(
     }
 
     const callerId = session.user.id;
+    let changedUserId: string | null;
     try {
         // Serializable, with the caller's admin row re-read inside: two
         // admins demoting each other at once would otherwise both pass their
@@ -80,23 +82,24 @@ export async function updateMemberRoleAction(
                 }
                 if (member.userId === callerId) return "self" as const;
 
-                if (member.role !== role) {
-                    if (grantsMoreAccess(member.role, role)) {
-                        await revokeInvitationsAbove(tx, workspaceId, role);
-                    }
-                    await tx.workspaceMember.update({
-                        where: { id: memberId },
-                        data: { role },
-                    });
+                if (member.role === role) return { changedUserId: null };
+
+                if (grantsMoreAccess(member.role, role)) {
+                    await revokeInvitationsAbove(tx, workspaceId, role);
                 }
-                return "ok" as const;
+                await tx.workspaceMember.update({
+                    where: { id: memberId },
+                    data: { role },
+                });
+                return { changedUserId: member.userId };
             },
             { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
         );
 
-        if (outcome !== "ok") {
+        if (typeof outcome === "string") {
             return { success: false, error: OUTCOME_ERRORS[outcome] };
         }
+        ({ changedUserId } = outcome);
     } catch (error) {
         if (isSerializationConflict(error)) {
             return { success: false, error: CONFLICT_ERROR };
@@ -104,6 +107,9 @@ export async function updateMemberRoleAction(
         reportError("Update member role error:", error, { workspaceId });
         return { success: false, error: "Failed to change the role" };
     }
+
+    // Their open board then shows or hides what they may do.
+    if (changedUserId) boardBus.publish(workspaceId, { roleOf: changedUserId });
 
     revalidatePath(`/${workspaceId}`, "layout");
     revalidatePath("/dashboard", "layout");

@@ -1,15 +1,20 @@
 "use server";
 
+import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
 import { forgetActivity } from "@/features/activity/lib/record-activity";
 import { auth } from "@/features/auth/lib/auth";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
+import { boardBus } from "@/lib/board-bus";
 import { db } from "@/lib/db";
+import { reportError } from "@/lib/report-error";
 import { deleteTaskSchema } from "@/schemas/task";
 
-export type DeleteTaskResult =
-    { success: true } | { success: false; error: string };
+import { withBoardLock } from "../lib/board-lock";
+import { TASK_GONE, TASK_OTHER_USER, type TaskWriteFailure } from "../types";
+
+export type DeleteTaskResult = { success: true } | TaskWriteFailure;
 
 export async function deleteTaskAction(
     input: unknown,
@@ -30,6 +35,8 @@ export async function deleteTaskAction(
         };
     }
 
+    if (validated.data.userId !== session.user.id) return TASK_OTHER_USER;
+
     const { taskId } = validated.data;
 
     const task = await db.task.findUnique({
@@ -38,7 +45,7 @@ export async function deleteTaskAction(
     });
 
     if (!task) {
-        return { success: false, error: "Task not found" };
+        return TASK_GONE;
     }
 
     const role = await getWorkspaceRole(task.workspaceId);
@@ -50,14 +57,30 @@ export async function deleteTaskAction(
     }
 
     try {
-        await db.$transaction([
-            forgetActivity(task.workspaceId, taskId),
-            db.task.delete({ where: { id: taskId } }),
-        ]);
+        // Under the lock, so no other write is between reading the task and
+        // saving it: that one then finds it gone instead of failing.
+        await withBoardLock(task.workspaceId, async (tx) => {
+            await forgetActivity(task.workspaceId, taskId, tx);
+            await tx.task.delete({ where: { id: taskId } });
+        });
 
+        boardBus.publish(task.workspaceId, { taskId });
         revalidatePath(`/${task.workspaceId}/tasks`);
         return { success: true };
-    } catch {
-        return { success: false, error: "Failed to delete task" };
+    } catch (error) {
+        // Someone else deleted it between the read and the write.
+        if (
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === "P2025"
+        ) {
+            return TASK_GONE;
+        }
+        reportError("[task] delete failed", error, {
+            workspaceId: task.workspaceId,
+        });
+        return {
+            success: false,
+            error: "The task was not deleted because of a server problem. Try again in a moment.",
+        };
     }
 }

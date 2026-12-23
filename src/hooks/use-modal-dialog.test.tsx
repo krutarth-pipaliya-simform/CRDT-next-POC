@@ -88,4 +88,15 @@ describe("useModalDialog", () => {
         fireEvent.click(screen.getByTestId("dialog"));
         expect(onRequestClose).toHaveBeenCalledTimes(1);
     });
+
+    it("shows itself again when the browser closed it but its owner did not", () => {
+        jest.useFakeTimers();
+        render(<Harness open onRequestClose={jest.fn()} />);
+        const dialog = screen.getByTestId("dialog");
+        dialog.removeAttribute("open");
+        fireEvent(dialog, new Event("close"));
+        jest.runAllTimers();
+        expect(dialog).toHaveAttribute("open");
+        jest.useRealTimers();
+    });
 });

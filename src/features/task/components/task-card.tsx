@@ -15,15 +15,22 @@ import { PriorityBadge } from "./priority-badge";
 
 export interface TaskCardProps {
     task: TaskWithAssignee;
+    /** Who the page was opened as; a save is refused for anyone else. */
+    currentUserId: string;
     canEdit?: boolean;
     onOpenDetail?: (task: TaskWithAssignee) => void;
+    onTaskUpdated?: (task: TaskWithAssignee) => void;
+    onTaskDeleted?: (taskId: string) => void;
     isOverlay?: boolean;
 }
 
 export function TaskCard({
     task,
+    currentUserId,
     canEdit = false,
     onOpenDetail,
+    onTaskUpdated,
+    onTaskDeleted,
     isOverlay = false,
 }: TaskCardProps) {
     const today = useViewerToday();
@@ -148,7 +155,10 @@ export function TaskCard({
                 <PriorityBadge
                     taskId={task.id}
                     priority={task.priority}
+                    currentUserId={currentUserId}
                     canEdit={canEdit}
+                    onTaskUpdated={onTaskUpdated}
+                    onTaskDeleted={onTaskDeleted}
                 />
                 {formattedDueDate && (
                     <>

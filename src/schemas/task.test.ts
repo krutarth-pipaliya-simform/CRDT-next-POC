@@ -67,7 +67,7 @@ describe("due dates", () => {
                 dueDate,
             }),
         update: (dueDate: unknown) =>
-            updateTaskSchema.safeParse({ taskId: "t1", dueDate }),
+            updateTaskSchema.safeParse({ taskId: "t1", userId: "u1", dueDate }),
     };
 
     it.each(["create", "update"] as const)(
@@ -114,6 +114,7 @@ describe("task mutation schemas", () => {
         expect(
             updateTaskSchema.safeParse({
                 taskId: "t1",
+                userId: "u1",
                 assigneeId: null,
                 dueDate: null,
             }).success,
@@ -125,6 +126,7 @@ describe("task mutation schemas", () => {
         expect(
             moveTaskSchema.safeParse({
                 taskId: "t1",
+                userId: "u1",
                 status: "DONE",
                 position: "1",
             }).success,
@@ -132,6 +134,7 @@ describe("task mutation schemas", () => {
         expect(
             moveTaskSchema.safeParse({
                 taskId: "t1",
+                userId: "u1",
                 status: "DONE",
                 position: 1.5,
             }).success,
@@ -140,10 +143,15 @@ describe("task mutation schemas", () => {
 
     it("validates priority and delete payloads", () => {
         expect(
-            setTaskPrioritySchema.safeParse({ taskId: "t1", priority: "HIGH" })
-                .success,
+            setTaskPrioritySchema.safeParse({
+                taskId: "t1",
+                userId: "u1",
+                priority: "HIGH",
+            }).success,
         ).toBe(true);
-        expect(deleteTaskSchema.safeParse({ taskId: "" }).success).toBe(false);
+        expect(
+            deleteTaskSchema.safeParse({ taskId: "", userId: "u1" }).success,
+        ).toBe(false);
     });
 });
 
@@ -164,8 +172,11 @@ describe("text PostgreSQL cannot store", () => {
         "is refused in an updated %s",
         (field) => {
             expect(
-                updateTaskSchema.safeParse({ taskId: "t1", [field]: "a\0b" })
-                    .success,
+                updateTaskSchema.safeParse({
+                    taskId: "t1",
+                    userId: "u1",
+                    [field]: "a\0b",
+                }).success,
             ).toBe(false);
         },
     );

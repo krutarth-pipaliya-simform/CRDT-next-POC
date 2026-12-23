@@ -86,6 +86,54 @@ test.describe("Signing out", () => {
         await expect(page).toHaveURL(/\/dashboard/);
     });
 
+    test("the next person does not land on the previous one's page", async ({
+        page,
+    }) => {
+        const workspace = await db.workspace.create({
+            data: {
+                name: "Private To One",
+                members: { create: { userId, role: "ADMIN" } },
+            },
+        });
+        const nextEmail = `next_${Date.now()}@example.com`;
+        const next = await db.user.create({
+            data: {
+                name: "Next Person",
+                email: nextEmail,
+                password: await bcrypt.hash(PASSWORD, 10),
+                emailVerified: new Date(),
+            },
+        });
+
+        await signIn(page);
+        await page.goto(`/${workspace.id}/tasks`);
+        await signOut(page);
+        await page.goBack();
+        await expect(page).toHaveURL(/\/login\?callbackUrl=.+tasks/);
+
+        await page.getByLabel("Email").fill(nextEmail);
+        await page.getByLabel("Password").fill(PASSWORD);
+        await page
+            .getByRole("button", { name: "Sign in", exact: true })
+            .click();
+        await expect(page).toHaveURL(/\/dashboard$/, { timeout: 15000 });
+
+        // The owner still gets back to it.
+        await signOut(page);
+        await page.goto(`/${workspace.id}/tasks`);
+        await page.getByLabel("Email").fill(email);
+        await page.getByLabel("Password").fill(PASSWORD);
+        await page
+            .getByRole("button", { name: "Sign in", exact: true })
+            .click();
+        await expect(page).toHaveURL(new RegExp(`/${workspace.id}/tasks$`), {
+            timeout: 15000,
+        });
+
+        await db.workspace.deleteMany({ where: { id: workspace.id } });
+        await db.user.deleteMany({ where: { id: next.id } });
+    });
+
     test("signs out the other tabs too", async ({ page, context }) => {
         await signIn(page);
         const otherTab = await context.newPage();

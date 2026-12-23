@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { DUE_DATE_ERROR, parseDueDate } from "@/lib/due-date";
+import { pageUserIdSchema } from "./page-user";
 
 export const taskStatusSchema = z.enum([
     "BACKLOG",
@@ -14,6 +15,14 @@ export type TaskStatusValue = z.infer<typeof taskStatusSchema>;
 export const taskPrioritySchema = z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]);
 export type TaskPriorityValue = z.infer<typeof taskPrioritySchema>;
 
+/** A calendar day (`YYYY-MM-DD`), or blank for no due date. */
+const dueDateSchema = z
+    .string()
+    .trim()
+    .refine((value) => value === "" || parseDueDate(value) !== null, {
+        message: DUE_DATE_ERROR,
+    });
+
 /**
  * PostgreSQL text cannot hold a NUL character, so one would fail on every
  * write; say so before it gets there.
@@ -23,13 +32,6 @@ function storableText() {
         message: "Remove the unsupported character from the text",
     });
 }
-/** A calendar day (`YYYY-MM-DD`), or blank for no due date. */
-const dueDateSchema = z
-    .string()
-    .trim()
-    .refine((value) => value === "" || parseDueDate(value) !== null, {
-        message: DUE_DATE_ERROR,
-    });
 
 export const createTaskSchema = z.object({
     workspaceId: storableText().min(1, "Workspace ID is required"),
@@ -50,14 +52,20 @@ export const createTaskSchema = z.object({
     clientKey: z.uuid("Invalid client key").optional(),
 });
 
+/** A new task from an open page. */
+export const createTaskFromPageSchema = createTaskSchema.extend({
+    userId: pageUserIdSchema,
+});
+
 /** Body of `POST /api/sync/tasks`: one task from the offline outbox. */
 export const syncTaskSchema = createTaskSchema.extend({
     clientKey: z.uuid("Invalid client key"),
-    /** Who wrote the task; refused when someone else is signed in now. */
-    userId: z.string().min(1, "User ID is required"),
+    /** Who wrote the task. */
+    userId: pageUserIdSchema,
 });
 
 export const updateTaskSchema = z.object({
+    userId: pageUserIdSchema,
     taskId: z.string().min(1, "Task ID is required"),
     title: storableText()
         .trim()
@@ -74,21 +82,78 @@ export const updateTaskSchema = z.object({
     assigneeId: storableText().nullable().optional(),
     dueDate: dueDateSchema.nullable().optional(),
     position: z.number().optional(),
+    /**
+     * The changed fields as the form first read them. A field someone else
+     * changed since is refused instead of overwritten.
+     */
+    base: z
+        .object({
+            title: storableText(),
+            description: storableText(),
+            status: taskStatusSchema,
+            priority: taskPrioritySchema,
+            assigneeId: storableText(),
+            dueDate: z.string(),
+        })
+        .partial()
+        .optional(),
 });
 
 export const moveTaskSchema = z.object({
+    userId: pageUserIdSchema,
     taskId: z.string().min(1, "Task ID is required"),
     status: taskStatusSchema,
     position: z.number(),
 });
 
 export const setTaskPrioritySchema = z.object({
+    userId: pageUserIdSchema,
     taskId: z.string().min(1, "Task ID is required"),
     priority: taskPrioritySchema,
 });
 
 export const deleteTaskSchema = z.object({
+    userId: pageUserIdSchema,
     taskId: z.string().min(1, "Task ID is required"),
+});
+
+/** A task in a frame of the board's live stream (dates arrive as text). */
+const boardFrameTaskSchema = z.object({
+    id: z.string().min(1),
+    title: z.string(),
+    description: z.string().nullable(),
+    status: taskStatusSchema,
+    priority: taskPrioritySchema,
+    position: z.number(),
+    dueDate: z.coerce.date().nullable(),
+    completedAt: z.coerce.date().nullable(),
+    assigneeId: z.string().nullable(),
+    workspaceId: z.string().min(1),
+    clientKey: z.string().nullable(),
+    createdAt: z.coerce.date(),
+    updatedAt: z.coerce.date(),
+    assignee: z
+        .object({
+            id: z.string(),
+            userId: z.string(),
+            user: z.object({
+                id: z.string(),
+                name: z.string(),
+                image: z.string().nullable(),
+            }),
+        })
+        .nullable(),
+});
+
+/** The whole board, sent whenever the stream (re)opens. */
+export const boardFrameSchema = z.object({
+    tasks: z.array(boardFrameTaskSchema),
+});
+
+/** Tasks that changed, and the ids of those that no longer exist. */
+export const boardChangesFrameSchema = z.object({
+    tasks: z.array(boardFrameTaskSchema),
+    removedIds: z.array(z.string()),
 });
 
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;

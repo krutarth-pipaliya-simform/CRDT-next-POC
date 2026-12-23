@@ -1,4 +1,4 @@
-import type { ActivityKind } from "@prisma/client";
+import type { ActivityKind, Prisma } from "@prisma/client";
 
 import { activityBus } from "@/lib/activity-bus";
 import { db } from "@/lib/db";
@@ -51,8 +51,14 @@ export async function recordActivity(
 /**
  * The query that deletes every event about a task or document. Run it in the
  * same transaction as the delete, so a deleted title never outlives its
- * subject in the feed.
+ * subject in the feed: pass `client` inside an interactive transaction.
  */
-export function forgetActivity(workspaceId: string, targetId: string) {
-    return db.activityEvent.deleteMany({ where: { workspaceId, targetId } });
+export function forgetActivity(
+    workspaceId: string,
+    targetId: string,
+    client: Pick<Prisma.TransactionClient, "activityEvent"> = db,
+) {
+    return client.activityEvent.deleteMany({
+        where: { workspaceId, targetId },
+    });
 }

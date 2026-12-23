@@ -52,6 +52,7 @@ it("the sign-in pages check this device's subscription", async () => {
 it("the header bell checks this device's subscription", async () => {
     render(
         <NotificationStoreProvider
+            userId="u1"
             initialNotifications={[]}
             initialUnreadCount={0}
         >

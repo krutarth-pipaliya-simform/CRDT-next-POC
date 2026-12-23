@@ -4,8 +4,7 @@ import { AuthError } from "next-auth";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 
 import { signIn } from "@/features/auth/lib/auth";
-import { safeReturnPath } from "@/lib/return-path";
-import { DEFAULT_LOGIN_REDIRECT } from "@/lib/routes";
+import { afterSignInPath } from "@/lib/return-path";
 import { loginSchema } from "@/schemas/auth";
 
 export type LoginActionResult =
@@ -63,8 +62,7 @@ export async function loginAction(
     // `email` goes on as typed: `authorize` normalizes it, and the exact
     // spelling tells apart old accounts that differ only by letter case.
     const { password } = validated.data;
-    const callbackUrl =
-        safeReturnPath(formData.get("callbackUrl")) ?? DEFAULT_LOGIN_REDIRECT;
+    const callbackUrl = afterSignInPath(formData.get("callbackUrl"));
 
     try {
         await signIn("credentials", {

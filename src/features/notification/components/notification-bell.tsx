@@ -23,6 +23,18 @@ import { useNotificationStream } from "../hooks/use-notification-stream";
 import { useNotificationStore } from "../stores/notification-store-provider";
 import type { NotificationPayload } from "../types";
 
+const OTHER_USER_TOAST = "other-user";
+
+function sayOtherUser(): void {
+    toast("Someone else is logged in on this browser now", {
+        id: OTHER_USER_TOAST,
+        description:
+            "Live updates and saving from this page have stopped. Copy what you need, then reload the page.",
+        duration: Infinity,
+        closeButton: true,
+    });
+}
+
 /** Notifications the dropdown keeps listing as new ones arrive. */
 const BELL_LIST_LIMIT = 30;
 
@@ -52,10 +64,19 @@ export function NotificationBell({ muted = false }: NotificationBellProps) {
     useOutsideClick(dropdownRef, close, isOpen);
 
     const handleIncoming = useCallback(
-        (notification: NotificationPayload) => {
-            if (muted) return;
-            toast(notification.title, {
-                description: notification.body ?? undefined,
+        (incoming: NotificationPayload[]) => {
+            const [latest, ...others] = incoming;
+            if (muted || !latest) return;
+            // Several at once came while this page was hidden or offline.
+            if (others.length > 0) {
+                toast(`${incoming.length} new notifications`, {
+                    description: `Latest: ${latest.title}`,
+                    duration: 5000,
+                });
+                return;
+            }
+            toast(latest.title, {
+                description: latest.body ?? undefined,
                 duration: 5000,
             });
         },
@@ -64,7 +85,13 @@ export function NotificationBell({ muted = false }: NotificationBellProps) {
 
     // The bell is in every header, so it owns the live stream; the store it
     // feeds is shared with the activity feed.
-    useNotificationStream({ onNotification: handleIncoming });
+    useNotificationStream({
+        onNotifications: handleIncoming,
+        onOtherUser: sayOtherUser,
+    });
+
+    // The toaster outlives this page; the notice is only about this page.
+    useEffect(() => () => void toast.dismiss(OTHER_USER_TOAST), []);
 
     // It is also on every signed-in page, so it is where a push subscription
     // left behind by another account's expired session gets dropped.

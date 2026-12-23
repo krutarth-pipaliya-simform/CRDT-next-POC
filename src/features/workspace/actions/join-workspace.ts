@@ -8,6 +8,7 @@ import { recordActivity } from "@/features/activity/lib/record-activity";
 import { notify } from "@/features/notification/lib/notify";
 import { isDuplicateMembership } from "@/features/workspace/lib/duplicate-membership";
 import { hasInvitedAccess } from "@/features/workspace/lib/invited-access";
+import { boardBus } from "@/lib/board-bus";
 import { db } from "@/lib/db";
 import { personLabel } from "@/lib/person-label";
 import {
@@ -164,6 +165,9 @@ export async function joinWorkspaceAction(token: string) {
                         invitedRole,
                     );
                     if (error) return { error };
+                } else {
+                    // Their open board then offers editing.
+                    boardBus.publish(workspaceId, { roleOf: session.user.id });
                 }
                 revalidatePath(`/${workspaceId}`, "layout");
                 revalidatePath("/dashboard", "layout");
@@ -218,6 +222,8 @@ export async function joinWorkspaceAction(token: string) {
                 );
                 if (error) return { error };
             } else {
+                // A visitor's open board of a public workspace.
+                boardBus.publish(workspaceId, { roleOf: userId });
                 await notify({
                     type: "MEMBER_JOINED",
                     title: `${personLabel(session.user)} joined the workspace`,

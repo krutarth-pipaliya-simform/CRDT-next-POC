@@ -1,14 +1,17 @@
 "use server";
 
 import { auth } from "@/features/auth/lib/auth";
-import { createTaskSchema } from "@/schemas/task";
+import { createTaskFromPageSchema } from "@/schemas/task";
 
 import { createTaskForUser } from "../lib/create-task";
-import type { TaskWithAssignee } from "../types";
+import {
+    TASK_OTHER_USER,
+    type TaskWithAssignee,
+    type TaskWriteFailure,
+} from "../types";
 
 export type CreateTaskResult =
-    | { success: true; data: TaskWithAssignee }
-    | { success: false; error: string };
+    { success: true; data: TaskWithAssignee } | TaskWriteFailure;
 
 export async function createTaskAction(
     input: unknown,
@@ -21,7 +24,7 @@ export async function createTaskAction(
     const rawData =
         input instanceof FormData ? Object.fromEntries(input.entries()) : input;
 
-    const validated = createTaskSchema.safeParse(rawData);
+    const validated = createTaskFromPageSchema.safeParse(rawData);
     if (!validated.success) {
         return {
             success: false,
@@ -29,7 +32,10 @@ export async function createTaskAction(
         };
     }
 
-    const outcome = await createTaskForUser(session.user.id, validated.data);
+    const { userId, ...task } = validated.data;
+    if (userId !== session.user.id) return TASK_OTHER_USER;
+
+    const outcome = await createTaskForUser(session.user.id, task);
     return outcome.success
         ? { success: true, data: outcome.data }
         : { success: false, error: outcome.error };

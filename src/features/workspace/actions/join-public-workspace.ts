@@ -7,6 +7,7 @@ import { auth } from "@/features/auth/lib/auth";
 import { recordActivity } from "@/features/activity/lib/record-activity";
 import { notify } from "@/features/notification/lib/notify";
 import { isDuplicateMembership } from "@/features/workspace/lib/duplicate-membership";
+import { boardBus } from "@/lib/board-bus";
 import { db } from "@/lib/db";
 import { personLabel } from "@/lib/person-label";
 import { reportError } from "@/lib/report-error";
@@ -78,6 +79,8 @@ export async function joinPublicWorkspaceAction(workspaceId: string) {
         }
 
         if (joined) {
+            // A board they opened as a visitor then offers editing.
+            boardBus.publish(workspaceId, { roleOf: userId });
             await notify({
                 type: "MEMBER_JOINED",
                 title: `${personLabel(session.user)} joined the workspace`,

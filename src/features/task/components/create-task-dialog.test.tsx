@@ -90,7 +90,10 @@ it("keeps the task offline under the key the lost request carried", async () => 
         "u1",
         expect.objectContaining({ title: "Plan", workspaceId: "w1" }),
     );
-    expect(queue.mock.calls[0][1]).toEqual(action.mock.calls[0][0]);
+    expect(action).toHaveBeenCalledWith({
+        ...queue.mock.calls[0][1],
+        userId: "u1",
+    });
     expect(requestReplay).toHaveBeenCalledWith("u1");
     expect(onTaskCreated).not.toHaveBeenCalled();
 });
@@ -135,4 +138,38 @@ it("does not queue after a server error", async () => {
     expect(await screen.findByText(/server problem/)).toBeInTheDocument();
     expect(queue).not.toHaveBeenCalled();
     log.mockRestore();
+});
+
+it("keeps the chosen column and priority on show after a failure", async () => {
+    action.mockResolvedValue({ success: false, error: "Not today" });
+    setup();
+    await userEvent.selectOptions(screen.getByLabelText("Column"), "REVIEW");
+    await userEvent.selectOptions(screen.getByLabelText("Priority"), "HIGH");
+    await submit("Plan");
+    await screen.findByText("Not today");
+    expect(screen.getByLabelText("Column")).toHaveValue("REVIEW");
+    expect(screen.getByLabelText("Priority")).toHaveValue("HIGH");
+});
+
+it("opens empty after Cancel, even when the last attempt failed", async () => {
+    action.mockResolvedValue({ success: false, error: "Not today" });
+    const dialog = (open: boolean) => (
+        <CreateTaskDialog
+            workspaceId="w1"
+            currentUserId="u1"
+            members={[]}
+            open={open}
+            onOpenChange={onOpenChange}
+        />
+    );
+    const { rerender } = render(dialog(true));
+    await userEvent.selectOptions(screen.getByLabelText("Priority"), "HIGH");
+    await submit("Plan");
+    await screen.findByText("Not today");
+
+    rerender(dialog(false));
+    rerender(dialog(true));
+    expect(screen.getByLabelText("Task title")).toHaveValue("");
+    expect(screen.getByLabelText("Priority")).toHaveValue("MEDIUM");
+    expect(screen.queryByText("Not today")).not.toBeInTheDocument();
 });

@@ -4,18 +4,40 @@ import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
+import { boardBus } from "@/lib/board-bus";
 import { db } from "@/lib/db";
+import { reportError } from "@/lib/report-error";
 import { updateTaskSchema } from "@/schemas/task";
 
 import { isWorkspaceMember } from "../lib/assignee";
+import { freePosition, laterThan, withBoardLock } from "../lib/board-lock";
 import { completedAtFor } from "../lib/completed-at";
 import { notifyTaskChange } from "../lib/notify-task-change";
+import {
+    conflictingFields,
+    toTaskValues,
+    type TaskEditField,
+} from "../lib/task-edit";
 import { taskAssigneeInclude, toBoardTask } from "../lib/task-select";
-import type { TaskWithAssignee } from "../types";
+import {
+    TASK_GONE,
+    TASK_OTHER_USER,
+    type TaskWithAssignee,
+    type TaskWriteFailure,
+} from "../types";
 
 export type UpdateTaskResult =
     | { success: true; data: TaskWithAssignee }
-    | { success: false; error: string };
+    | TaskWriteFailure
+    | {
+          success: false;
+          code: "CONFLICT";
+          error: string;
+          /** The fields someone else changed since the form read them. */
+          fields: TaskEditField[];
+          /** The task as it is now. */
+          current: TaskWithAssignee;
+      };
 
 export async function updateTaskAction(
     input: unknown,
@@ -36,6 +58,8 @@ export async function updateTaskAction(
         };
     }
 
+    if (validated.data.userId !== session.user.id) return TASK_OTHER_USER;
+
     const {
         taskId,
         title,
@@ -45,21 +69,16 @@ export async function updateTaskAction(
         assigneeId,
         dueDate,
         position,
+        base,
     } = validated.data;
 
     const existing = await db.task.findUnique({
         where: { id: taskId },
-        select: {
-            id: true,
-            workspaceId: true,
-            status: true,
-            completedAt: true,
-            assignee: { select: { userId: true } },
-        },
+        select: { id: true, workspaceId: true },
     });
 
     if (!existing) {
-        return { success: false, error: "Task not found" };
+        return TASK_GONE;
     }
 
     const role = await getWorkspaceRole(existing.workspaceId);
@@ -93,40 +112,92 @@ export async function updateTaskAction(
             }
         }
 
-        const row = await db.task.update({
-            where: { id: taskId },
-            data: {
-                ...(title !== undefined ? { title } : {}),
-                ...(description !== undefined
-                    ? { description: description?.trim() || null }
-                    : {}),
-                ...(status !== undefined
-                    ? {
+        const result = await withBoardLock(existing.workspaceId, async (tx) => {
+            const before = await tx.task.findUnique({
+                where: { id: taskId },
+                include: taskAssigneeInclude,
+            });
+            if (!before) return null;
+
+            const fields = conflictingFields(toTaskValues(before), base ?? {}, {
+                title,
+                description,
+                status,
+                priority,
+                assigneeId:
+                    assignee === undefined ? undefined : (assignee ?? ""),
+                dueDate: dueDate === null ? "" : dueDate,
+            });
+            if (fields.length > 0) return { before, fields };
+
+            // In another column its place may already be taken.
+            const newPosition =
+                status !== undefined && status !== before.status
+                    ? await freePosition(tx, {
+                          workspaceId: existing.workspaceId,
+                          taskId,
                           status,
-                          completedAt: completedAtFor(status, existing),
-                      }
-                    : {}),
-                ...(priority !== undefined ? { priority } : {}),
-                ...(assignee !== undefined ? { assigneeId: assignee } : {}),
-                ...(parsedDueDate !== undefined
-                    ? { dueDate: parsedDueDate }
-                    : {}),
-                ...(position !== undefined ? { position } : {}),
-            },
-            include: taskAssigneeInclude,
+                          position: position ?? before.position,
+                      })
+                    : position;
+
+            const row = await tx.task.update({
+                where: { id: taskId },
+                data: {
+                    ...(title !== undefined ? { title } : {}),
+                    ...(description !== undefined
+                        ? { description: description?.trim() || null }
+                        : {}),
+                    ...(status !== undefined
+                        ? {
+                              status,
+                              completedAt: completedAtFor(status, before),
+                          }
+                        : {}),
+                    ...(priority !== undefined ? { priority } : {}),
+                    ...(assignee !== undefined ? { assigneeId: assignee } : {}),
+                    ...(parsedDueDate !== undefined
+                        ? { dueDate: parsedDueDate }
+                        : {}),
+                    ...(newPosition !== undefined
+                        ? { position: newPosition }
+                        : {}),
+                    ...laterThan(before),
+                },
+                include: taskAssigneeInclude,
+            });
+            return { before, row };
         });
+        if (!result) return TASK_GONE;
+        if (!result.row) {
+            return {
+                success: false,
+                code: "CONFLICT",
+                error: "Someone else changed this task while you were editing it.",
+                fields: result.fields,
+                current: toBoardTask(result.before),
+            };
+        }
+        const { before, row } = result;
         const task = toBoardTask(row);
 
+        boardBus.publish(task.workspaceId, { taskId });
         await notifyTaskChange({
             task,
-            previousStatus: existing.status,
-            previousAssigneeUserId: existing.assignee?.userId ?? null,
+            previousStatus: before.status,
+            previousAssigneeUserId: before.assignee?.userId ?? null,
             actorId: session.user.id,
         });
 
         revalidatePath(`/${existing.workspaceId}/tasks`);
         return { success: true, data: task };
-    } catch {
-        return { success: false, error: "Failed to update task" };
+    } catch (error) {
+        reportError("[task] update failed", error, {
+            workspaceId: existing.workspaceId,
+        });
+        return {
+            success: false,
+            error: "Your changes were not saved because of a server problem. Try again in a moment.",
+        };
     }
 }

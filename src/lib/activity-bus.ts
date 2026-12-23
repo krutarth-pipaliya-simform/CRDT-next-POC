@@ -4,8 +4,8 @@ import { KeyedBus } from "@/lib/keyed-bus";
 import "server-only";
 
 /**
- * Per-workspace hub behind the activity stream
- * (`/api/workspaces/[workspaceId]/activity/stream`): `recordActivity`
+ * Per-workspace hub behind the live activity
+ * (`/api/live?activity=<workspaceId>`): `recordActivity`
  * publishes each event under its workspace id.
  */
 class ActivityBus extends KeyedBus<ActivityPayload> {

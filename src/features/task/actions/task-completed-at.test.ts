@@ -21,15 +21,24 @@ jest.mock("@/features/notification/lib/notify", () => ({ notify: jest.fn() }));
 const NOW = new Date("2026-12-22T12:00:00.000Z");
 const EARLIER = new Date("2026-11-01T09:00:00.000Z");
 
-/** The row the action reads before writing. */
+const STALE = new Date("2026-10-01T09:00:00.000Z");
+
+/**
+ * The row as the action reads it under the board's lock. The first read, before
+ * the lock, sees an older version, which must not decide anything.
+ */
 function stored(status: string, completedAt: Date | null) {
-    db.task.findUnique.mockResolvedValue({
+    const row = {
         id: "t1",
         workspaceId: "w1",
         status,
         completedAt,
+        updatedAt: EARLIER,
         assignee: null,
-    });
+    };
+    db.task.findUnique
+        .mockResolvedValueOnce({ ...row, status: "DONE", completedAt: STALE })
+        .mockResolvedValue(row);
 }
 
 beforeEach(() => {
@@ -47,7 +56,12 @@ describe("completedAt on create", () => {
         ["DONE", NOW],
         ["TODO", null],
     ])("a task created in %s", async (status, completedAt) => {
-        await createTaskAction({ workspaceId: "w1", title: "T", status });
+        await createTaskAction({
+            workspaceId: "w1",
+            userId: "u1",
+            title: "T",
+            status,
+        });
         expect(db.task.create.mock.calls[0][0].data).toMatchObject({
             status,
             completedAt,
@@ -59,9 +73,13 @@ describe.each([
     [
         "move",
         (status: string) =>
-            moveTaskAction({ taskId: "t1", status, position: 1 }),
+            moveTaskAction({ taskId: "t1", userId: "u1", status, position: 1 }),
     ],
-    ["update", (status: string) => updateTaskAction({ taskId: "t1", status })],
+    [
+        "update",
+        (status: string) =>
+            updateTaskAction({ taskId: "t1", userId: "u1", status }),
+    ],
 ])("completedAt on %s", (_name, write) => {
     it.each([
         ["enters DONE", "REVIEW", null, "DONE", NOW],
@@ -74,10 +92,9 @@ describe.each([
         stored(from, before);
         await write(to);
 
-        expect(db.task.findUnique.mock.calls[0][0].select).toHaveProperty(
-            "completedAt",
-            true,
-        );
+        // The locked read must fetch the column: by name, or as a whole row.
+        const lockedRead = db.task.findUnique.mock.calls[1][0];
+        expect(lockedRead.select?.completedAt ?? !lockedRead.select).toBe(true);
         expect(db.task.update.mock.calls[0][0].data).toMatchObject({
             status: to,
             completedAt: after,
@@ -87,6 +104,6 @@ describe.each([
 
 it("leaves completedAt alone when an update does not set the status", async () => {
     stored("DONE", EARLIER);
-    await updateTaskAction({ taskId: "t1", title: "Renamed" });
+    await updateTaskAction({ taskId: "t1", userId: "u1", title: "Renamed" });
     expect(db.task.update.mock.calls[0][0].data).toEqual({ title: "Renamed" });
 });

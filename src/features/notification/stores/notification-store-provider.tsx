@@ -32,6 +32,8 @@ export function notificationSignature(
 }
 
 export interface NotificationStoreProviderProps {
+    /** Whose inbox the server rendered; null when signed out. */
+    userId: string | null;
     initialNotifications: NotificationPayload[];
     initialUnreadCount: number;
     /**
@@ -46,9 +48,12 @@ export interface NotificationStoreProviderProps {
 
 /**
  * Wraps the signed-in shell, so the header bell and a page's activity feed
- * read one store. Created once per mount from the server-rendered inbox.
+ * read one store. Created once per mount from the server-rendered inbox, and
+ * kept for that user (as `usePageUser`): a refresh after someone else logged
+ * in on this browser brings their inbox, which is ignored.
  */
 export function NotificationStoreProvider({
+    userId,
     initialNotifications,
     initialUnreadCount,
     inboxAsOf,
@@ -57,6 +62,7 @@ export function NotificationStoreProvider({
 }: NotificationStoreProviderProps) {
     const [store] = useState(() =>
         createNotificationStore({
+            userId,
             notifications: initialNotifications,
             unreadCount: initialUnreadCount,
         }),
@@ -68,6 +74,10 @@ export function NotificationStoreProvider({
     // Re-seed only when the server actually sends something different, so a
     // plain re-render never clobbers notifications marked read optimistically.
     useEffect(() => {
+        const owner = store.getState().userId;
+        if (owner === null) store.setState({ userId });
+        else if (owner !== userId) return;
+
         const signature = notificationSignature(
             initialNotifications,
             initialUnreadCount,
@@ -94,6 +104,7 @@ export function NotificationStoreProvider({
         initialNotifications,
         initialUnreadCount,
         store,
+        userId,
     ]);
 
     return (

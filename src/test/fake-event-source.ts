@@ -11,6 +11,7 @@ export class FakeEventSource {
     onopen: (() => void) | null = null;
     onerror: (() => void) | null = null;
     isClosed = false;
+    private isReady = false;
     private listeners = new Map<string, (event: { data: string }) => void>();
 
     constructor(readonly url: string) {
@@ -28,8 +29,19 @@ export class FakeEventSource {
         this.isClosed = true;
     }
 
-    /** Delivers one frame, as the server would send it. */
+    /** Delivers one frame, after the `ready` the server always sends first. */
     emit(type: string, data: unknown): void {
+        if (type !== "ready" && !this.isReady) this.ready();
+        this.deliver(type, data);
+    }
+
+    ready(userId = "u1"): void {
+        this.isReady = true;
+        this.deliver("ready", { userId, at: "2026-01-01T00:00:00.000Z" });
+    }
+
+    /** Delivers a frame as it is, whatever came before. */
+    deliver(type: string, data: unknown): void {
         this.listeners.get(type)?.({ data: JSON.stringify(data) });
     }
 }

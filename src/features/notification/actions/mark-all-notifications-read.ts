@@ -18,7 +18,7 @@ export async function markAllNotificationsReadAction(
         return { success: false, error: "Unauthorized" };
     }
 
-    const validated = markAllNotificationsReadSchema.safeParse(input ?? {});
+    const validated = markAllNotificationsReadSchema.safeParse(input);
     if (!validated.success) {
         return {
             success: false,
@@ -28,6 +28,12 @@ export async function markAllNotificationsReadAction(
 
     const recipientId = session.user.id;
     const { workspaceId } = validated.data;
+    if (validated.data.userId !== recipientId) {
+        return {
+            success: false,
+            error: "Someone else is logged in on this browser now",
+        };
+    }
 
     try {
         await db.notification.updateMany({

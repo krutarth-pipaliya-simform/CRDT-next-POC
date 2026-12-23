@@ -4,6 +4,7 @@ import { signIn } from "next-auth/react";
 
 import { PaddockButton } from "@/components/paddock/paddock-button";
 import { Tag } from "@/components/paddock/tag";
+import { afterSignInPath } from "@/lib/return-path";
 
 export interface SocialAuthButtonsProps {
     callbackUrl?: string;
@@ -78,7 +79,9 @@ export function SocialAuthButtons({
                     voice="plain"
                     className="w-full gap-2.5"
                     onClick={() =>
-                        signIn("google", { redirectTo: callbackUrl })
+                        signIn("google", {
+                            redirectTo: afterSignInPath(callbackUrl),
+                        })
                     }
                 >
                     <GoogleMark />
@@ -89,7 +92,9 @@ export function SocialAuthButtons({
                     voice="plain"
                     className="w-full gap-2.5"
                     onClick={() =>
-                        signIn("github", { redirectTo: callbackUrl })
+                        signIn("github", {
+                            redirectTo: afterSignInPath(callbackUrl),
+                        })
                     }
                 >
                     <GitHubMark />

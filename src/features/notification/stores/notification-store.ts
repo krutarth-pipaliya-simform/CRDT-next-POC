@@ -17,6 +17,8 @@ export type StreamStatus = "connecting" | "live" | "offline";
 export const NOTIFICATION_STORE_LIMIT = ACTIVITY_FEED_LIMIT * 10;
 
 export interface NotificationState {
+    /** Whose inbox this is: who the page was opened as. Null: signed out. */
+    userId: string | null;
     /** Newest first. Seeded from the server, then fed by the SSE stream. */
     notifications: NotificationPayload[];
     /** Unread across every workspace, as last reported by the server. */
@@ -120,6 +122,7 @@ export function reconcileNotifications(
 }
 
 export interface NotificationSeed {
+    userId: string | null;
     notifications: NotificationPayload[];
     unreadCount: number;
 }
@@ -162,6 +165,7 @@ export function createNotificationStore(seed: NotificationSeed) {
     return createStore<NotificationStore>()(
         devtools(
             (set, get) => ({
+                userId: seed.userId,
                 notifications: mergeNotifications([], seed.notifications),
                 unreadCount: seed.unreadCount,
                 status: "connecting",
@@ -261,6 +265,7 @@ export function createNotificationStore(seed: NotificationSeed) {
 
                     const result = await markNotificationReadAction({
                         notificationId,
+                        userId: get().userId,
                     });
                     if (result.success) {
                         confirmedReads.set(notificationId, readAt);
@@ -307,9 +312,10 @@ export function createNotificationStore(seed: NotificationSeed) {
                         "markAllRead",
                     );
 
-                    const result = await markAllNotificationsReadAction(
-                        workspaceId ? { workspaceId } : {},
-                    );
+                    const result = await markAllNotificationsReadAction({
+                        userId: get().userId,
+                        ...(workspaceId ? { workspaceId } : {}),
+                    });
                     if (result.success) {
                         for (const { id } of cleared) {
                             confirmedReads.set(id, readAt);

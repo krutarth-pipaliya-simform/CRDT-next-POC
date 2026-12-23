@@ -17,7 +17,7 @@ export async function getWorkspaceTasks(
     const rows = await db.task.findMany({
         where: { workspaceId },
         include: taskAssigneeInclude,
-        orderBy: [{ position: "asc" }, { createdAt: "desc" }],
+        orderBy: [{ position: "asc" }, { createdAt: "desc" }, { id: "asc" }],
     });
     return rows.map(toBoardTask);
 }

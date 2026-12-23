@@ -53,6 +53,17 @@ describe("the return path through sign-up and sign-in", () => {
         );
     });
 
+    it("checks a workspace address once it is known who signed in", async () => {
+        const board = "/cmabcdefghij0123456789xyz/tasks";
+        await loginAction(null, form(board));
+        expect(signIn).toHaveBeenCalledWith(
+            "credentials",
+            expect.objectContaining({
+                redirectTo: `/continue?callbackUrl=${encodeURIComponent(board)}`,
+            }),
+        );
+    });
+
     it.each(EVIL)("signs in to the dashboard instead of %s", async (evil) => {
         await loginAction(null, form(evil));
         expect(signIn).toHaveBeenCalledWith(

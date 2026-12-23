@@ -1,10 +1,14 @@
 import { z } from "zod";
 
+import { pageUserIdSchema } from "./page-user";
+
 export const markNotificationReadSchema = z.object({
+    userId: pageUserIdSchema,
     notificationId: z.string().min(1, "Notification ID is required"),
 });
 
 export const markAllNotificationsReadSchema = z.object({
+    userId: pageUserIdSchema,
     workspaceId: z.string().min(1).optional(),
 });
 

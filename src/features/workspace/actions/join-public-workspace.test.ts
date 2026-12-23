@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 
 import { notify } from "@/features/notification/lib/notify";
 import { joinPublicWorkspaceAction } from "@/features/workspace/actions/join-public-workspace";
+import { boardBus } from "@/lib/board-bus";
 import { auth, signInAs } from "@/test/mock-auth";
 import { db, resetDb } from "@/test/mock-db";
 
@@ -31,10 +32,15 @@ beforeEach(() => {
 describe("joinPublicWorkspaceAction", () => {
     it("announces a new member", async () => {
         db.workspaceMember.create.mockResolvedValue({});
+        const published = jest.fn();
+        const stop = boardBus.subscribe("w1", published);
         await expect(joinPublicWorkspaceAction("w1")).resolves.toEqual({
             success: true,
         });
+        stop();
         expect(notify).toHaveBeenCalledTimes(1);
+        // A board they opened as a visitor then offers editing.
+        expect(published.mock.calls).toEqual([[{ roleOf: "u1" }]]);
     });
 
     it("treats losing a double submit as already joined, without a second announcement", async () => {

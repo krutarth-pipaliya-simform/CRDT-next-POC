@@ -1,36 +1,41 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
 
 import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
-import { useRetrier } from "@/hooks/use-retrier";
-import { canReachServer } from "@/lib/can-reach-server";
+import { useSafeRefresh } from "@/hooks/use-safe-refresh";
+import { liveStream } from "@/lib/live-stream";
 import {
     inboxFrameSchema,
     notificationPayloadSchema,
 } from "@/schemas/notification";
 
-import { useNotificationStoreApi } from "../stores/notification-store-provider";
+import {
+    useNotificationStore,
+    useNotificationStoreApi,
+} from "../stores/notification-store-provider";
 import type { NotificationPayload } from "../types";
 
 export interface UseNotificationStreamOptions {
-    /** Called once per notification newly received over the stream. */
-    onNotification?: (notification: NotificationPayload) => void;
+    /**
+     * Called once per notification newly received, newest first: one as it
+     * arrives, or all that came while this page had no stream.
+     */
+    onNotifications?: (notifications: NotificationPayload[]) => void;
     /**
      * Refresh the page's server data when notifications arrive. The header
      * bell owns the stream, so it is the one refresher per page.
      */
     refreshOnNotification?: boolean;
+    /** Someone else logged in on this browser: live updates have ended. */
+    onOtherUser?: () => void;
 }
 
-const RECONNECT_DELAY_MS = 5_000;
-const MAX_RECONNECT_DELAY_MS = 60_000;
 /** A burst of notifications (a bulk move, a busy chat) becomes one refresh. */
 const REFRESH_DEBOUNCE_MS = 750;
 
 /**
- * Connects `/api/notifications/stream` and feeds the notification store.
+ * Feeds the notification store from the page's live stream.
  *
  * The stream is a side effect, not state: the list, the unread count and the
  * connection status all live in the store, which the server-rendered inbox
@@ -39,143 +44,79 @@ const REFRESH_DEBOUNCE_MS = 750;
  *
  * Every connection opens with an `inbox` frame, which the store reconciles
  * like a server-rendered inbox: that is how notifications created while the
- * stream was down arrive. They do not toast; the badge counts them.
+ * page had no stream (hidden, offline, between two pages) arrive.
  */
 export function useNotificationStream({
-    onNotification,
+    onNotifications,
     refreshOnNotification = true,
+    onOtherUser,
 }: UseNotificationStreamOptions = {}): void {
     const store = useNotificationStoreApi();
-    const router = useRouter();
-    // A refresh whose fetch fails makes Next fall back to a full navigation,
-    // which replaces the page (and anything typed) with the browser's offline
-    // page. So it runs only once the server has answered a probe; until then
-    // it stays owed and is retried.
-    const { run: refreshNow, nudge: retryOwedRefresh } = useRetrier(
-        async () => {
-            if (!(await canReachServer())) return false;
-            router.refresh();
-            return true;
-        },
-    );
+    const userId = useNotificationStore((s) => s.userId) ?? undefined;
+    const { run: refreshNow, nudge: retryOwedRefresh } = useSafeRefresh();
     const refresh = useDebouncedCallback(refreshNow, REFRESH_DEBOUNCE_MS);
-    const onNotificationRef = useRef(onNotification);
+    const onNotificationsRef = useRef(onNotifications);
+    const onOtherUserRef = useRef(onOtherUser);
 
     useEffect(() => {
-        onNotificationRef.current = onNotification;
-    }, [onNotification]);
+        onNotificationsRef.current = onNotifications;
+        onOtherUserRef.current = onOtherUser;
+    }, [onNotifications, onOtherUser]);
 
     useEffect(() => {
-        const { receive, setStatus } = store.getState();
-        let source: EventSource | null = null;
-        let disposed = false;
-        let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-        // Doubles after each failure, so a stream that keeps failing (an
-        // expired session) stops retrying every few seconds.
-        let reconnectDelay = RECONNECT_DELAY_MS;
-
-        const handleNotification = (event: MessageEvent<string>) => {
-            let payload: NotificationPayload;
-            try {
-                payload = notificationPayloadSchema.parse(
-                    JSON.parse(event.data),
-                );
-            } catch (error) {
-                console.error(
-                    "[Notifications] Received an unparsable SSE frame:",
-                    error,
-                );
-                return;
-            }
-
-            // A duplicate frame is ignored by the store, and so is its toast.
-            const known = store
-                .getState()
-                .notifications.some((item) => item.id === payload.id);
-            receive(payload);
-            if (known) return;
-
-            onNotificationRef.current?.(payload);
-
-            // Pull fresh server data for whatever the notification refers to
-            if (refreshOnNotification) refresh.schedule();
-        };
-
-        const handleInbox = (event: MessageEvent<string>) => {
-            let frame: ReturnType<typeof inboxFrameSchema.parse>;
-            try {
-                frame = inboxFrameSchema.parse(JSON.parse(event.data));
-            } catch (error) {
-                console.error(
-                    "[Notifications] Received an unparsable inbox frame:",
-                    error,
-                );
-                return;
-            }
-
-            const { unreadCount, ...snapshot } = frame;
-            const known = new Set(
-                store.getState().notifications.map((item) => item.id),
-            );
-            const missedSome = snapshot.notifications.some(
-                (item) => !known.has(item.id),
-            );
-            store.getState().reconcileFromServer(snapshot, unreadCount);
-
-            if (missedSome && refreshOnNotification) refresh.schedule();
-            else retryOwedRefresh();
-        };
-
-        const connect = () => {
-            if (disposed) return;
-
-            setStatus("connecting");
-
-            if (typeof EventSource === "undefined") {
-                setStatus("offline");
-                return;
-            }
-
-            source = new EventSource("/api/notifications/stream");
-
-            const markLive = () => {
-                reconnectDelay = RECONNECT_DELAY_MS;
-                setStatus("live");
-            };
-            source.addEventListener("ready", markLive);
-            source.addEventListener("notification", handleNotification);
-            source.addEventListener("inbox", handleInbox);
-            // The server ends every stream after a while to check access again
-            source.addEventListener("renew", () => {
-                source?.close();
-                connect();
-            });
-
-            source.onopen = markLive;
-
-            source.onerror = () => {
-                setStatus("offline");
-                source?.close();
-                source = null;
-
-                if (disposed) return;
-                reconnectTimer = setTimeout(connect, reconnectDelay);
-                reconnectDelay = Math.min(
-                    reconnectDelay * 2,
-                    MAX_RECONNECT_DELAY_MS,
-                );
+        const { receive, setStatus, reconcileFromServer } = store.getState();
+        const compareWithStore = () => {
+            const known = store.getState().notifications;
+            const ids = new Set(known.map((item) => item.id));
+            // The list is newest first. An older row can surface when others
+            // are deleted, which does not make it news.
+            const newest = known[0]?.createdAt ?? "";
+            return {
+                unknown: (item: NotificationPayload) => !ids.has(item.id),
+                news: (item: NotificationPayload) =>
+                    !ids.has(item.id) &&
+                    item.readAt === null &&
+                    item.createdAt >= newest,
             };
         };
 
-        connect();
+        return liveStream.subscribe({
+            userId,
+            onOtherUser: () => {
+                // A refresh would render this page for the new person.
+                refresh.cancel();
+                onOtherUserRef.current?.();
+            },
+            on: {
+                notification: (data) => {
+                    const payload = notificationPayloadSchema.parse(data);
+                    // A duplicate frame is ignored, and so is its toast.
+                    const { unknown } = compareWithStore();
+                    receive(payload);
+                    if (!unknown(payload)) return;
 
-        return () => {
-            disposed = true;
-            if (reconnectTimer) {
-                clearTimeout(reconnectTimer);
-                reconnectTimer = null;
-            }
-            source?.close();
-        };
-    }, [refresh, refreshOnNotification, retryOwedRefresh, store]);
+                    onNotificationsRef.current?.([payload]);
+                    // Pull fresh server data for whatever it refers to
+                    if (refreshOnNotification) refresh.schedule();
+                },
+                inbox: (data) => {
+                    const { unreadCount, ...snapshot } =
+                        inboxFrameSchema.parse(data);
+                    const { unknown, news } = compareWithStore();
+                    const missed = snapshot.notifications.filter(unknown);
+                    const toShow = missed.filter(news);
+                    reconcileFromServer(snapshot, unreadCount);
+
+                    if (toShow.length > 0) onNotificationsRef.current?.(toShow);
+                    if (missed.length > 0 && refreshOnNotification) {
+                        refresh.schedule();
+                    } else {
+                        retryOwedRefresh();
+                    }
+                },
+            },
+            onStatus: (status) =>
+                setStatus(status === "periodic" ? "live" : status),
+        });
+    }, [refresh, refreshOnNotification, retryOwedRefresh, store, userId]);
 }

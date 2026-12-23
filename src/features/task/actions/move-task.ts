@@ -4,15 +4,34 @@ import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
+import { boardBus } from "@/lib/board-bus";
 import { db } from "@/lib/db";
+import { reportError } from "@/lib/report-error";
 import { moveTaskSchema } from "@/schemas/task";
 
+import { freePosition, laterThan, withBoardLock } from "../lib/board-lock";
 import { completedAtFor } from "../lib/completed-at";
 import { notifyTaskChange } from "../lib/notify-task-change";
 import { taskAssigneeInclude, toBoardTask } from "../lib/task-select";
+import {
+    TASK_GONE,
+    TASK_OTHER_USER,
+    type TaskWithAssignee,
+    type TaskWriteFailure,
+} from "../types";
 
 export type MoveTaskResult =
-    { success: true } | { success: false; error: string };
+    { success: true; data: TaskWithAssignee } | TaskWriteFailure;
+
+/** Read once to find the workspace, and again under the board's lock. */
+const TASK_BEFORE_WRITE = {
+    id: true,
+    workspaceId: true,
+    status: true,
+    completedAt: true,
+    updatedAt: true,
+    assignee: { select: { userId: true } },
+} as const;
 
 export async function moveTaskAction(input: unknown): Promise<MoveTaskResult> {
     const session = await auth();
@@ -28,21 +47,17 @@ export async function moveTaskAction(input: unknown): Promise<MoveTaskResult> {
         };
     }
 
-    const { taskId, status, position } = validated.data;
+    if (validated.data.userId !== session.user.id) return TASK_OTHER_USER;
+
+    const { taskId, status } = validated.data;
 
     const task = await db.task.findUnique({
         where: { id: taskId },
-        select: {
-            id: true,
-            workspaceId: true,
-            status: true,
-            completedAt: true,
-            assignee: { select: { userId: true } },
-        },
+        select: TASK_BEFORE_WRITE,
     });
 
     if (!task) {
-        return { success: false, error: "Task not found" };
+        return TASK_GONE;
     }
 
     const role = await getWorkspaceRole(task.workspaceId);
@@ -54,26 +69,52 @@ export async function moveTaskAction(input: unknown): Promise<MoveTaskResult> {
     }
 
     try {
-        const moved = await db.task.update({
-            where: { id: taskId },
-            data: {
-                status,
-                position,
-                completedAt: completedAtFor(status, task),
-            },
-            include: taskAssigneeInclude,
-        });
+        const result = await withBoardLock(task.workspaceId, async (tx) => {
+            const before = await tx.task.findUnique({
+                where: { id: taskId },
+                select: TASK_BEFORE_WRITE,
+            });
+            if (!before) return null;
 
+            const position = await freePosition(tx, {
+                workspaceId: task.workspaceId,
+                taskId,
+                status,
+                position: validated.data.position,
+            });
+            const moved = await tx.task.update({
+                where: { id: taskId },
+                data: {
+                    status,
+                    position,
+                    completedAt: completedAtFor(status, before),
+                    ...laterThan(before),
+                },
+                include: taskAssigneeInclude,
+            });
+            return { before, moved };
+        });
+        if (!result) return TASK_GONE;
+        const { before, moved } = result;
+        const data = toBoardTask(moved);
+
+        boardBus.publish(moved.workspaceId, { taskId });
         await notifyTaskChange({
-            task: toBoardTask(moved),
-            previousStatus: task.status,
-            previousAssigneeUserId: task.assignee?.userId ?? null,
+            task: data,
+            previousStatus: before.status,
+            previousAssigneeUserId: before.assignee?.userId ?? null,
             actorId: session.user.id,
         });
 
         revalidatePath(`/${task.workspaceId}/tasks`);
-        return { success: true };
-    } catch {
-        return { success: false, error: "Failed to move task" };
+        return { success: true, data };
+    } catch (error) {
+        reportError("[task] move failed", error, {
+            workspaceId: task.workspaceId,
+        });
+        return {
+            success: false,
+            error: "The card could not be moved because of a server problem. Try again in a moment.",
+        };
     }
 }

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { recordActivity } from "@/features/activity/lib/record-activity";
 import { notify } from "@/features/notification/lib/notify";
 import { getWorkspaceRoleForUser } from "@/features/workspace/lib/rbac";
+import { boardBus } from "@/lib/board-bus";
 import { db } from "@/lib/db";
 import { parseDueDate } from "@/lib/due-date";
 import { reportError } from "@/lib/report-error";
@@ -11,7 +12,9 @@ import type { CreateTaskInput } from "@/schemas/task";
 
 import type { TaskWithAssignee } from "../types";
 import { isWorkspaceMember } from "./assignee";
+import { withBoardLock } from "./board-lock";
 import { completedAtFor } from "./completed-at";
+import { POSITION_GAP } from "./position";
 import { taskAssigneeInclude, toBoardTask } from "./task-select";
 
 import "server-only";
@@ -30,15 +33,16 @@ export type CreateTaskOutcome =
       };
 
 async function nextPosition(
+    tx: Prisma.TransactionClient,
     workspaceId: string,
     status: TaskStatus,
 ): Promise<number> {
-    const lastTask = await db.task.findFirst({
+    const lastTask = await tx.task.findFirst({
         where: { workspaceId, status },
         orderBy: { position: "desc" },
         select: { position: true },
     });
-    return (lastTask?.position ?? 0) + 1024;
+    return (lastTask?.position ?? 0) + POSITION_GAP;
 }
 
 /** The task a client key already made in this workspace, as an outcome. */
@@ -147,24 +151,27 @@ export async function createTaskForUser(
             };
         }
 
-        const row = await db.task.create({
-            data: {
-                title,
-                description: description?.trim() || null,
-                status,
-                completedAt: completedAtFor(status),
-                priority,
-                position: await nextPosition(workspaceId, status),
-                // The schema has checked it; blank means no due date.
-                dueDate: input.dueDate ? parseDueDate(input.dueDate) : null,
-                assigneeId,
-                workspaceId,
-                clientKey: clientKey ?? null,
-            },
-            include: taskAssigneeInclude,
-        });
+        const row = await withBoardLock(workspaceId, async (tx) =>
+            tx.task.create({
+                data: {
+                    title,
+                    description: description?.trim() || null,
+                    status,
+                    completedAt: completedAtFor(status),
+                    priority,
+                    position: await nextPosition(tx, workspaceId, status),
+                    // The schema has checked it; blank means no due date.
+                    dueDate: input.dueDate ? parseDueDate(input.dueDate) : null,
+                    assigneeId,
+                    workspaceId,
+                    clientKey: clientKey ?? null,
+                },
+                include: taskAssigneeInclude,
+            }),
+        );
         const task = toBoardTask(row);
 
+        boardBus.publish(workspaceId, { taskId: task.id });
         await announceCreatedTask(task, userId);
         return { success: true, data: task, created: true };
     } catch (error) {

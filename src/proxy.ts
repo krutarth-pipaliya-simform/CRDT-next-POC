@@ -1,13 +1,12 @@
 import { NextResponse } from "next/server";
 
 import { auth } from "@/features/auth/lib/auth";
-import { safeReturnPath } from "@/lib/return-path";
+import { afterSignInPath } from "@/lib/return-path";
 import {
     ANONYMOUS_SESSION,
     SESSION_HEADER,
 } from "@/features/pwa/lib/constants";
 import {
-    DEFAULT_LOGIN_REDIRECT,
     DEFAULT_UNAUTHENTICATED_REDIRECT,
     apiAuthPrefix,
     authRoutes,
@@ -38,9 +37,9 @@ export const proxy = auth((req) => {
         if (isLoggedIn && !isServerAction) {
             // Already signed in: go on to where the link was leading, such as
             // an invitation, instead of dropping it.
-            const returnTo =
-                safeReturnPath(nextUrl.searchParams.get("callbackUrl")) ??
-                DEFAULT_LOGIN_REDIRECT;
+            const returnTo = afterSignInPath(
+                nextUrl.searchParams.get("callbackUrl"),
+            );
             return Response.redirect(new URL(returnTo, nextUrl));
         }
         return withSessionHeader(ANONYMOUS_SESSION);

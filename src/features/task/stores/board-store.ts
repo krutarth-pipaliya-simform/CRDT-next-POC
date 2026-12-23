@@ -5,17 +5,30 @@ import { createStore } from "zustand/vanilla";
 import { findColumn, type ColumnItems } from "../lib/board-dnd";
 import type { TaskWithAssignee } from "../types";
 
-/** Where a card sat, kept so a failed move can put it back. */
+/** Where a card was dropped, shown until the server has answered. */
 export interface TaskPlacement {
     status: TaskStatus;
     position: number;
 }
 
 export interface BoardState {
-    /** The optimistic board. Seeded from the server; never a cache of it. */
+    /** What the board shows: `serverTasks` with `placements` on top. */
     tasks: TaskWithAssignee[];
+    /** The newest version of each task the server has sent. */
+    serverTasks: TaskWithAssignee[];
+    /** Moves still being saved, by task id. */
+    placements: Record<string, TaskPlacement>;
+    /** Deleted tasks, so a list read before the delete cannot revive one. */
+    removedIds: ReadonlySet<string>;
+    /** Tasks that arrived since `expectBoard`: the board on its way may lack them. */
+    arrivedIds: ReadonlySet<string>;
+    /** The live stream is up, so it is the one that reports deletions. */
+    isLive: boolean;
     searchQuery: string;
-    /** The task open in the detail dialog, if any. */
+    /**
+     * The task open in the detail dialog, if any, kept up to date. It stays
+     * after someone deletes the task, so the dialog can say so.
+     */
     selectedTask: TaskWithAssignee | null;
     isCreateOpen: boolean;
     createDefaultStatus: TaskStatus;
@@ -30,18 +43,38 @@ export interface BoardState {
 }
 
 export interface BoardActions {
-    /** Replace the board with fresh server data (after a revalidation). */
+    /**
+     * Take in the list the page was rendered with. While the stream is live
+     * it may be older than the board, so a task missing from it is kept.
+     */
     syncTasks: (tasks: TaskWithAssignee[]) => void;
-    addTask: (task: TaskWithAssignee) => void;
-    updateTask: (task: TaskWithAssignee) => void;
-    removeTask: (taskId: string) => void;
-    /** Optimistically move a card; returns where it was, for `restorePlacement`. */
+    /** The whole board is about to be read; `replaceTasks` follows. */
+    expectBoard: () => void;
+    /**
+     * Take in the whole board: what is missing from it is gone, unless it
+     * arrived after `expectBoard` (a task created while the board was read).
+     */
+    replaceTasks: (tasks: TaskWithAssignee[]) => void;
+    /** Add or update tasks. An older version than the board's is ignored. */
+    applyTasks: (tasks: TaskWithAssignee[]) => void;
+    /** Tasks that were deleted, here or by someone else. */
+    removeTasks: (taskIds: string[]) => void;
+    setLive: (isLive: boolean) => void;
+    /** Show a card where it was dropped, until `settlePlacement`. */
     placeTask: (
         taskId: string,
         status: TaskStatus,
         position: number,
     ) => TaskPlacement | null;
-    restorePlacement: (taskId: string, placement: TaskPlacement) => void;
+    /**
+     * The move was saved (`saved`) or failed: show what the server has. A
+     * newer move of the same card stays.
+     */
+    settlePlacement: (
+        taskId: string,
+        placement: TaskPlacement,
+        saved?: TaskWithAssignee,
+    ) => void;
     setSearchQuery: (query: string) => void;
     openTask: (task: TaskWithAssignee) => void;
     closeTask: () => void;
@@ -70,6 +103,66 @@ const IDLE_DRAG = {
     dragStartItems: null,
 } satisfies Partial<BoardState>;
 
+/** `tasks` as shown, and the open task as it is now. */
+function view(
+    state: BoardState,
+    changes: Partial<Pick<BoardState, "serverTasks" | "placements">>,
+): Partial<BoardState> {
+    const { serverTasks, placements } = { ...state, ...changes };
+    const isMoving = Object.keys(placements).length > 0;
+    const tasks = isMoving
+        ? serverTasks.map((task) => ({ ...task, ...placements[task.id] }))
+        : serverTasks;
+    const { selectedTask } = state;
+    return {
+        ...changes,
+        tasks,
+        selectedTask:
+            tasks.find((task) => task.id === selectedTask?.id) ?? selectedTask,
+    };
+}
+
+/** `incoming`, except where the board already has a newer version. */
+function newest(
+    state: BoardState,
+    incoming: TaskWithAssignee[],
+): TaskWithAssignee[] {
+    const held = new Map(state.serverTasks.map((task) => [task.id, task]));
+    return incoming
+        .filter((task) => !state.removedIds.has(task.id))
+        .map((task) => {
+            const current = held.get(task.id);
+            return current && current.updatedAt > task.updatedAt
+                ? current
+                : task;
+        });
+}
+
+function merge(
+    state: BoardState,
+    incoming: TaskWithAssignee[],
+): TaskWithAssignee[] {
+    const fresh = new Map(
+        newest(state, incoming).map((task) => [task.id, task]),
+    );
+    const merged = state.serverTasks.map((task) => {
+        const update = fresh.get(task.id);
+        fresh.delete(task.id);
+        return update ?? task;
+    });
+    return [...merged, ...fresh.values()];
+}
+
+/** `arrivedIds` with the tasks of `incoming` that are new to the board. */
+function arrivals(
+    state: BoardState,
+    incoming: TaskWithAssignee[],
+): ReadonlySet<string> {
+    const held = new Set(state.serverTasks.map((task) => task.id));
+    const added = incoming.filter((task) => !held.has(task.id));
+    return new Set([...state.arrivedIds, ...added.map((task) => task.id)]);
+}
+
 /** Tasks matching the search box by title, description or assignee name. */
 export function filterTasks(
     tasks: TaskWithAssignee[],
@@ -95,66 +188,114 @@ export function createBoardStore(initialTasks: TaskWithAssignee[]) {
         devtools(
             (set, get) => ({
                 tasks: initialTasks,
+                serverTasks: initialTasks,
+                placements: {},
+                removedIds: new Set(),
+                arrivedIds: new Set(),
+                isLive: false,
                 searchQuery: "",
                 selectedTask: null,
                 isCreateOpen: false,
                 createDefaultStatus: "TODO",
                 ...IDLE_DRAG,
 
-                syncTasks: (tasks) => set({ tasks }, undefined, "syncTasks"),
-                addTask: (task) =>
-                    set(
-                        (s) => ({ tasks: [task, ...s.tasks] }),
-                        undefined,
-                        "addTask",
-                    ),
-                updateTask: (task) =>
+                syncTasks: (tasks) =>
                     set(
                         (s) => ({
-                            tasks: s.tasks.map((t) =>
-                                t.id === task.id ? task : t,
-                            ),
+                            // While no stream is open, tasks sent from the
+                            // offline outbox arrive only with a page list.
+                            arrivedIds: arrivals(s, tasks),
+                            ...view(s, {
+                                serverTasks: s.isLive
+                                    ? merge(s, tasks)
+                                    : newest(s, tasks),
+                            }),
                         }),
                         undefined,
-                        "updateTask",
+                        "syncTasks",
                     ),
-                removeTask: (taskId) =>
+                expectBoard: () =>
+                    set({ arrivedIds: new Set() }, undefined, "expectBoard"),
+                replaceTasks: (tasks) =>
+                    set(
+                        (s) => {
+                            const read = new Set(tasks.map((task) => task.id));
+                            const arrived = s.serverTasks.filter(
+                                (task) =>
+                                    s.arrivedIds.has(task.id) &&
+                                    !read.has(task.id),
+                            );
+                            return view(s, {
+                                serverTasks: [...newest(s, tasks), ...arrived],
+                            });
+                        },
+                        undefined,
+                        "replaceTasks",
+                    ),
+                applyTasks: (tasks) =>
                     set(
                         (s) => ({
-                            tasks: s.tasks.filter((t) => t.id !== taskId),
+                            arrivedIds: arrivals(s, tasks),
+                            ...view(s, { serverTasks: merge(s, tasks) }),
                         }),
                         undefined,
-                        "removeTask",
+                        "applyTasks",
                     ),
+                removeTasks: (taskIds) => {
+                    if (taskIds.length === 0) return;
+                    set(
+                        (s) => {
+                            const removedIds = new Set([
+                                ...s.removedIds,
+                                ...taskIds,
+                            ]);
+                            return {
+                                removedIds,
+                                ...view(s, {
+                                    serverTasks: s.serverTasks.filter(
+                                        (task) => !removedIds.has(task.id),
+                                    ),
+                                }),
+                            };
+                        },
+                        undefined,
+                        "removeTasks",
+                    );
+                },
+                setLive: (isLive) => set({ isLive }, undefined, "setLive"),
                 placeTask: (taskId, status, position) => {
-                    const task = get().tasks.find((t) => t.id === taskId);
-                    if (!task) return null;
-                    const previous = {
-                        status: task.status,
-                        position: task.position,
-                    };
+                    if (!get().tasks.some((t) => t.id === taskId)) return null;
+                    const placement = { status, position };
                     set(
-                        (s) => ({
-                            tasks: s.tasks.map((t) =>
-                                t.id === taskId
-                                    ? { ...t, status, position }
-                                    : t,
-                            ),
-                        }),
+                        (s) =>
+                            view(s, {
+                                placements: {
+                                    ...s.placements,
+                                    [taskId]: placement,
+                                },
+                            }),
                         undefined,
                         "placeTask",
                     );
-                    return previous;
+                    return placement;
                 },
-                restorePlacement: (taskId, placement) =>
+                settlePlacement: (taskId, placement, saved) =>
                     set(
-                        (s) => ({
-                            tasks: s.tasks.map((t) =>
-                                t.id === taskId ? { ...t, ...placement } : t,
-                            ),
-                        }),
+                        (s) => {
+                            const { [taskId]: latest, ...others } =
+                                s.placements;
+                            return view(s, {
+                                placements:
+                                    latest === placement
+                                        ? others
+                                        : s.placements,
+                                serverTasks: saved
+                                    ? merge(s, [saved])
+                                    : s.serverTasks,
+                            });
+                        },
                         undefined,
-                        "restorePlacement",
+                        "settlePlacement",
                     ),
 
                 setSearchQuery: (searchQuery) =>

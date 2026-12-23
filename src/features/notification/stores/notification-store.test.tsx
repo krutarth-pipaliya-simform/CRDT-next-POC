@@ -70,6 +70,7 @@ describe("mergeNotifications", () => {
 
 describe("createNotificationStore", () => {
     const seed = () => ({
+        userId: "u1",
         notifications: [
             n("a", "2026-01-02T00:00:00Z", { workspaceId: "w1" }),
             n("b", "2026-01-01T00:00:00Z", { workspaceId: "w2" }),
@@ -145,12 +146,16 @@ describe("createNotificationStore", () => {
             expect(store.getState().unreadCount).toBe(1);
 
             await pending;
-            expect(markOne).toHaveBeenCalledWith({ notificationId: "a" });
+            expect(markOne).toHaveBeenCalledWith({
+                notificationId: "a",
+                userId: "u1",
+            });
             expect(store.getState().unreadCount).toBe(7);
         });
 
         it("does nothing server-side for an already-read row", async () => {
             const store = createNotificationStore({
+                userId: "u1",
                 notifications: [
                     n("a", "2026-01-01T00:00:00Z", { readAt: "r" }),
                 ],
@@ -164,6 +169,7 @@ describe("createNotificationStore", () => {
         it("never lets the count go negative and keeps the guess on failure", async () => {
             markOne.mockResolvedValue({ success: false, error: "nope" });
             const store = createNotificationStore({
+                userId: "u1",
                 notifications: [n("a", "2026-01-01T00:00:00Z")],
                 unreadCount: 0,
             });
@@ -182,7 +188,7 @@ describe("createNotificationStore", () => {
 
             await store.getState().markAllRead();
 
-            expect(markAll).toHaveBeenCalledWith({});
+            expect(markAll).toHaveBeenCalledWith({ userId: "u1" });
             expect(
                 store.getState().notifications.every((x) => x.readAt !== null),
             ).toBe(true);
@@ -205,7 +211,10 @@ describe("createNotificationStore", () => {
             expect(byId.b).toBeNull();
 
             await pending;
-            expect(markAll).toHaveBeenCalledWith({ workspaceId: "w1" });
+            expect(markAll).toHaveBeenCalledWith({
+                workspaceId: "w1",
+                userId: "u1",
+            });
         });
 
         it("keeps the optimistic total when the server refuses", async () => {
@@ -227,6 +236,7 @@ describe("a server list older than a read", () => {
     };
     const seeded = () =>
         createNotificationStore({
+            userId: "u1",
             notifications: stale.notifications,
             unreadCount: 2,
         });
@@ -293,6 +303,7 @@ describe("NotificationStoreProvider", () => {
         return function Wrapper({ children }: { children: ReactNode }) {
             return (
                 <NotificationStoreProvider
+                    userId="u1"
                     initialNotifications={initial}
                     initialUnreadCount={unread}
                 >
@@ -322,6 +333,7 @@ describe("NotificationStoreProvider", () => {
         }
         const tree = (items: typeof first, unread: number) => (
             <NotificationStoreProvider
+                userId="u1"
                 initialNotifications={items}
                 initialUnreadCount={unread}
             >
@@ -340,6 +352,62 @@ describe("NotificationStoreProvider", () => {
         // The server really changed: adopt its total.
         rerender(tree(first, 5));
         expect(screen.getByRole("button")).toHaveTextContent("5");
+    });
+
+    it("ignores an inbox rendered for someone who logged in later", () => {
+        const seen = jest.fn();
+        function Probe() {
+            const { userId, unreadCount, notifications } = useNotificationStore(
+                (s) => s,
+            );
+            seen({ userId, unreadCount, ids: notifications.map((x) => x.id) });
+            return null;
+        }
+        const tree = (userId: string | null, id: string, unread: number) => (
+            <NotificationStoreProvider
+                userId={userId}
+                initialNotifications={[n(id, "2026-01-02T00:00:00Z")]}
+                initialUnreadCount={unread}
+                inboxAsOf="2026-01-03T00:00:00Z"
+                inboxComplete
+            >
+                <Probe />
+            </NotificationStoreProvider>
+        );
+        const { rerender } = render(tree("u1", "mine", 1));
+        const mine = { userId: "u1", unreadCount: 1, ids: ["mine"] };
+        rerender(tree("u2", "theirs", 7));
+        expect(seen).toHaveBeenLastCalledWith(mine);
+        rerender(tree(null, "none", 0));
+        expect(seen).toHaveBeenLastCalledWith(mine);
+        // The first person again.
+        rerender(tree("u1", "newer", 2));
+        expect(seen).toHaveBeenLastCalledWith({
+            userId: "u1",
+            unreadCount: 2,
+            ids: ["newer"],
+        });
+    });
+
+    it("belongs to the first person who signs in on a page opened signed out", () => {
+        const tree = (userId: string | null) => (
+            <NotificationStoreProvider
+                userId={userId}
+                initialNotifications={[]}
+                initialUnreadCount={0}
+            >
+                <Probe />
+            </NotificationStoreProvider>
+        );
+        function Probe() {
+            return <p>{useNotificationStore((s) => s.userId) ?? "nobody"}</p>;
+        }
+        const { rerender } = render(tree(null));
+        expect(screen.getByText("nobody")).toBeInTheDocument();
+        rerender(tree("u1"));
+        expect(screen.getByText("u1")).toBeInTheDocument();
+        rerender(tree("u2"));
+        expect(screen.getByText("u1")).toBeInTheDocument();
     });
 
     it("throws a clear error outside the provider", () => {
@@ -470,6 +538,7 @@ describe("NotificationStoreProvider reconciliation", () => {
         }
         const { rerender } = render(
             <NotificationStoreProvider
+                userId="u1"
                 initialNotifications={first}
                 initialUnreadCount={2}
                 inboxAsOf="2026-01-10T00:00:00Z"
@@ -480,6 +549,7 @@ describe("NotificationStoreProvider reconciliation", () => {
         );
         rerender(
             <NotificationStoreProvider
+                userId="u1"
                 initialNotifications={[first[0]!]}
                 initialUnreadCount={1}
                 inboxAsOf="2026-01-10T00:01:00Z"

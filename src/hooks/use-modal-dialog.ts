@@ -34,10 +34,12 @@ export function useModalDialog(
 ): ModalDialogBindings {
     const ref = useRef<HTMLDialogElement>(null);
     const returnFocusTo = useRef<HTMLElement | null>(null);
+    const openRef = useRef(open);
 
     useScrollLock(open);
 
     useEffect(() => {
+        openRef.current = open;
         const dialog = ref.current;
         if (!dialog) return;
 
@@ -78,6 +80,14 @@ export function useModalDialog(
             returnFocusTo.current?.focus({ preventScroll: true });
             returnFocusTo.current = null;
             onRequestClose();
+            // The owner kept it open (a save is running): the browser must not
+            // hide it, or whatever it goes on to say is never seen.
+            setTimeout(() => {
+                const dialog = ref.current;
+                if (openRef.current && dialog && !dialog.open) {
+                    dialog.showModal();
+                }
+            });
         },
         // The backdrop is part of the <dialog> box, so a click whose target is
         // the dialog itself landed outside the content.

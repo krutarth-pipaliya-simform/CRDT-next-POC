@@ -1,4 +1,9 @@
-import { safeReturnPath, withReturnPath } from "@/lib/return-path";
+import {
+    afterSignInPath,
+    safeReturnPath,
+    withReturnPath,
+    workspaceIdOf,
+} from "@/lib/return-path";
 
 describe("safeReturnPath", () => {
     it.each([
@@ -53,4 +58,29 @@ describe("withReturnPath", () => {
         expect(withReturnPath("/login", null)).toBe("/login");
         expect(withReturnPath("/login", "//evil.example")).toBe("/login");
     });
+});
+
+describe("afterSignInPath", () => {
+    const board = "/cmabcdefghij0123456789xyz/tasks?q=1";
+
+    it("sends an address in a workspace through the access check", () => {
+        expect(workspaceIdOf(board)).toBe("cmabcdefghij0123456789xyz");
+        expect(afterSignInPath(board)).toBe(
+            `/continue?callbackUrl=${encodeURIComponent(board)}`,
+        );
+    });
+
+    it.each(["/invite/abc", "/profile", "/", "/continue?callbackUrl=%2Fa"])(
+        "goes straight to %s",
+        (path) => {
+            expect(afterSignInPath(path)).toBe(path);
+        },
+    );
+
+    it.each(["//evil.example", "https://evil.example", null])(
+        "goes to the dashboard for %p",
+        (value) => {
+            expect(afterSignInPath(value)).toBe("/dashboard");
+        },
+    );
 });
