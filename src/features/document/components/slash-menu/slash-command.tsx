@@ -1,6 +1,5 @@
 import React from "react";
 import { Extension, type Editor, type Range } from "@tiptap/core";
-import { ReactRenderer } from "@tiptap/react";
 import Suggestion, { type SuggestionOptions } from "@tiptap/suggestion";
 import {
     Code2,
@@ -18,13 +17,8 @@ import {
     Type,
 } from "lucide-react";
 
-import { paddockFontVariables } from "@/components/paddock/paddock-fonts";
-
-import {
-    SlashMenuList,
-    type CommandItem,
-    type SlashMenuListRef,
-} from "./slash-menu-list";
+import type { CommandItem } from "./slash-menu-list";
+import { createSlashMenuRenderer } from "./slash-menu-renderer";
 
 export const getSuggestionItems = ({
     query,
@@ -249,72 +243,7 @@ export const createSlashCommandExtension = (onOpenImageDialog?: () => void) => {
                         }
                         return items;
                     },
-                    render: () => {
-                        let component: ReactRenderer<SlashMenuListRef> | null =
-                            null;
-                        let popupElement: HTMLDivElement | null = null;
-
-                        return {
-                            onStart: (props) => {
-                                component = new ReactRenderer(SlashMenuList, {
-                                    props,
-                                    editor: props.editor,
-                                });
-
-                                popupElement = document.createElement("div");
-                                // Mounted on <body>, outside <PaddockRoot>, so it
-                                // carries the Paddock scope and fonts itself.
-                                popupElement.className = `paddock-root ${paddockFontVariables}`;
-                                popupElement.style.background = "transparent";
-                                popupElement.style.position = "absolute";
-                                popupElement.style.zIndex = "9999";
-                                popupElement.appendChild(component.element);
-                                document.body.appendChild(popupElement);
-
-                                const rect = props.clientRect?.();
-                                if (rect && popupElement) {
-                                    popupElement.style.left = `${rect.left + window.scrollX}px`;
-                                    popupElement.style.top = `${rect.bottom + window.scrollY + 5}px`;
-                                }
-                            },
-
-                            onUpdate: (props) => {
-                                component?.updateProps(props);
-                                const rect = props.clientRect?.();
-                                if (rect && popupElement) {
-                                    popupElement.style.left = `${rect.left + window.scrollX}px`;
-                                    popupElement.style.top = `${rect.bottom + window.scrollY + 5}px`;
-                                }
-                            },
-
-                            onKeyDown: (props) => {
-                                if (props.event.key === "Escape") {
-                                    return true;
-                                }
-                                return (
-                                    component?.ref?.onKeyDown(props) ?? false
-                                );
-                            },
-
-                            onExit: () => {
-                                try {
-                                    component?.destroy();
-                                } catch (err) {
-                                    console.warn(
-                                        "[SlashCommand] Error destroying component:",
-                                        err,
-                                    );
-                                }
-                                if (popupElement && popupElement.parentNode) {
-                                    popupElement.parentNode.removeChild(
-                                        popupElement,
-                                    );
-                                }
-                                component = null;
-                                popupElement = null;
-                            },
-                        };
-                    },
+                    render: createSlashMenuRenderer,
                 }),
             ];
         },

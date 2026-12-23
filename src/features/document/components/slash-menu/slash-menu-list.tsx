@@ -77,7 +77,7 @@ export function SlashMenuList({ items, command, ref }: SlashMenuListProps) {
             aria-label="Slash commands"
             className={cn(
                 PANEL,
-                "paddock-in no-scrollbar z-50 flex max-h-80 w-72 max-w-[calc(100vw-2rem)] flex-col gap-0.5 overflow-y-auto p-1.5",
+                "paddock-in no-scrollbar z-50 flex max-h-[var(--slash-menu-max-height,20rem)] w-72 max-w-[calc(100vw-2rem)] flex-col gap-0.5 overflow-y-auto p-1.5",
             )}
         >
             <p className="paddock-tag m-0 px-2.5 pt-1.5 pb-1 text-[0.6875rem] text-paddock-subtle">

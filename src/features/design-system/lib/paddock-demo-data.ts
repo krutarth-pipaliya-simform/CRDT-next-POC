@@ -4,11 +4,10 @@ import type { PaddockPerson } from "@/components/paddock/paddock-presence";
  * Sample content for the Paddock showcase only. Nothing here is fetched.
  *
  * The ids are arbitrary strings picked so the four sample people hash onto
- * four different hues (`paddockPresenceVar`); with only four hues, real ids
- * will collide sooner — see the open decision in AGENTS.md.
+ * four different hues (`paddockPresenceVar`).
  */
 export const DEMO_PEOPLE = {
-    maya: { id: "demo-maya-3", name: "Maya Okafor" },
+    maya: { id: "demo-maya-7", name: "Maya Okafor" },
     theo: { id: "demo-theo-4", name: "Theo Lind" },
     priya: { id: "demo-priya-2", name: "Priya Raman" },
     sam: { id: "demo-sam-3", name: "Sam Ortiz" },

@@ -32,7 +32,7 @@ Every page of the product is built in Paddock: off-white paper, olive ink, one a
 | `src/hooks/`                                  | `usePrefersReducedMotion`, `useScrollLock`, `useModalDialog` (native `<dialog>` as a controlled modal; a `data-autofocus` field takes first focus), `useCurrentWorkspace`, and `useDebouncedValue` / `useDebouncedCallback` (trailing debounce, with `flush` / `cancel`)                             |
 
 - **Lime is the system.** Primary actions, selection and the focus ring (lime with an ink outline, because lime is about 1.1:1 on paper). Lime is a fill with dark `on-fill` text, or text on the always-dark `night` / `deep` grounds only.
-- **People keep their colour.** Four people hues (coral, amber, cyan, violet), hashed from the user id by `paddockPresenceVar()`, appear on avatars, card rails, chat rails and collaborator carets. Statuses, priorities and charts of counts use ink, neutrals and lime instead.
+- **People keep their colour.** Eight people hues (coral, amber, cyan, violet, green, pink, blue, sand), hashed from the user id by `paddockPresenceVar()`, appear on avatars, card rails, chat rails and collaborator carets. Statuses, priorities and charts of counts use ink, neutrals and lime instead.
 - **Uppercase is CSS.** Tags and display headings are uppercased by `text-transform`; source text stays in sentence case, so screen readers and tests read words.
 - **Motion stops on request.** The menu reveal, drifting recent documents, scribbles, marquee and word reveal all stop under `prefers-reduced-motion`, and the marquee has a pause control.
 - **Where you are never looks like where you could go.** The current workspace tab is a lime pill (lime is selection) and ignores hover; the hand-drawn scribble only answers hover and focus on the other tabs.
@@ -108,9 +108,11 @@ Every page of the product is built in Paddock: off-white paper, olive ink, one a
 8. **Collaborative Document Editor (FR-8, FR-9, FR-10)**
     - **Rich Text Editing Engine (FR-8)**: TipTap v2 over ProseMirror with structured schema support for headings (H1–H4), lists (bullet, ordered, and nested task list / checklist with interactive checkboxes), blockquotes, horizontal rules, inline formatting (bold, italic, underline, strikethrough, inline code, highlight, links), syntax-highlighted code blocks (`lowlight`), and resizable/aligned images.
     - **Interactive UI & Keyboard Navigation**:
-        - Fixed formatting toolbar with active state reflection and accessible ARIA roles.
+        - Formatting toolbar that sticks under the site header while the page scrolls, with active state reflection and accessible ARIA roles; below 768px it is one row that scrolls sideways.
+        - Links: a typed `example.com` is stored as `https://example.com/` and an email address as `mailto:`; anything but web, mail, phone or on-site addresses is refused (`src/features/document/lib/editor-urls.ts`).
+        - Images: a file the server refuses shows its reason and inserts nothing (never a data URL, which every save would carry), and "Image URL" takes only web addresses.
         - Selection-aware floating bubble menu (`EditorBubbleMenu`) for instant inline formatting.
-        - Slash Command menu (`/` trigger) supporting keyboard navigation and instant block insertion.
+        - Slash Command menu (`/` trigger) supporting keyboard navigation and instant block insertion. It opens above the line when there is no room below, and Escape closes it until the next `/`.
         - Contextual table controls for dynamic row/col insertion, deletion, and header toggling.
         - Live word and character counter in the editor status bar.
     - **Real-Time Multiplayer Collaboration (FR-9)**:
@@ -330,7 +332,7 @@ Open [http://localhost:3000](http://localhost:3000) with your browser. You will 
 
 ## Known Limitations (Paddock)
 
-- Paddock has four people colours. With more than four people, two will share a colour.
+- Paddock has eight people colours, assigned by a hash of the user id, so any two people share one with a chance of one in eight, and with more than eight people some always will.
 - Some artboard details have no data behind them yet and were left out rather than faked: plan names and edit times on workspace cards, faces on discover-public cards, collaborators and live counts on document cards, the editor's "next deadline", the chat's "mentioned in this chat" panel and its formatting tools, and member counts on the invite card. Contributor bars on analytics are neutral because the analytics query exposes member ids, not user ids.
 - The document toolbar is sticky at 89px, which assumes the header stays 81px tall.
 - `/design-system/v2` is in `publicRoutes` (`src/lib/routes.ts`), so it opens without signing in. `/design-system` (v1) still needs a signed-in session.

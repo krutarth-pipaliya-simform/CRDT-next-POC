@@ -31,7 +31,7 @@ function TableAction({
             onClick={onClick}
             title={title}
             className={cn(
-                "inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-[0.8125rem] font-semibold whitespace-nowrap transition-colors",
+                "inline-flex h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-[0.8125rem] font-semibold whitespace-nowrap transition-colors",
                 destructive
                     ? "text-paddock-night-fg hover:bg-paddock-danger hover:text-paddock-on-danger"
                     : "text-paddock-night-fg hover:bg-paddock-night-fg/14",
@@ -48,12 +48,15 @@ function Divider() {
     return (
         <span
             aria-hidden="true"
-            className="mx-0.5 h-5 w-px bg-paddock-night-rule"
+            className="mx-0.5 h-5 w-px shrink-0 bg-paddock-night-rule"
         />
     );
 }
 
-/** Row, column and table actions, shown under the toolbar while the caret is in a table. */
+/**
+ * Row, column and table actions, shown under the toolbar while the caret is in
+ * a table. They stick with it, so below `md` they are one scrolling row too.
+ */
 export function TableControls({ editor }: TableControlsProps) {
     if (!editor || !editor.isActive("table")) {
         return null;
@@ -63,7 +66,7 @@ export function TableControls({ editor }: TableControlsProps) {
         <div
             role="toolbar"
             aria-label="Table controls"
-            className="paddock-night flex w-fit max-w-full flex-wrap items-center justify-center gap-y-0.5 rounded-[1.75rem] p-1.5"
+            className="paddock-night no-scrollbar flex w-fit max-w-full flex-wrap items-center justify-center gap-y-0.5 rounded-[1.75rem] p-1.5 max-md:flex-nowrap max-md:justify-start max-md:overflow-x-auto"
         >
             <Tag tone="night-subtle" className="px-3">
                 Table
