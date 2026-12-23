@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { findUserByEmail, isEmailTaken } from "@/features/auth/lib/find-user";
 import { db, resetDb } from "@/test/mock-db";
 
@@ -102,4 +105,19 @@ describe("isEmailTaken", () => {
         await expect(isEmailTaken("ada@x.co")).resolves.toBe(true);
         await expect(isEmailTaken("grace@x.co")).resolves.toBe(false);
     });
+});
+
+it("looks addresses up by exactly the expression that is indexed", () => {
+    const source = (path: string) =>
+        readFileSync(join(process.cwd(), path), "utf8");
+    const expression = 'lower("email" COLLATE "C")';
+
+    expect(source("src/features/auth/lib/find-user.ts")).toContain(
+        `WHERE ${expression} = `,
+    );
+    expect(
+        source(
+            "prisma/migrations/20261223120000_user_email_lower_index/migration.sql",
+        ),
+    ).toContain(`ON "User" (${expression})`);
 });
