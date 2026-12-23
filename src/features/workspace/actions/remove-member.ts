@@ -4,6 +4,10 @@ import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
+import {
+    announceUnassigned,
+    deleteMembership,
+} from "@/features/workspace/lib/delete-membership";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { revokeInvitationsAbove } from "@/features/workspace/lib/revoke-invitations";
 import {
@@ -31,6 +35,7 @@ export async function removeMemberAction(
         // updateMemberRoleAction: an admin removing another admin while that
         // admin demotes them must not leave the workspace without one.
         const callerId = session.user.id;
+        let unassigned: string[] = [];
         const outcome = await db.$transaction(
             async (tx) => {
                 const caller = await tx.workspaceMember.findFirst({
@@ -50,9 +55,7 @@ export async function removeMemberAction(
 
                 // Any outstanding link would let them straight back in.
                 await revokeInvitationsAbove(tx, workspaceId, null);
-                await tx.workspaceMember.delete({
-                    where: { id: targetMemberId },
-                });
+                unassigned = await deleteMembership(tx, targetMemberId);
                 return "ok" as const;
             },
             { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
@@ -70,6 +73,7 @@ export async function removeMemberAction(
             };
         }
 
+        announceUnassigned(workspaceId, unassigned);
         revalidatePath(`/${workspaceId}/settings/members`);
         revalidatePath(`/${workspaceId}/settings`);
         revalidatePath(`/${workspaceId}`, "layout");

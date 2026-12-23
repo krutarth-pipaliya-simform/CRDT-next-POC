@@ -1,4 +1,5 @@
 import { leaveWorkspaceAction } from "@/features/workspace/actions/leave-workspace";
+import { boardBus } from "@/lib/board-bus";
 import { auth, signInAs } from "@/test/mock-auth";
 import { db, resetDb } from "@/test/mock-db";
 
@@ -18,12 +19,14 @@ const tx = {
         update: jest.fn(),
         delete: jest.fn(),
     },
+    task: { findMany: jest.fn() },
 };
 
 beforeEach(() => {
     resetDb();
     auth.mockReset();
     Object.values(tx.workspaceMember).forEach((method) => method.mockReset());
+    tx.task.findMany.mockResolvedValue([]);
     signInAs("u1");
     db.$transaction.mockImplementation((run) => run(tx));
 });
@@ -38,6 +41,24 @@ describe("leaveWorkspaceAction", () => {
         expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), {
             isolationLevel: "Serializable",
         });
+    });
+
+    it("tells open boards which tasks lost their assignee", async () => {
+        tx.workspaceMember.findFirst.mockResolvedValue({
+            id: "m1",
+            role: "MEMBER",
+        });
+        tx.task.findMany.mockResolvedValue([{ id: "t1" }, { id: "t2" }]);
+        const changed: string[] = [];
+        const stop = boardBus.subscribe("w1", ({ taskId }) => {
+            changed.push(taskId);
+        });
+        await leaveWorkspaceAction("w1");
+        stop();
+        expect(tx.task.findMany).toHaveBeenCalledWith(
+            expect.objectContaining({ where: { assigneeId: "m1" } }),
+        );
+        expect(changed).toEqual(["t1", "t2"]);
     });
 
     it.each(["MEMBER", "GUEST"])(

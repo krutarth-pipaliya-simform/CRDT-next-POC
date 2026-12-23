@@ -1,6 +1,7 @@
 import { removeMemberAction } from "@/features/workspace/actions/remove-member";
 import { updateMemberRoleAction } from "@/features/workspace/actions/update-member-role";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
+import { boardBus } from "@/lib/board-bus";
 import { auth, signInAs } from "@/test/mock-auth";
 import { db, resetDb } from "@/test/mock-db";
 
@@ -38,6 +39,7 @@ beforeEach(() => {
     jest.mocked(getWorkspaceRole).mockResolvedValue("ADMIN");
     db.$transaction.mockImplementation((run) => run(db));
     db.workspaceMember.findFirst.mockResolvedValue({ id: "m-admin" });
+    db.task.findMany.mockResolvedValue([]);
 });
 
 describe("outstanding invite links", () => {
@@ -96,4 +98,14 @@ describe("outstanding invite links", () => {
         expect(result.error).toContain("Forbidden");
         expect(db.workspaceInvitation.deleteMany).not.toHaveBeenCalled();
     });
+});
+
+it("removing a member tells open boards which tasks they held", async () => {
+    targetHasRole("MEMBER");
+    db.task.findMany.mockResolvedValue([{ id: "t1" }]);
+    const listener = jest.fn();
+    const stop = boardBus.subscribe("w1", listener);
+    await removeMemberAction("w1", "m2");
+    stop();
+    expect(listener).toHaveBeenCalledWith({ taskId: "t1" });
 });

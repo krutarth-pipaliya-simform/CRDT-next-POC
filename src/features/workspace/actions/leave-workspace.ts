@@ -5,6 +5,10 @@ import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
 import {
+    announceUnassigned,
+    deleteMembership,
+} from "@/features/workspace/lib/delete-membership";
+import {
     CONFLICT_ERROR,
     isSerializationConflict,
 } from "@/features/workspace/lib/serialization-conflict";
@@ -55,6 +59,7 @@ export async function leaveWorkspaceAction(
         // and two admins leaving at once must not both rely on the other
         // staying (Postgres aborts one of them, P2034).
         const userId = session.user.id;
+        let unassigned: string[] = [];
         let outcome: "ok" | keyof typeof OUTCOME_ERRORS;
         try {
             outcome = await db.$transaction(
@@ -98,9 +103,7 @@ export async function leaveWorkspaceAction(
                         }
                     }
 
-                    await tx.workspaceMember.delete({
-                        where: { id: caller.id },
-                    });
+                    unassigned = await deleteMembership(tx, caller.id);
                     return "ok" as const;
                 },
                 {
@@ -118,6 +121,7 @@ export async function leaveWorkspaceAction(
             return { error: OUTCOME_ERRORS[outcome] };
         }
 
+        announceUnassigned(workspaceId, unassigned);
         revalidatePath(`/${workspaceId}`);
         revalidatePath(`/${workspaceId}`, "layout");
         revalidatePath(`/${workspaceId}/settings`);
