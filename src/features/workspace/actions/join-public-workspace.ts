@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/features/auth/lib/auth";
 import { recordActivity } from "@/features/activity/lib/record-activity";
 import { notify } from "@/features/notification/lib/notify";
+import { isDuplicateMembership } from "@/features/workspace/lib/duplicate-membership";
 import { db } from "@/lib/db";
 import { personLabel } from "@/lib/person-label";
 import { reportError } from "@/lib/report-error";
@@ -41,15 +42,26 @@ export async function joinPublicWorkspaceAction(workspaceId: string) {
             (m: { userId: string }) => m.userId === userId,
         );
 
-        if (!isMember) {
-            await db.workspaceMember.create({
-                data: {
-                    workspaceId,
-                    userId,
-                    role: Role.MEMBER,
-                },
-            });
+        // A double submit loses the insert to the first one: already a member.
+        const joined =
+            !isMember &&
+            (await db.workspaceMember
+                .create({
+                    data: {
+                        workspaceId,
+                        userId,
+                        role: Role.MEMBER,
+                    },
+                })
+                .then(
+                    () => true,
+                    (error: unknown) => {
+                        if (isDuplicateMembership(error)) return false;
+                        throw error;
+                    },
+                ));
 
+        if (joined) {
             await notify({
                 type: "MEMBER_JOINED",
                 title: `${personLabel(session.user)} joined the workspace`,

@@ -43,6 +43,17 @@ export async function getNotifications(
         return { notifications: [], unreadCount: 0 };
     }
 
+    return getNotificationsForUser(userId, limit);
+}
+
+/**
+ * The same read without a session lookup, for the notification stream, which
+ * runs after its response has started. `userId` must come from `auth()`.
+ */
+export async function getNotificationsForUser(
+    userId: string,
+    limit: number = NOTIFICATION_BELL_LIMIT,
+): Promise<NotificationInbox> {
     const [notifications, unreadCount] = await Promise.all([
         db.notification.findMany({
             where: { recipientId: userId },

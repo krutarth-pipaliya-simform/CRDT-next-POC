@@ -19,9 +19,11 @@ import {
     Underline,
     X,
 } from "lucide-react";
+import { toast } from "sonner";
 
 import { cn } from "@/lib/cn";
 
+import { applyLink, INVALID_LINK_MESSAGE } from "../lib/apply-link";
 import { selectFormatState } from "../lib/editor-format-state";
 
 export interface EditorBubbleMenuProps {
@@ -61,15 +63,9 @@ export function EditorBubbleMenu({
     }
 
     const setLink = () => {
-        if (!linkUrl) {
-            editor.chain().focus().extendMarkRange("link").unsetLink().run();
-        } else {
-            editor
-                .chain()
-                .focus()
-                .extendMarkRange("link")
-                .setLink({ href: linkUrl })
-                .run();
+        if (!applyLink(editor, linkUrl)) {
+            toast.error(INVALID_LINK_MESSAGE);
+            return;
         }
         setIsLinkPromptOpen(false);
         setLinkUrl("");

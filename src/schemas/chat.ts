@@ -106,6 +106,14 @@ export const chatAttachmentSchema = z
 
 export const sendMessageSchema = z.object({
     workspaceId: z.string().min(1, "Workspace ID is required"),
+    /**
+     * The message row's id, made by the sender (`createMessageId`) and reused
+     * on every retry, so a message is stored once however often it is sent.
+     */
+    messageId: z
+        .string()
+        .regex(/^[0-9a-f]{32}$/, "Invalid message ID")
+        .optional(),
     body: z
         .string()
         .trim()

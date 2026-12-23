@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/features/auth/lib/auth";
 import { recordActivity } from "@/features/activity/lib/record-activity";
 import { notify } from "@/features/notification/lib/notify";
+import { isDuplicateMembership } from "@/features/workspace/lib/duplicate-membership";
 import { db } from "@/lib/db";
 import { personLabel } from "@/lib/person-label";
 import {
@@ -24,6 +25,8 @@ const UNKNOWN_LINK_ERROR =
     "This invitation link is invalid or no longer exists. Ask your workspace admin for a new one.";
 const USED_LINK_ERROR = "This invitation link has already been used";
 const EXPIRED_LINK_ERROR = "This invitation link has expired";
+const RETRY_LINK_ERROR =
+    "Your role in this workspace changed while you were joining. Nothing changed and the link is still unused; open it again to retry.";
 
 function isInvitableRole(
     role: string,
@@ -44,7 +47,7 @@ async function getLostClaimError(
     const [invitation, membership] = await Promise.all([
         db.workspaceInvitation.findUnique({
             where: { id: invitationId },
-            select: { usedAt: true },
+            select: { usedAt: true, expiresAt: true },
         }),
         db.workspaceMember.findFirst({
             where: { workspaceId, userId },
@@ -56,7 +59,12 @@ async function getLostClaimError(
     }
     // Deleted: an admin revoked it by lowering a role or removing someone.
     if (!invitation) return UNKNOWN_LINK_ERROR;
-    return invitation.usedAt ? USED_LINK_ERROR : EXPIRED_LINK_ERROR;
+    if (invitation.usedAt) return USED_LINK_ERROR;
+    // Still open: the claim was rolled back because another join of theirs,
+    // with less access, finished first.
+    return invitation.expiresAt > new Date()
+        ? RETRY_LINK_ERROR
+        : EXPIRED_LINK_ERROR;
 }
 
 export async function joinWorkspaceAction(token: string) {
@@ -143,9 +151,7 @@ export async function joinWorkspaceAction(token: string) {
                     });
                 } catch (error) {
                     if (error instanceof RoleChangedError) {
-                        return {
-                            error: "Your role in this workspace changed while you were joining. Nothing changed and the link is still unused; open it again to retry.",
-                        };
+                        return { error: RETRY_LINK_ERROR };
                     }
                     throw error;
                 }
@@ -175,26 +181,32 @@ export async function joinWorkspaceAction(token: string) {
             // matches only while it is unused and unexpired, so of two people
             // accepting the same link at once, exactly one gets it.
             const userId = session.user.id;
-            const joined = await db.$transaction(async (tx) => {
-                const claimed = await tx.workspaceInvitation.updateMany({
-                    where: {
-                        id: invitation.id,
-                        usedAt: null,
-                        expiresAt: { gt: new Date() },
-                    },
-                    data: { usedAt: new Date() },
-                });
-                if (claimed.count !== 1) return false;
+            const joined = await db
+                .$transaction(async (tx) => {
+                    const claimed = await tx.workspaceInvitation.updateMany({
+                        where: {
+                            id: invitation.id,
+                            usedAt: null,
+                            expiresAt: { gt: new Date() },
+                        },
+                        data: { usedAt: new Date() },
+                    });
+                    if (claimed.count !== 1) return false;
 
-                await tx.workspaceMember.create({
-                    data: {
-                        workspaceId,
-                        userId,
-                        role: invitation.role,
-                    },
+                    await tx.workspaceMember.create({
+                        data: {
+                            workspaceId,
+                            userId,
+                            role: invitation.role,
+                        },
+                    });
+                    return true;
+                })
+                .catch((error: unknown) => {
+                    // They joined another way meanwhile; the claim rolled back.
+                    if (isDuplicateMembership(error)) return false;
+                    throw error;
                 });
-                return true;
-            });
 
             if (!joined) {
                 const error = await getLostClaimError(

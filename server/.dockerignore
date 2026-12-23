@@ -1,0 +1,13 @@
+# The collab image builds from ./server, so the root .dockerignore does not
+# apply here. The Dockerfile copies package*.json, tsconfig.json and src.
+node_modules
+dist
+coverage
+.env
+.env.*
+!.env.example
+*.log
+**/*.test.ts
+**/.DS_Store
+Dockerfile
+.dockerignore

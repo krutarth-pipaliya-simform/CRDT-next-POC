@@ -41,3 +41,11 @@ export const notificationPayloadSchema = z.object({
         })
         .nullable(),
 });
+
+/** The `inbox` frame that opens every stream: the bell's current state. */
+export const inboxFrameSchema = z.object({
+    notifications: z.array(notificationPayloadSchema),
+    asOf: z.string(),
+    complete: z.boolean(),
+    unreadCount: z.number().int().nonnegative(),
+});
