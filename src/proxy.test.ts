@@ -13,11 +13,18 @@ function isHandler(value: unknown): value is Handler {
     return typeof value === "function";
 }
 
-function visit(path: string, sessionId?: string) {
+function visit(path: string, sessionId?: string, init?: { action: string }) {
     if (!isHandler(proxy)) throw new Error("proxy is not a function");
-    const request = Object.assign(new NextRequest(`http://app.test${path}`), {
-        auth: sessionId ? { user: { id: "u1" }, sessionId } : null,
-    });
+    const request = Object.assign(
+        new NextRequest(
+            `http://app.test${path}`,
+            init && {
+                method: "POST",
+                headers: { "next-action": init.action },
+            },
+        ),
+        { auth: sessionId ? { user: { id: "u1" }, sessionId } : null },
+    );
     return proxy(request);
 }
 
@@ -93,4 +100,15 @@ describe("matcher", () => {
             expect(matcher.test(path)).toBe(true);
         },
     );
+});
+
+describe("Server Actions", () => {
+    it.each([
+        ["/login", "s1"],
+        ["/register", "s1"],
+        ["/w1/tasks", undefined],
+    ])("never answers one from %s with a redirect", (path, sessionId) => {
+        const response = visit(path, sessionId, { action: "a1" });
+        expect(response?.headers.get("location") ?? null).toBeNull();
+    });
 });
