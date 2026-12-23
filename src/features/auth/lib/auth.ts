@@ -72,11 +72,20 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                         : email,
                 );
 
-                if (!user || !user.password) {
+                if (!user) {
                     return null;
                 }
 
-                const isValid = await bcrypt.compare(password, user.password);
+                // The only place that needs the hash, so it is read only here.
+                const stored = await db.user.findUnique({
+                    where: { id: user.id },
+                    select: { password: true },
+                });
+                if (!stored?.password) {
+                    return null;
+                }
+
+                const isValid = await bcrypt.compare(password, stored.password);
 
                 if (!isValid) {
                     return null;

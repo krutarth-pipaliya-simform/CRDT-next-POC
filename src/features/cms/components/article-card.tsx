@@ -20,7 +20,7 @@ export function ArticleCard({ article }: ArticleCardProps) {
             tone="sheet"
             tab={article.category ?? undefined}
             className="h-full"
-            bodyClassName="flex h-full flex-col gap-3 p-6"
+            bodyClassName="flex h-full flex-col gap-3 px-6 pt-6 pb-12"
         >
             <h2 className="m-0 text-xl font-bold leading-snug">
                 <Link

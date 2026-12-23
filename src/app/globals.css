@@ -1,6 +1,10 @@
 @import url("https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css");
 @import "tailwindcss";
 
+/* The document editor is open and little height is left, for example above an
+   on-screen keyboard (src/features/document/lib/short-viewport.ts). */
+@custom-variant short-viewport ([data-short-viewport] &);
+
 /* ─── Brand Tokens ─────────────────────────────────────── */
 @theme {
     /* ── Neutrals ──────────────────────────────────────────

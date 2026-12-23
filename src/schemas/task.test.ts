@@ -58,6 +58,47 @@ describe("createTaskSchema", () => {
     });
 });
 
+describe("due dates", () => {
+    const schemas = {
+        create: (dueDate: unknown) =>
+            createTaskSchema.safeParse({
+                workspaceId: "w1",
+                title: "T",
+                dueDate,
+            }),
+        update: (dueDate: unknown) =>
+            updateTaskSchema.safeParse({ taskId: "t1", dueDate }),
+    };
+
+    it.each(["create", "update"] as const)(
+        "%s rejects absurd and invalid dates with a readable error",
+        (name) => {
+            for (const dueDate of [
+                "20270-12-22",
+                "+020270-12-22",
+                "1999-12-31",
+                "2101-01-01",
+                "2026-02-30",
+                "2026-13-01",
+                "tomorrow",
+            ]) {
+                const result = schemas[name](dueDate);
+                expect(result.success).toBe(false);
+                expect(result.error?.issues[0]?.message).toMatch(/due date/);
+            }
+        },
+    );
+
+    it.each(["create", "update"] as const)(
+        "%s accepts a real day and a blank",
+        (name) => {
+            for (const dueDate of ["2026-12-22", "2028-02-29", "", undefined]) {
+                expect(schemas[name](dueDate).success).toBe(true);
+            }
+        },
+    );
+});
+
 describe("task mutation schemas", () => {
     it("exposes the five board columns as statuses", () => {
         expect(taskStatusSchema.options).toEqual([
