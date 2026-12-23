@@ -39,6 +39,7 @@ const note = {
     title: "Ana mentioned you",
     body: "in Roadmap",
     href: "/w1/chat",
+    workspaceId: "w1",
 };
 
 function failWith(statusCode: number) {
@@ -50,6 +51,10 @@ beforeEach(() => {
     send.mockReset();
     jest.mocked(after).mockReset();
     jest.mocked(getVapidDetails).mockReturnValue(vapid);
+    db.workspaceMember.findMany.mockResolvedValue([
+        { workspaceId: "w1", userId: "u1" },
+        { workspaceId: "w1", userId: "u2" },
+    ]);
     jest.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => {
@@ -109,6 +114,23 @@ describe("deliverPush", () => {
             vapidDetails: vapid,
             timeout: expect.any(Number),
         });
+    });
+
+    it("sends nothing about a workspace the recipient has left", async () => {
+        db.workspaceMember.findMany.mockResolvedValue([
+            { workspaceId: "w1", userId: "u2" },
+            { workspaceId: "w2", userId: "u1" },
+        ]);
+        db.pushSubscription.findMany.mockResolvedValue([
+            subscription("phone", "u1"),
+        ]);
+
+        await deliverPush([note, { ...note, id: "n2", workspaceId: "w2" }]);
+
+        const sent = send.mock.calls.map(
+            ([, payload]) => JSON.parse(String(payload)).id,
+        );
+        expect(sent).toEqual(["n2"]);
     });
 
     it("leaves out people on Do not disturb and browsers whose session lapsed", async () => {
@@ -224,7 +246,7 @@ describe("deliverPush", () => {
             "https://fcm.googleapis.com/fcm/send/phone",
         );
         expect(request.headers).toMatchObject({
-            TTL: 86400,
+            TTL: 3600,
             "Content-Encoding": "aes128gcm",
         });
         expect(request.body?.length).toBeGreaterThan(String(payload).length);

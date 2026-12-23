@@ -256,7 +256,7 @@ All TypeScript/React source files MUST strictly follow these ordering and naming
 
 ### Web Push (Binding)
 
-- **Push lives in `src/features/push/`.** `notify()` is the only caller of `queuePush()`; do not send pushes from features. Delivery runs in `after()`, is best effort, and removes subscriptions the push service answers 404/410 for.
+- **Push lives in `src/features/push/`.** `notify()` is the only caller of `queuePush()`; do not send pushes from features. Delivery runs in `after()`, is best effort, and removes subscriptions the push service answers 404/410 for. It re-checks that each recipient is still a workspace member, and the push service holds a push for an offline device for one hour at most, because a sent push cannot be recalled.
 - **Endpoints are SSRF input.** The server POSTs to them, so every write goes through `pushSubscriptionSchema` (https and an allowlist of push-service hosts). Extend `PUSH_SERVICE_HOSTS`, never bypass it.
 - **A subscription belongs to one account.** Re-registering an endpoint moves it, only with the same keys. Every "Log out" control awaits `unsubscribeOnSignOut()` before `logoutAction()` (through `LogoutForm`); the header bell drops a subscription the signed-in account does not own, and rows not seen for 30 days (the session lifetime) are not sent to. Signing out and the sign-in pages also close notifications already on screen, whether or not push is still on.
 - **`pushManager.subscribe()` always gets a time limit** (20 s): it never settles while the browser's push service is unreachable, and it runs under a lock that other tabs and the worker wait for.
