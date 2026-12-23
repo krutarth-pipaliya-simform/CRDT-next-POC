@@ -15,12 +15,17 @@ import type { CollabTarget } from "../schemas";
  * provider holds (after a `revalidatePath`); renewal restarts from it, and
  * reconnects if an earlier refusal had disconnected the provider. A ticket
  * for someone else than the page was opened by ends access instead.
+ *
+ * `hasEnded` is the caller's record of that ("other_user"), however it was
+ * found out: the provider then stays disconnected until a reload, even if the
+ * first person logs in again and a refresh brings their new ticket.
  */
 export function useCollabTicketRenewal(
     provider: TicketedProvider | null,
     ticket: CollabTicket | null,
     target: CollabTarget,
     handlers: TicketRenewalHandlers = {},
+    hasEnded = false,
 ): void {
     const handlersRef = useRef(handlers);
     useEffect(() => {
@@ -33,6 +38,10 @@ export function useCollabTicketRenewal(
 
     useEffect(() => {
         if (!provider || !ticket) return;
+        if (hasEnded) {
+            provider.disconnect();
+            return;
+        }
         if (firstTicketRef.current?.userId !== ticket.userId) {
             provider.disconnect();
             handlersRef.current.onRefused?.("other_user");
@@ -53,5 +62,5 @@ export function useCollabTicketRenewal(
             handlersRef.current.onTicket?.(ticket);
         }
         return stop;
-    }, [provider, ticket, targetKey]);
+    }, [provider, ticket, targetKey, hasEnded]);
 }

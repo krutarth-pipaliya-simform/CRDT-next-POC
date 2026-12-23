@@ -96,6 +96,9 @@ const SAVED = {
     data: { id: "d1", updatedAt: new Date(0) },
 };
 
+/** The page refreshed after this person changed their name. */
+let refreshAs: (name: string) => void;
+
 function render(initial?: Y.Doc, canEdit = true) {
     const props = {
         documentId: "d1",
@@ -104,7 +107,6 @@ function render(initial?: Y.Doc, canEdit = true) {
         initialContentBase64: initial
             ? Buffer.from(Y.encodeStateAsUpdate(initial)).toString("base64")
             : null,
-        currentUser: { id: "u1", name: "Ada" },
         collabTicket: {
             token: "t",
             userId: "u1",
@@ -113,7 +115,13 @@ function render(initial?: Y.Doc, canEdit = true) {
         },
         canEdit,
     };
-    return renderHook(() => useDocumentCollab(props)).result;
+    const { result, rerender } = renderHook(
+        (name: string) =>
+            useDocumentCollab({ ...props, currentUser: { id: "u1", name } }),
+        { initialProps: "Ada" },
+    );
+    refreshAs = rerender;
+    return result;
 }
 type Hook = ReturnType<typeof render>;
 
@@ -529,6 +537,18 @@ describe("useDocumentCollab when the ticket renews", () => {
         await wait(20_000);
         expect(mockSave).not.toHaveBeenCalled();
         expect(hook.current.ydoc.getText("default").toString()).toBe("mine");
+    });
+
+    it("does not reconnect after that, whatever a refresh brings", async () => {
+        render();
+        await connect();
+        act(() => renewal().onRefused?.("other_user"));
+        expect(jest.mocked(useCollabTicketRenewal).mock.lastCall?.[4]).toBe(
+            true,
+        );
+        FakeProvider.last.connect.mockClear();
+        refreshAs("Ada L.");
+        expect(FakeProvider.last.connect).not.toHaveBeenCalled();
     });
 
     it("saves as, and keeps offline text for, the person who opened the page", async () => {

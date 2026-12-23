@@ -40,7 +40,7 @@ const MESSAGES: Record<
     },
     other_user: {
         title: "Someone else is logged in on this browser now",
-        body: "Live updates and saving have stopped, so nothing of yours is saved under their name. Copy what you need, then reload the page.",
+        body: "Live updates and saving from this page have stopped. Copy what you need, then reload the page.",
     },
     no_access: {
         title: "You no longer have access to this document",

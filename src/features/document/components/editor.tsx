@@ -418,6 +418,7 @@ export function CollaborativeEditor({
                 open={isImageDialogOpen}
                 onClose={() => setIsImageDialogOpen(false)}
                 workspaceId={workspaceId}
+                userId={currentUser.id}
                 onInsert={(data) => {
                     if (editor && !isReadOnly) {
                         editor

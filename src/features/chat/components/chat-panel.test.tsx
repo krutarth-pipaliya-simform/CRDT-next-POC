@@ -12,7 +12,8 @@ jest.mock("../hooks/use-workspace-chat", () => ({
 }));
 jest.mock("./message-list", () => ({ MessageList: () => null }));
 
-const panel = (access: ChatAccess, canPost = true) => {
+const ada = { id: "u1", name: "Ada" };
+const panel = (access: ChatAccess, canPost = true, currentUser = ada) => {
     jest.mocked(useWorkspaceChat).mockReturnValue({
         messages: [],
         participants: [],
@@ -31,7 +32,7 @@ const panel = (access: ChatAccess, canPost = true) => {
             workspaceName="Team"
             initialMessages={[]}
             initialReadReceipts={[]}
-            currentUser={{ id: "u1", name: "Ada" }}
+            currentUser={currentUser}
             canPost={canPost}
             canJoin={false}
             collabTicket={null}
@@ -54,6 +55,14 @@ it.each([
     expect(screen.getByRole("alert")).toHaveTextContent(notice);
     expect(box).toHaveValue("my draft");
     expect(box.hasAttribute("readonly")).toBe(isLocked);
+});
+
+it("stays the opener's page when a refresh brings another user", () => {
+    const { rerender } = render(panel("unchanged"));
+    rerender(panel("unchanged", true, { id: "u2", name: "Ben" }));
+    expect(jest.mocked(useWorkspaceChat).mock.lastCall?.[0].currentUser).toBe(
+        ada,
+    );
 });
 
 it("tells a visitor who lost access so, not to join", () => {

@@ -184,7 +184,13 @@ export function useWorkspaceChat({
                         : "none",
                 ),
         },
+        access === "other_user",
     );
+    // For the effect that connects, which a refresh can run again
+    const hasEndedRef = useRef(false);
+    useEffect(() => {
+        hasEndedRef.current = access === "other_user";
+    }, [access]);
 
     // Seeded from the ticket (a server prop, the same in both renders), never
     // from the provider, which only exists in the browser; the status effects
@@ -355,7 +361,7 @@ export function useWorkspaceChat({
         provider.on("sync", handleSync);
         awareness.on("change", handleAwarenessChange);
         awareness.on("update", handleAwarenessChange);
-        provider.connect();
+        if (!hasEndedRef.current) provider.connect();
 
         return () => {
             provider.off("status", handleStatus);
@@ -446,10 +452,8 @@ export function useWorkspaceChat({
                 const result = await sendMessageAction(formData);
 
                 if (!result.success) {
-                    if (result.code === "other_user") {
-                        setAccess("other_user");
-                        provider?.disconnect();
-                    }
+                    // Renewal disconnects
+                    if (result.code === "other_user") setAccess("other_user");
                     markFailed(localId);
                     return result.error;
                 }
@@ -483,7 +487,7 @@ export function useWorkspaceChat({
                 setIsSending(false);
             }
         },
-        [workspaceId, currentUser.id, provider, broadcast, markFailed],
+        [workspaceId, currentUser.id, broadcast, markFailed],
     );
 
     const markSending = useCallback((localId: string) => {

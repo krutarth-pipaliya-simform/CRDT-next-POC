@@ -216,9 +216,11 @@ export function useDocumentCollab({
     }, [mayEdit]);
 
     // A deleted document has no live room to stay in; nor may this page go on
-    // syncing once someone else is logged in.
+    // syncing once someone else is logged in. Final until a reload.
+    const hasLeftRoomRef = useRef(false);
     useEffect(() => {
         if (lostReason === "deleted" || lostReason === "other_user") {
+            hasLeftRoomRef.current = true;
             provider?.disconnect();
         }
     }, [lostReason, provider]);
@@ -238,6 +240,7 @@ export function useDocumentCollab({
         (reason: "deleted" | "forbidden" | "other_user") => {
             isDirtyRef.current = false;
             setLostReason((prev) => {
+                if (prev === "other_user") return prev;
                 if (reason !== "forbidden") return reason;
                 // Being out of the workspace explains more than a refused save.
                 return prev ?? "no_edit_access";
@@ -347,6 +350,7 @@ export function useDocumentCollab({
                 if (reason === "forbidden") setLostReason("no_access");
             },
         },
+        lostReason === "other_user",
     );
 
     const takeOverEditing = useCallback(() => {
@@ -578,7 +582,7 @@ export function useDocumentCollab({
         provider.on("sync", handleSync);
         provider.awareness.on("change", handleAwarenessChange);
         provider.awareness.on("update", handleAwarenessChange);
-        provider.connect();
+        if (!hasLeftRoomRef.current) provider.connect();
 
         return () => {
             provider.off("status", handleStatus);

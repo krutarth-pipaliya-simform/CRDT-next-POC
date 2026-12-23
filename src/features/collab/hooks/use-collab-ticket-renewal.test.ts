@@ -80,6 +80,33 @@ it("stops instead of using a ticket the page was refreshed with for someone else
     expect(handlers.onRefused).toHaveBeenCalledWith("other_user");
 });
 
+it("stays disconnected once ended, even with the first person's new ticket", () => {
+    const { provider, stop } = setup();
+    const onTicket = jest.fn();
+    const { rerender } = renderHook(
+        (props) =>
+            useCollabTicketRenewal(
+                provider,
+                props.ticket,
+                target,
+                { onTicket },
+                props.hasEnded,
+            ),
+        { initialProps: { ticket: ticket("t0"), hasEnded: false } },
+    );
+    rerender({ ticket: ticket("t0"), hasEnded: true });
+    expect(stop).toHaveBeenCalled();
+    expect(provider.disconnect).toHaveBeenCalled();
+    provider.connect.mockClear();
+    mockStart.mockClear();
+    onTicket.mockClear();
+
+    rerender({ ticket: ticket("t9"), hasEnded: true });
+    expect(mockStart).not.toHaveBeenCalled();
+    expect(provider.connect).not.toHaveBeenCalled();
+    expect(onTicket).not.toHaveBeenCalled();
+});
+
 it("does nothing without a provider or a ticket", () => {
     const { provider } = setup();
     renderHook(() => useCollabTicketRenewal(null, ticket("t0"), target));
