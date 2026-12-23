@@ -8,7 +8,7 @@ import "server-only";
  * Deletes a membership inside the caller's transaction. The database clears
  * the person from the tasks assigned to them, which no task write announces,
  * so this returns those tasks' ids: once the transaction is committed, pass
- * them to `announceUnassigned`.
+ * them to `announceDeparture`.
  */
 export async function deleteMembership(
     tx: Prisma.TransactionClient,
@@ -22,10 +22,15 @@ export async function deleteMembership(
     return tasks.map((task) => task.id);
 }
 
-/** Shows the change on every open board. */
-export function announceUnassigned(
+/**
+ * Closes the person's own open board, or makes it read-only where visitors
+ * may look, and shows everyone which tasks lost their assignee.
+ */
+export function announceDeparture(
     workspaceId: string,
+    userId: string,
     taskIds: readonly string[],
 ): void {
+    boardBus.publish(workspaceId, { roleOf: userId });
     for (const taskId of taskIds) boardBus.publish(workspaceId, { taskId });
 }

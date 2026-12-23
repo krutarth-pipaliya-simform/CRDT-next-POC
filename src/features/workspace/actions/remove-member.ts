@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
 import {
-    announceUnassigned,
+    announceDeparture,
     deleteMembership,
 } from "@/features/workspace/lib/delete-membership";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
@@ -35,6 +35,7 @@ export async function removeMemberAction(
         // updateMemberRoleAction: an admin removing another admin while that
         // admin demotes them must not leave the workspace without one.
         const callerId = session.user.id;
+        let removedUserId = "";
         let unassigned: string[] = [];
         const outcome = await db.$transaction(
             async (tx) => {
@@ -55,6 +56,7 @@ export async function removeMemberAction(
 
                 // Any outstanding link would let them straight back in.
                 await revokeInvitationsAbove(tx, workspaceId, null);
+                removedUserId = member.userId;
                 unassigned = await deleteMembership(tx, targetMemberId);
                 return "ok" as const;
             },
@@ -73,7 +75,7 @@ export async function removeMemberAction(
             };
         }
 
-        announceUnassigned(workspaceId, unassigned);
+        announceDeparture(workspaceId, removedUserId, unassigned);
         revalidatePath(`/${workspaceId}/settings/members`);
         revalidatePath(`/${workspaceId}/settings`);
         revalidatePath(`/${workspaceId}`, "layout");

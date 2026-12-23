@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 import { joinWorkspaceAction } from "@/features/workspace/actions/join-workspace";
+import { boardBus } from "@/lib/board-bus";
 import { auth, signInAs } from "@/test/mock-auth";
 import { db, resetDb } from "@/test/mock-db";
 
@@ -68,11 +69,29 @@ describe("joinWorkspaceAction", () => {
         db.workspaceInvitation.updateMany.mockResolvedValue({ count: 1 });
         db.workspaceMember.updateMany.mockResolvedValue({ count: 1 });
 
+        const published = jest.fn();
+        const stop = boardBus.subscribe("w1", published);
         await expect(joinWorkspaceAction("t")).rejects.toThrow("REDIRECT:/w1");
+        stop();
+        // Their open board then offers editing.
+        expect(published.mock.calls).toEqual([[{ roleOf: "u1" }]]);
         expect(db.workspaceMember.updateMany).toHaveBeenCalledWith({
             where: { id: "m1", role: "GUEST" },
             data: { role: "MEMBER" },
         });
+    });
+
+    it("tells an open board that a visitor became a member", async () => {
+        db.workspaceInvitation.findUnique.mockResolvedValue(
+            outstandingLink("MEMBER"),
+        );
+        db.workspaceMember.findFirst.mockResolvedValue(null);
+        db.workspaceInvitation.updateMany.mockResolvedValue({ count: 1 });
+        const published = jest.fn();
+        const stop = boardBus.subscribe("w1", published);
+        await expect(joinWorkspaceAction("t")).rejects.toThrow("REDIRECT:/w1");
+        stop();
+        expect(published.mock.calls).toEqual([[{ roleOf: "u1" }]]);
     });
 
     it("leaves a link for less access unused", async () => {

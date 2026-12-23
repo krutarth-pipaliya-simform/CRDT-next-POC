@@ -100,14 +100,17 @@ describe("outstanding invite links", () => {
     });
 });
 
-it("removing a member tells open boards which tasks they held", async () => {
+it("removing a member closes their board and frees their tasks on others", async () => {
     targetHasRole("MEMBER");
     db.task.findMany.mockResolvedValue([{ id: "t1" }]);
     const listener = jest.fn();
     const stop = boardBus.subscribe("w1", listener);
     await removeMemberAction("w1", "m2");
     stop();
-    expect(listener).toHaveBeenCalledWith({ taskId: "t1" });
+    expect(listener.mock.calls).toEqual([
+        [{ roleOf: "u2" }],
+        [{ taskId: "t1" }],
+    ]);
 });
 
 it.each([

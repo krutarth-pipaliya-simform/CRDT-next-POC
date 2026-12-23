@@ -5,13 +5,14 @@ import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
 import {
-    announceUnassigned,
+    announceDeparture,
     deleteMembership,
 } from "@/features/workspace/lib/delete-membership";
 import {
     CONFLICT_ERROR,
     isSerializationConflict,
 } from "@/features/workspace/lib/serialization-conflict";
+import { boardBus } from "@/lib/board-bus";
 import { db } from "@/lib/db";
 import { leaveWorkspaceSchema } from "@/schemas/workspace";
 
@@ -59,6 +60,7 @@ export async function leaveWorkspaceAction(
         // and two admins leaving at once must not both rely on the other
         // staying (Postgres aborts one of them, P2034).
         const userId = session.user.id;
+        let newAdminUserId: string | null = null;
         let unassigned: string[] = [];
         let outcome: "ok" | keyof typeof OUTCOME_ERRORS;
         try {
@@ -98,6 +100,7 @@ export async function leaveWorkspaceAction(
                                 where: { id: target.id },
                                 data: { role: Role.ADMIN },
                             });
+                            newAdminUserId = target.userId;
                         } else if (!others.some((m) => m.role === Role.ADMIN)) {
                             return "needs-transfer" as const;
                         }
@@ -121,7 +124,11 @@ export async function leaveWorkspaceAction(
             return { error: OUTCOME_ERRORS[outcome] };
         }
 
-        announceUnassigned(workspaceId, unassigned);
+        // The new admin's open board then offers what they may now do.
+        if (newAdminUserId) {
+            boardBus.publish(workspaceId, { roleOf: newAdminUserId });
+        }
+        announceDeparture(workspaceId, userId, unassigned);
         revalidatePath(`/${workspaceId}`);
         revalidatePath(`/${workspaceId}`, "layout");
         revalidatePath(`/${workspaceId}/settings`);

@@ -58,7 +58,33 @@ describe("leaveWorkspaceAction", () => {
         expect(tx.task.findMany).toHaveBeenCalledWith(
             expect.objectContaining({ where: { assigneeId: "m1" } }),
         );
-        expect(changed).toEqual([{ taskId: "t1" }, { taskId: "t2" }]);
+        expect(changed).toEqual([
+            { roleOf: "u1" },
+            { taskId: "t1" },
+            { taskId: "t2" },
+        ]);
+    });
+
+    it("tells the new admin's open board, once it is saved", async () => {
+        const changed: unknown[] = [];
+        const stop = boardBus.subscribe("w1", (change) => {
+            changed.push(change);
+        });
+        tx.workspaceMember.findFirst.mockResolvedValue({
+            id: "m1",
+            role: "ADMIN",
+        });
+        tx.workspaceMember.findMany.mockResolvedValue([other("GUEST")]);
+        db.$transaction.mockImplementationOnce(async (run) => {
+            const outcome = await run(tx);
+            expect(changed).toEqual([]);
+            return outcome;
+        });
+        await expect(leaveWorkspaceAction("w1", "m2")).resolves.toEqual({
+            success: true,
+        });
+        stop();
+        expect(changed).toEqual([{ roleOf: "u2" }, { roleOf: "u1" }]);
     });
 
     it.each(["MEMBER", "GUEST"])(
