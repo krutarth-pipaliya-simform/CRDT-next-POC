@@ -226,10 +226,11 @@ All TypeScript/React source files MUST strictly follow these ordering and naming
 
 ### Analytics & Charting Conventions (Binding)
 
-- **Charts Read the Design System**: ECharts colors come from `readChartPalette()`, which reads the `--color-paddock-chart-*` tokens (declared in the Paddock `:root` block, each with a dark value) out of the cascade at runtime. Charts sit on a `paddock-night` band, so the chart tokens are tuned for night in both themes and use only lime, paper and neutrals — counts are not people. Never hardcode hex values in a chart option; add a token in `globals.css` first, exactly as with Tailwind classes.
+- **Charts Read the Design System**: ECharts colors come from `readChartPalette()`, which reads the `--color-paddock-chart-*` tokens (declared in the Paddock `:root` block, each with a dark value) out of the cascade at runtime. Charts sit on a `paddock-night` band, so the chart tokens are tuned for night in both themes and use only lime, paper and neutrals — counts are not people. When those run out, tell lines apart by pattern (dashed, dotted) and let the legend draw it. Never hardcode hex values in a chart option; add a token in `globals.css` first, exactly as with Tailwind classes.
 - **ECharts Is Always Dynamically Imported**: The library loads inside `src/features/dashboard/components/echart.tsx` via `import("echarts")` so its payload never reaches routes that draw nothing. Charts are created once per mount; option changes go through `setOption(option, true)`.
 - **Every Chart Carries a Text Summary**: Charts render as `role="img"` with an `aria-label` stating the actual numbers, and headline figures are duplicated in server-rendered `<StatTile>`s so the page is useful before (and without) hydration.
 - **Time Series Zoom, Every Chart Exports**: a chart with a date axis uses `timeSeriesZoom(palette)` and leaves `SLIDER_SPACE` at the bottom of its grid. Pass `exportable={{ title, csv }}` to `EChart` so the chart gets PNG and CSV buttons; build CSV with `toCsv()` from `chart-export.ts`, which guards against spreadsheet formula injection. A translucent token colour is made with `withAlpha(token, alpha)`, never a literal.
+- **A PNG Must Stand Alone**: when a chart's key is HTML beside the canvas, pass `exportable.png` with an option that draws the legend itself. A legend that wraps on a narrow chart needs a `media` entry that moves the grid down.
 - **Aggregation Queries Guard Themselves**: `getWorkspaceAnalytics` re-checks membership via `getWorkspaceRole` and returns `null` for non-members, independently of the page's own guard.
 
 ### Headless CMS Content (Binding)
@@ -277,6 +278,7 @@ All TypeScript/React source files MUST strictly follow these ordering and naming
 ### Kanban Columns (Binding)
 
 - **`COLUMN_ORDER` Is the Board**: Backlog, To Do, In Progress, Review, Completed. Status labels, select options, pills and chart ordering read from `TASK_STATUS_LABELS` / `COLUMN_ORDER` (`src/features/task/types.ts`); `DONE` is the completion state that notifications and analytics key on.
+- **`completedAt` Follows `status`**: every write that sets `Task.status` also sets `completedAt: completedAtFor(status, previousRow)` (`src/features/task/lib/completed-at.ts`), including seeds. Date completions by it, never by `updatedAt`.
 
 ### Local Testing
 

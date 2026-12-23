@@ -1,5 +1,6 @@
 import { Role, TaskPriority, TaskStatus } from "@prisma/client";
 
+import { completedAtFor } from "@/features/task/lib/completed-at";
 import { db as prisma } from "@/lib/db";
 
 async function main() {
@@ -113,6 +114,7 @@ async function main() {
             await prisma.task.create({
                 data: {
                     ...taskData,
+                    completedAt: completedAtFor(taskData.status),
                     workspaceId: workspace.id,
                 },
             });

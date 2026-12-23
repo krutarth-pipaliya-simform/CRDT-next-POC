@@ -25,8 +25,8 @@ import { EChart } from "./echart";
 
 /**
  * Every widget here is drawn on the analytics night band. Counts are not
- * people, so the series use lime, paper and neutrals from `readChartPalette()`
- * and never a presence hue.
+ * people, so the series use lime, paper and neutrals from
+ * `readChartPalette()` and never a presence hue.
  */
 
 export interface CompletionGaugeProps {
@@ -123,6 +123,18 @@ export interface ActivityChartProps {
     points: ActivityPoint[];
 }
 
+interface ActivitySeries {
+    name: string;
+    data: number[];
+    color: string;
+    width: number;
+    pattern: "solid" | "dashed" | "dotted";
+    area: boolean;
+}
+
+/** Pixels kept above the plot for a legend of one, two or three rows. */
+const ACTIVITY_LEGEND_SPACE = { oneRow: 44, twoRows: 72, threeRows: 100 };
+
 /** Daily workspace activity across tasks, documents and chat. */
 export function ActivityChart({ points }: ActivityChartProps) {
     const { resolvedTheme } = useTheme();
@@ -132,15 +144,15 @@ export function ActivityChart({ points }: ActivityChartProps) {
         const base = baseChartStyles(palette);
         const labels = points.map((point) => point.label);
 
-        // Lime leads; the rest recede in order. Documents are dashed so the
-        // two neutral lines differ by more than lightness alone.
-        const series = [
+        // Lime leads and paper follows. Two greys could not be told apart, so
+        // documents are dashed and messages are paper again, but dotted.
+        const series: ActivitySeries[] = [
             {
                 name: "Tasks created",
                 data: points.map((point) => point.tasksCreated),
                 color: palette.accent,
                 width: 3,
-                dashed: false,
+                pattern: "solid",
                 area: true,
             },
             {
@@ -148,7 +160,7 @@ export function ActivityChart({ points }: ActivityChartProps) {
                 data: points.map((point) => point.tasksCompleted),
                 color: palette.strong,
                 width: 2.2,
-                dashed: false,
+                pattern: "solid",
                 area: false,
             },
             {
@@ -156,15 +168,15 @@ export function ActivityChart({ points }: ActivityChartProps) {
                 data: points.map((point) => point.documents),
                 color: palette.muted,
                 width: 2,
-                dashed: true,
+                pattern: "dashed",
                 area: false,
             },
             {
                 name: "Messages",
                 data: points.map((point) => point.messages),
-                color: palette.faint,
+                color: palette.strong,
                 width: 2,
-                dashed: false,
+                pattern: "dotted",
                 area: false,
             },
         ];
@@ -177,12 +189,16 @@ export function ActivityChart({ points }: ActivityChartProps) {
                 bottom: undefined,
                 top: 0,
                 left: 0,
-                icon: "roundRect",
-                itemWidth: 16,
+                // Draws each line's own pattern, without its point marker.
+                icon: undefined,
+                itemStyle: { opacity: 0 },
+                inactiveColor: palette.open,
+                lineStyle: { inactiveColor: palette.open },
+                itemWidth: 24,
                 itemHeight: 3,
             },
             grid: {
-                top: 44,
+                top: ACTIVITY_LEGEND_SPACE.oneRow,
                 left: 4,
                 // The line runs edge to edge (boundaryGap: false), so the last
                 // date label is centred on the right edge; leave it room.
@@ -213,7 +229,7 @@ export function ActivityChart({ points }: ActivityChartProps) {
                 lineStyle: {
                     width: entry.width,
                     color: entry.color,
-                    type: entry.dashed ? "dashed" : "solid",
+                    type: entry.pattern,
                 },
                 itemStyle: { color: entry.color },
                 areaStyle: entry.area
@@ -221,6 +237,19 @@ export function ActivityChart({ points }: ActivityChartProps) {
                     : undefined,
                 data: entry.data,
             })),
+            // A narrow chart wraps the legend, so the plot starts lower. The
+            // last entry has no query: it restores the default when none match.
+            media: [
+                {
+                    query: { maxWidth: 260 },
+                    option: { grid: { top: ACTIVITY_LEGEND_SPACE.threeRows } },
+                },
+                {
+                    query: { minWidth: 261, maxWidth: 480 },
+                    option: { grid: { top: ACTIVITY_LEGEND_SPACE.twoRows } },
+                },
+                { option: { grid: { top: ACTIVITY_LEGEND_SPACE.oneRow } } },
+            ],
         };
     }, [points, resolvedTheme]);
 
@@ -276,6 +305,9 @@ const STATUS_TOKENS = {
     DONE: "accent",
 } as const;
 
+/** Layout of the exported image: named slices on the left, legend on the right. */
+const STATUS_PNG = { width: 640, height: 280, centerX: 230, legendX: 480 };
+
 export interface StatusDonutProps {
     slices: StatusSlice[];
 }
@@ -285,52 +317,89 @@ export function StatusDonut({ slices }: StatusDonutProps) {
     const { resolvedTheme } = useTheme();
     const total = slices.reduce((sum, slice) => sum + slice.count, 0);
 
-    const option = useMemo<EChartsOption>(() => {
+    const { option, pngOption } = useMemo(() => {
         const palette = readChartPalette(resolvedTheme);
         const base = baseChartStyles(palette);
 
-        return {
+        const title = {
+            text: String(total),
+            subtext: "tasks",
+            left: "center",
+            top: "middle",
+            itemGap: 2,
+            textStyle: {
+                color: palette.strong,
+                fontFamily: palette.fontSans,
+                fontSize: 32,
+                fontWeight: 800 as const,
+            },
+            subtextStyle: {
+                color: palette.muted,
+                fontFamily: palette.fontMono,
+                fontSize: 11,
+            },
+        };
+        const pie = {
+            type: "pie" as const,
+            radius: ["58%", "92%"],
+            center: ["50%", "50%"],
+            itemStyle: {
+                borderColor: palette.surface,
+                borderWidth: 3,
+            },
+            label: { show: false },
+            emphasis: { scale: false },
+            data: slices.map((slice) => ({
+                name: slice.label,
+                value: slice.count,
+                itemStyle: {
+                    color: palette[STATUS_TOKENS[slice.status]],
+                },
+            })),
+        };
+
+        const option: EChartsOption = {
             textStyle: base.textStyle,
             tooltip: { ...base.tooltip, trigger: "item" },
-            title: {
-                text: String(total),
-                subtext: "tasks",
-                left: "center",
+            title,
+            series: [pie],
+        };
+
+        // The file has no HTML list beside it, so it carries its own legend,
+        // and names each slice since neighbouring greys are close.
+        const counts = new Map(
+            slices.map((slice) => [slice.label, slice.count]),
+        );
+        const pngOption: EChartsOption = {
+            textStyle: base.textStyle,
+            title: { ...title, left: STATUS_PNG.centerX, textAlign: "center" },
+            legend: {
+                ...base.legend,
+                orient: "vertical",
+                bottom: undefined,
                 top: "middle",
-                itemGap: 2,
-                textStyle: {
-                    color: palette.strong,
-                    fontFamily: palette.fontSans,
-                    fontSize: 32,
-                    fontWeight: 800,
-                },
-                subtextStyle: {
-                    color: palette.muted,
-                    fontFamily: palette.fontMono,
-                    fontSize: 11,
-                },
+                left: STATUS_PNG.legendX,
+                formatter: (name) => `${name}: ${counts.get(name) ?? 0}`,
             },
             series: [
                 {
-                    type: "pie",
-                    radius: ["58%", "92%"],
-                    center: ["50%", "50%"],
-                    itemStyle: {
-                        borderColor: palette.surface,
-                        borderWidth: 3,
-                    },
-                    label: { show: false },
-                    emphasis: { scale: false },
-                    data: slices.map((slice) => ({
-                        name: slice.label,
-                        value: slice.count,
-                        itemStyle: {
-                            color: palette[STATUS_TOKENS[slice.status]],
+                    ...pie,
+                    radius: ["45%", "70%"],
+                    center: [STATUS_PNG.centerX, "50%"],
+                    data: pie.data.map((slice) => ({
+                        ...slice,
+                        label: {
+                            show: slice.value > 0,
+                            formatter: "{b}",
+                            color: palette.strong,
                         },
+                        labelLine: { show: slice.value > 0 },
                     })),
                 },
             ],
         };
+
+        return { option, pngOption };
     }, [slices, total, resolvedTheme]);
 
     const summary = slices
@@ -350,6 +419,11 @@ export function StatusDonut({ slices }: StatusDonutProps) {
                     csv: {
                         headers: ["Status", "Tasks"],
                         rows: slices.map((slice) => [slice.label, slice.count]),
+                    },
+                    png: {
+                        option: pngOption,
+                        width: STATUS_PNG.width,
+                        height: STATUS_PNG.height,
                     },
                 }}
             />
