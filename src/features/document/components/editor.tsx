@@ -75,6 +75,7 @@ export function CollaborativeEditor({
         ydoc,
         provider,
         saveState,
+        saveError,
         lastSavedAt,
         collaborators,
         connectionStatus,
@@ -83,6 +84,7 @@ export function CollaborativeEditor({
         saveNow,
         isReadOnly,
         readOnlyReason,
+        isSignedOut,
         takeOverEditing,
     } = useDocumentCollab({
         documentId: document.id,
@@ -112,6 +114,7 @@ export function CollaborativeEditor({
             Highlight.configure({ multicolor: true }),
             Link.configure({
                 openOnClick: false,
+                defaultProtocol: "https",
                 HTMLAttributes: {
                     rel: "noopener noreferrer nofollow",
                 },
@@ -224,6 +227,11 @@ export function CollaborativeEditor({
             shouldRerenderOnTransaction: false,
             editable: !isReadOnly,
             editorProps: {
+                // The site header, the toolbar and, in a table, its controls
+                // stick over the top of the page (down to 209px); keep the
+                // line being edited clear of them.
+                scrollThreshold: { top: 215, right: 0, bottom: 24, left: 0 },
+                scrollMargin: { top: 215, right: 5, bottom: 24, left: 5 },
                 attributes: {
                     class: "min-h-[500px] max-w-none px-5 pt-14 pb-12 text-paddock-ink sm:px-16 sm:pt-16 sm:pb-14",
                 },
@@ -263,7 +271,7 @@ export function CollaborativeEditor({
 
                 <div className="min-w-0 flex-[1_1_20rem]">
                     <DocumentTitle
-                        initialTitle={title}
+                        title={title}
                         onTitleChange={setTitle}
                         disabled={isReadOnly}
                     />
@@ -275,10 +283,12 @@ export function CollaborativeEditor({
                         currentUserId={currentUser.id}
                         connectionStatus={connectionStatus}
                         isReadOnly={isReadOnly}
+                        isEnded={isSignedOut || readOnlyReason === "no_access"}
                     />
 
                     <SaveStatusIndicator
                         saveState={saveState}
+                        saveError={saveError}
                         lastSavedAt={lastSavedAt}
                         onSaveNow={saveNow}
                         isReadOnly={isReadOnly}
@@ -297,10 +307,10 @@ export function CollaborativeEditor({
             </section>
 
             {/* Read-Only Multi-Session Notification Banner */}
-            {isReadOnly && (
+            {(isReadOnly || isSignedOut) && (
                 <div className={cn(PAGE_CONTAINER, "mt-3")}>
                     <ReadOnlyBanner
-                        reason={readOnlyReason}
+                        reason={isSignedOut ? "signed_out" : readOnlyReason}
                         onTakeOverEditing={takeOverEditing}
                     />
                 </div>
@@ -345,7 +355,11 @@ export function CollaborativeEditor({
                         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1.5 pt-3.5 text-[0.8125rem] text-paddock-subtle">
                             <span>
                                 {isReadOnly
-                                    ? "Read-only mode (spectating live changes)"
+                                    ? readOnlyReason === "deleted" ||
+                                      readOnlyReason === "no_edit_access" ||
+                                      readOnlyReason === "no_access"
+                                        ? "Editing has ended; your text is still here to copy"
+                                        : "Read-only mode (spectating live changes)"
                                     : "Markdown shortcuts and slash commands work here"}
                             </span>
                             <DocumentStats editor={editor} />

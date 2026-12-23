@@ -1,17 +1,15 @@
-import type {
-    Task,
-    TaskPriority,
-    TaskStatus,
-    User,
-    WorkspaceMember,
-} from "@prisma/client";
+import type { Task, TaskPriority, TaskStatus } from "@prisma/client";
+
+/** Someone on the board. `name` is a ready label from `personLabel`. */
+export interface BoardPerson {
+    id: string;
+    name: string;
+    image: string | null;
+}
 
 export type TaskWithAssignee = Task & {
-    assignee:
-        | (WorkspaceMember & {
-              user: Pick<User, "id" | "name" | "email" | "image">;
-          })
-        | null;
+    /** `id` is the membership's id, `userId` the person's. */
+    assignee: { id: string; userId: string; user: BoardPerson } | null;
 };
 
 export type TasksByStatus = Record<TaskStatus, TaskWithAssignee[]>;

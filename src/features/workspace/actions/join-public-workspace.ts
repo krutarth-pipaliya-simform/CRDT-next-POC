@@ -6,8 +6,14 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/features/auth/lib/auth";
 import { recordActivity } from "@/features/activity/lib/record-activity";
 import { notify } from "@/features/notification/lib/notify";
+import { isDuplicateMembership } from "@/features/workspace/lib/duplicate-membership";
 import { db } from "@/lib/db";
+import { personLabel } from "@/lib/person-label";
 import { reportError } from "@/lib/report-error";
+
+/** Joining gives new people the Member role; it never changes an existing one. */
+const ALREADY_GUEST_ERROR =
+    "You are already a guest in this workspace, so nothing changed. Ask an admin to make you a Member.";
 
 export async function joinPublicWorkspaceAction(workspaceId: string) {
     try {
@@ -22,7 +28,8 @@ export async function joinPublicWorkspaceAction(workspaceId: string) {
             where: { id: workspaceId },
             include: {
                 members: {
-                    select: { userId: true },
+                    where: { userId },
+                    select: { role: true },
                 },
             },
         });
@@ -36,22 +43,44 @@ export async function joinPublicWorkspaceAction(workspaceId: string) {
         }
 
         // Check if already a member
-        const isMember = workspace.members.some(
-            (m: { userId: string }) => m.userId === userId,
-        );
+        const membership = workspace.members[0];
 
-        if (!isMember) {
-            await db.workspaceMember.create({
-                data: {
-                    workspaceId,
-                    userId,
-                    role: Role.MEMBER,
-                },
-            });
+        // A double submit loses the insert to the first one: already a member.
+        const joined =
+            !membership &&
+            (await db.workspaceMember
+                .create({
+                    data: {
+                        workspaceId,
+                        userId,
+                        role: Role.MEMBER,
+                    },
+                })
+                .then(
+                    () => true,
+                    (error: unknown) => {
+                        if (isDuplicateMembership(error)) return false;
+                        throw error;
+                    },
+                ));
 
+        if (!joined) {
+            // After a lost insert the other join decided the role: read it.
+            const current =
+                membership ??
+                (await db.workspaceMember.findFirst({
+                    where: { workspaceId, userId },
+                    select: { role: true },
+                }));
+            if (current?.role === Role.GUEST) {
+                return { error: ALREADY_GUEST_ERROR };
+            }
+        }
+
+        if (joined) {
             await notify({
                 type: "MEMBER_JOINED",
-                title: `${session.user.name || session.user.email || "Someone"} joined the workspace`,
+                title: `${personLabel(session.user)} joined the workspace`,
                 body: null,
                 // Overview, not settings/members — that page is Admin-only
                 href: `/${workspaceId}`,
@@ -68,8 +97,8 @@ export async function joinPublicWorkspaceAction(workspaceId: string) {
             });
         }
 
-        revalidatePath("/dashboard");
-        revalidatePath(`/${workspaceId}`);
+        revalidatePath("/dashboard", "layout");
+        revalidatePath(`/${workspaceId}`, "layout");
 
         return { success: true };
     } catch (error) {

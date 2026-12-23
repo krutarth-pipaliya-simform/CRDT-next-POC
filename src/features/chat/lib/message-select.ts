@@ -1,6 +1,8 @@
 import type { Prisma } from "@prisma/client";
 
-import type { ChatBroadcast } from "../types";
+import { personLabel } from "@/lib/person-label";
+
+import type { ChatAuthor, ChatBroadcast } from "../types";
 
 /** Columns every chat read needs, so the action and the history query agree. */
 export const chatMessageSelect = {
@@ -15,7 +17,6 @@ export const chatMessageSelect = {
         select: {
             id: true,
             name: true,
-            email: true,
             image: true,
         },
     },
@@ -24,6 +25,11 @@ export const chatMessageSelect = {
 export type ChatMessageRow = Prisma.MessageGetPayload<{
     select: typeof chatMessageSelect;
 }>;
+
+/** A user as the channel shows them, with a name filled in when they have none. */
+export function toChatAuthor(user: ChatAuthor): ChatAuthor {
+    return { id: user.id, name: personLabel(user), image: user.image };
+}
 
 /** A persisted row in the shape that travels to clients and over the CRDT. */
 export function toChatBroadcast(row: ChatMessageRow): ChatBroadcast {
@@ -34,7 +40,7 @@ export function toChatBroadcast(row: ChatMessageRow): ChatBroadcast {
         id: row.id,
         body: row.body,
         createdAt: row.createdAt.toISOString(),
-        author: row.author,
+        author: toChatAuthor(row.author),
         attachment:
             attachmentUrl !== null &&
             attachmentName !== null &&

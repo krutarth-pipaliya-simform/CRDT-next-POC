@@ -28,11 +28,8 @@ const items = (overrides: Partial<ColumnItems> = {}): ColumnItems => ({
 describe("filterTasks", () => {
     const assignee = {
         id: "m1",
-        workspaceId: "w1",
         userId: "u1",
-        role: "MEMBER" as const,
-        joinedAt: new Date(0),
-        user: { id: "u1", name: "Grace Hopper", email: null, image: null },
+        user: { id: "u1", name: "Grace Hopper", image: null },
     };
     const tasks = [
         makeTask({ id: "a", title: "Fix login", description: "OAuth bug" }),

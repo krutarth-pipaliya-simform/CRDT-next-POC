@@ -126,6 +126,10 @@ const PEOPLE_SWATCHES = [
     { name: "Amber", token: "--color-paddock-presence-2" },
     { name: "Cyan", token: "--color-paddock-presence-3" },
     { name: "Violet", token: "--color-paddock-presence-4" },
+    { name: "Green", token: "--color-paddock-presence-5" },
+    { name: "Pink", token: "--color-paddock-presence-6" },
+    { name: "Blue", token: "--color-paddock-presence-7" },
+    { name: "Sand", token: "--color-paddock-presence-8" },
 ];
 
 const WORKSPACE_TABS = [
@@ -334,8 +338,8 @@ export default function PaddockDesignSystemPage() {
                                         answers an action”.
                                     </li>
                                     <li>
-                                        Four people colours instead of eight,
-                                        and one of them is cyan.
+                                        Two people colours are cyan and blue,
+                                        against “blue belongs to the system”.
                                     </li>
                                 </ul>
                             </aside>

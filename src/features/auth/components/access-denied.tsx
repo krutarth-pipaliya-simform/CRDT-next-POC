@@ -25,12 +25,13 @@ export function AccessDenied({
     actions,
 }: AccessDeniedProps) {
     return (
-        <div className="relative max-w-[37.5rem]">
+        <div className="@container relative w-full max-w-[37.5rem]">
             <p className="paddock-mono m-0 mb-4.5 text-[0.8125rem] text-paddock-lime">
                 {code}
             </p>
             <DisplayHeading
                 as="h1"
+                size="notice"
                 serif={serif}
                 heavy={heavy}
                 surface="night"

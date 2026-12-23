@@ -4,8 +4,9 @@ import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
-import { db } from "@/lib/db";
 import { updateDocumentSchema } from "@/schemas/document";
+import { renameDocumentState } from "../lib/document-state";
+import { withLockedDocument } from "../lib/locked-document";
 import type { DocumentItem } from "../types";
 
 export type UpdateDocumentResult =
@@ -38,22 +39,24 @@ export async function updateDocumentAction(
     }
 
     try {
-        const document = await db.document.update({
-            where: {
-                id,
-                workspaceId,
+        const document = await withLockedDocument(
+            { id, workspaceId },
+            (tx, { content }) => {
+                const renamed = renameDocumentState(content, title);
+                return tx.document.update({
+                    where: { id, workspaceId },
+                    data: { title, ...(renamed ? { content: renamed } : {}) },
+                    select: {
+                        id: true,
+                        title: true,
+                        workspaceId: true,
+                        createdAt: true,
+                        updatedAt: true,
+                    },
+                });
             },
-            data: {
-                title,
-            },
-            select: {
-                id: true,
-                title: true,
-                workspaceId: true,
-                createdAt: true,
-                updatedAt: true,
-            },
-        });
+        );
+        if (!document) return { success: false, error: "Document not found" };
 
         revalidatePath(`/${workspaceId}/documents`);
         revalidatePath(`/${workspaceId}/documents/${id}`);

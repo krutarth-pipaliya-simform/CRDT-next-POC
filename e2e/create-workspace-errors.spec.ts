@@ -76,6 +76,11 @@ test.describe("Create workspace: failures explain themselves", () => {
         await expect(dialog.getByLabel("Workspace Name")).toHaveValue(
             "After deletion",
         );
+        // It really signed out, so a late response cannot undo it.
+        const cookies = await page.context().cookies();
+        expect(cookies.map(({ name }) => name).join()).toMatch(
+            /converge\.signed-out\.\d+/,
+        );
 
         await error.getByRole("link", { name: "Log in" }).click();
         await expect(page).toHaveURL(/\/login\?callbackUrl=%2Fdashboard$/);

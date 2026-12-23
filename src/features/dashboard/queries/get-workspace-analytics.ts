@@ -2,6 +2,7 @@ import type { TaskPriority, TaskStatus } from "@prisma/client";
 
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
+import { personLabel } from "@/lib/person-label";
 import {
     RANGE_DAYS,
     UNASSIGNED,
@@ -177,7 +178,7 @@ export async function getWorkspaceAnalytics(
             select: {
                 id: true,
                 joinedAt: true,
-                user: { select: { name: true, email: true } },
+                user: { select: { id: true, name: true } },
             },
         }),
         db.task.count({ where: { workspaceId } }),
@@ -280,10 +281,7 @@ export async function getWorkspaceAnalytics(
             };
             return {
                 memberId: member.id,
-                name:
-                    member.user.name ??
-                    member.user.email?.split("@")[0] ??
-                    "Member",
+                name: personLabel(member.user),
                 assigned: stat.assigned,
                 completed: stat.completed,
             };
@@ -295,10 +293,7 @@ export async function getWorkspaceAnalytics(
     const assigneeOptions: AssigneeOption[] = members
         .map((member) => ({
             memberId: member.id,
-            name:
-                member.user.name ??
-                member.user.email?.split("@")[0] ??
-                "Member",
+            name: personLabel(member.user),
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
 

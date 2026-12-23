@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { cn } from "@/lib/cn";
 
-export type DisplayHeadingSize = "xl" | "lg" | "md" | "sm";
+export type DisplayHeadingSize = "xl" | "lg" | "md" | "sm" | "notice";
 export type DisplayHeadingElement = "h1" | "h2" | "h3" | "p";
 
 export interface DisplayHeadingProps {
@@ -50,6 +50,13 @@ const SIZES: Record<
         serif: "text-[1.875rem]",
         heavy: "text-[1.5625rem]",
         outline: "text-[1.25rem]",
+    },
+    // Follows its `@container`, not the viewport, so one long word
+    // ("Unauthorized") always fits on a line. Needs an `@container` ancestor.
+    notice: {
+        serif: "text-[12.5cqi]",
+        heavy: "text-[11.5cqi]",
+        outline: "text-[6.5cqi]",
     },
 };
 

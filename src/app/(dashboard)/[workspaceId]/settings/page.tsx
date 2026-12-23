@@ -5,6 +5,7 @@ import { auth } from "@/features/auth/lib/auth";
 import { DeleteWorkspaceButton } from "@/features/workspace/components/delete-workspace-button";
 import { LeaveWorkspaceButton } from "@/features/workspace/components/leave-workspace-button";
 import { UpdateWorkspaceForm } from "@/features/workspace/components/update-workspace-form";
+import { verifyWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { getWorkspace } from "@/features/workspace/queries/get-workspace";
 import { cn } from "@/lib/cn";
 
@@ -20,6 +21,7 @@ const SECTION_BODY = "min-w-0 flex-[999_1_32.5rem]";
 
 export default async function SettingsPage({ params }: SettingsPageProps) {
     const { workspaceId } = await params;
+    await verifyWorkspaceRole(workspaceId, ["ADMIN"]);
     const [workspace, session] = await Promise.all([
         getWorkspace(workspaceId),
         auth(),
@@ -93,7 +95,6 @@ export default async function SettingsPage({ params }: SettingsPageProps) {
                             workspaceName={workspace.name}
                             userRole="ADMIN"
                             currentUserId={session?.user?.id}
-                            members={workspace.members}
                             variant="secondary"
                             size="sm"
                         >
