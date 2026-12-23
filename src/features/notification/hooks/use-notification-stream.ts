@@ -145,6 +145,11 @@ export function useNotificationStream({
             source.addEventListener("ready", markLive);
             source.addEventListener("notification", handleNotification);
             source.addEventListener("inbox", handleInbox);
+            // The server ends every stream after a while to check access again
+            source.addEventListener("renew", () => {
+                source?.close();
+                connect();
+            });
 
             source.onopen = markLive;
 

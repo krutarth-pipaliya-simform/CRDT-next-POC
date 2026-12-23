@@ -16,6 +16,7 @@ import {
     CHAT_BROADCAST_LIMIT,
     TYPING_THROTTLE_MS,
     TYPING_TIMEOUT_MS,
+    type ChatAccess,
     type ChatAuthor,
     type ChatBroadcast,
     type ChatConnectionStatus,
@@ -53,6 +54,8 @@ export interface UseWorkspaceChatResult {
     participants: ChatPresenceUser[];
     typingUsers: ChatPresenceUser[];
     connectionStatus: ChatConnectionStatus;
+    /** What renewing the connection last found out about the user's access. */
+    access: ChatAccess;
     isSending: boolean;
     /** Other members whose read cursor stops at each message, keyed by message id. */
     seenBy: ReadonlyMap<string, ChatAuthor[]>;
@@ -108,7 +111,7 @@ export function useWorkspaceChat({
     workspaceId,
     initialMessages,
     currentUser,
-    canPost,
+    canPost: canPostOnLoad,
     initialReadReceipts,
     isViewingLatest,
     collabTicket,
@@ -158,10 +161,25 @@ export function useWorkspaceChat({
         }
     });
 
-    useCollabTicketRenewal(provider, collabTicket, {
-        kind: "chat",
-        workspaceId,
-    });
+    const [access, setAccess] = useState<ChatAccess>("unchanged");
+    const canPost =
+        canPostOnLoad && (access === "unchanged" || access === "signed_out");
+
+    useCollabTicketRenewal(
+        provider,
+        collabTicket,
+        { kind: "chat", workspaceId },
+        {
+            onTicket: (ticket) =>
+                setAccess(
+                    ticket.readOnly && canPostOnLoad
+                        ? "read_only"
+                        : "unchanged",
+                ),
+            onRefused: (reason) =>
+                setAccess(reason === "signed_out" ? reason : "none"),
+        },
+    );
 
     // Seeded from the ticket (a server prop, the same in both renders), never
     // from the provider, which only exists in the browser; the status effects
@@ -579,6 +597,7 @@ export function useWorkspaceChat({
         participants,
         typingUsers,
         connectionStatus,
+        access,
         isSending,
         seenBy,
         sendMessage,

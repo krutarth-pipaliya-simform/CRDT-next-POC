@@ -60,6 +60,12 @@ export interface ChatPresenceUser {
 export type ChatConnectionStatus =
     "connecting" | "connected" | "disconnected" | "synced";
 
+/**
+ * The user's access as last seen while the chat is open: as when it loaded,
+ * lowered to reading, gone, or paused until they log in again.
+ */
+export type ChatAccess = "unchanged" | "read_only" | "none" | "signed_out";
+
 /** Awareness field written while the local user is composing. */
 export interface ChatTypingAwareness {
     typingAt: number;

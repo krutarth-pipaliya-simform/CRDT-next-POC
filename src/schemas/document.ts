@@ -1,11 +1,22 @@
 import { z } from "zod";
 
+export const DOCUMENT_TITLE_MAX = 100;
+const TITLE_TOO_LONG = `Title cannot exceed ${DOCUMENT_TITLE_MAX} characters`;
+
+/**
+ * The largest Yjs state one save may carry. As base64 it is 8 MiB, which
+ * still fits the Server Action body limit (9 MB in `next.config.ts`).
+ */
+export const DOCUMENT_STATE_MAX_BYTES = 6 * 1024 * 1024;
+export const DOCUMENT_TOO_LARGE_ERROR =
+    "This document is too large to save. Move part of it to another document, and add images by upload instead of pasting them.";
+
 export const createDocumentSchema = z.object({
     workspaceId: z.string().min(1, "Workspace ID is required"),
     title: z
         .string()
         .trim()
-        .max(100, "Title cannot exceed 100 characters")
+        .max(DOCUMENT_TITLE_MAX, TITLE_TOO_LONG)
         .optional()
         .default("Untitled Document"),
 });
@@ -17,7 +28,7 @@ export const updateDocumentSchema = z.object({
         .string()
         .trim()
         .min(1, "Title cannot be empty")
-        .max(100, "Title cannot exceed 100 characters"),
+        .max(DOCUMENT_TITLE_MAX, TITLE_TOO_LONG),
 });
 
 export const deleteDocumentSchema = z.object({
@@ -28,8 +39,14 @@ export const deleteDocumentSchema = z.object({
 export const saveDocumentStateSchema = z.object({
     id: z.string().min(1, "Document ID is required"),
     workspaceId: z.string().min(1, "Workspace ID is required"),
-    title: z.string().trim().max(100).optional(),
-    contentBase64: z.string().optional(),
+    // Whether it is a real Yjs update is checked by decoding it on save.
+    contentBase64: z
+        .string()
+        .min(1, "Document content is required")
+        .max(
+            Math.ceil(DOCUMENT_STATE_MAX_BYTES / 3) * 4,
+            DOCUMENT_TOO_LARGE_ERROR,
+        ),
 });
 
 export type CreateDocumentInput = z.infer<typeof createDocumentSchema>;

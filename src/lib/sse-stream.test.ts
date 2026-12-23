@@ -76,6 +76,20 @@ describe("createSseResponse", () => {
         expect(onHeartbeat).toHaveBeenCalledTimes(1);
     });
 
+    it("ends with a renew frame at its maximum age", async () => {
+        const { reader, unsubscribe } = open({
+            heartbeatMs: 10_000_000,
+            maxAgeMs: 5000,
+        });
+        await readChunk(reader);
+        jest.advanceTimersByTime(4999);
+        expect(unsubscribe).not.toHaveBeenCalled();
+        jest.advanceTimersByTime(1);
+        expect(await readChunk(reader)).toBe(formatSseEvent("renew", {}));
+        expect(await readChunk(reader)).toBeNull();
+        expect(unsubscribe).toHaveBeenCalledTimes(1);
+    });
+
     it("tears down once when the request aborts", async () => {
         const onHeartbeat = jest.fn();
         const { reader, controller, unsubscribe } = open({ onHeartbeat });
