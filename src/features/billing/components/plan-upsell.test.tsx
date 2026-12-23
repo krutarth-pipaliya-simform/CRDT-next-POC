@@ -40,17 +40,15 @@ describe("PlanUpsell", () => {
             "renewal" as const,
             "The last Pro payment failed. This chart is locked until it is paid — ",
             "pay in billing settings",
-            "ask a workspace admin to pay it",
         ],
         [
             "first" as const,
             "The first Pro payment is not finished. This chart unlocks once it goes through — ",
             "finish it in billing settings",
-            "ask a workspace admin to finish it",
         ],
     ])(
-        "asks for the outstanding %s payment, not for an upgrade",
-        (kind, sentence, adminAction, memberAction) => {
+        "asks an admin for the outstanding %s payment, and tells nobody else of it",
+        (kind, sentence, adminAction) => {
             const upsell = (canManageBilling: boolean) => (
                 <PlanUpsell
                     subject="This chart"
@@ -67,8 +65,26 @@ describe("PlanUpsell", () => {
             ).toHaveAttribute("href", "/ws1/settings/billing");
 
             rerender(upsell(false));
-            expect(container).toHaveTextContent(`${sentence}${memberAction}.`);
+            expect(container.textContent).toBe(
+                "This chart is locked right now — ask a workspace admin to check billing.",
+            );
             expect(screen.queryByRole("link")).toBeNull();
         },
     );
+
+    it("names the plan that is owed, not the one that unlocks the feature", () => {
+        const { container } = render(
+            <PlanUpsell
+                subject="This chart"
+                plan="PRO"
+                workspaceId="ws1"
+                canManageBilling
+                outstanding={{ plan: "ENTERPRISE", kind: "renewal" }}
+            />,
+        );
+        expect(container).toHaveTextContent(
+            "The last Enterprise payment failed.",
+        );
+        expect(container).not.toHaveTextContent("Pro");
+    });
 });

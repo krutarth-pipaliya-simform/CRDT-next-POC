@@ -26,6 +26,7 @@ function upsellCopy(
     subject: ReactNode,
     plan: SubscriptionPlanValue,
     outstanding: OutstandingPayment | null,
+    canManageBilling: boolean,
 ) {
     if (!outstanding) {
         return {
@@ -34,8 +35,17 @@ function upsellCopy(
                     {subject} is part of {PLANS[plan].name}
                 </>
             ),
-            adminAction: "upgrade this workspace",
-            request: "upgrade",
+            action: canManageBilling
+                ? "upgrade this workspace"
+                : "ask a workspace admin to upgrade",
+        };
+    }
+
+    // Billing is admin-only, so nobody else learns that a payment is owed.
+    if (!canManageBilling) {
+        return {
+            reason: <>{subject} is locked right now</>,
+            action: "ask a workspace admin to check billing",
         };
     }
 
@@ -48,8 +58,7 @@ function upsellCopy(
                       it is paid
                   </>
               ),
-              adminAction: "pay in billing settings",
-              request: "pay it",
+              action: "pay in billing settings",
           }
         : {
               reason: (
@@ -58,8 +67,7 @@ function upsellCopy(
                       unlocks once it goes through
                   </>
               ),
-              adminAction: "finish it in billing settings",
-              request: "finish it",
+              action: "finish it in billing settings",
           };
 }
 
@@ -67,7 +75,8 @@ function upsellCopy(
  * "<Subject> is part of <Plan> — upgrade this workspace." The one sentence
  * every locked feature uses. Admins get a link to the workspace's billing
  * settings; members and guests cannot open those, so they get no link. While
- * a payment is outstanding it asks for that payment instead.
+ * a payment is outstanding it asks admins for that payment instead, and tells
+ * anyone else only that the feature is locked.
  */
 export function PlanUpsell({
     subject,
@@ -80,7 +89,7 @@ export function PlanUpsell({
     "data-testid": testId,
 }: PlanUpsellProps) {
     const night = surface === "night";
-    const copy = upsellCopy(subject, plan, outstanding);
+    const copy = upsellCopy(subject, plan, outstanding, canManageBilling);
     return (
         <p
             className={cn(
@@ -99,10 +108,10 @@ export function PlanUpsell({
                         night ? "text-paddock-night-fg" : "text-paddock-ink",
                     )}
                 >
-                    {copy.adminAction}
+                    {copy.action}
                 </Link>
             ) : (
-                `ask a workspace admin to ${copy.request}`
+                copy.action
             )}
             .
         </p>
