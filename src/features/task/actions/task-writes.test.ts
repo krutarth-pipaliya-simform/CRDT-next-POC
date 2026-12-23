@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 
+import { forgetActivity } from "@/features/activity/lib/record-activity";
 import { deleteTaskAction } from "@/features/task/actions/delete-task";
 import { moveTaskAction } from "@/features/task/actions/move-task";
 import { setTaskPriorityAction } from "@/features/task/actions/set-task-priority";
@@ -103,6 +104,17 @@ describe.each(WRITES)("%s", (_name, write) => {
         expect(db.task.update).not.toHaveBeenCalled();
         expect(published).not.toHaveBeenCalled();
     });
+});
+
+it("deletes the task and its activity in the locked transaction", async () => {
+    // Its own client, so a query outside the transaction is seen.
+    const tx = { $executeRaw: jest.fn(), task: { delete: jest.fn() } };
+    db.$transaction.mockImplementation((run) => run(tx));
+    expect(await deleteTaskAction({ taskId: "t1" })).toEqual({ success: true });
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(tx.task.delete).toHaveBeenCalledWith({ where: { id: "t1" } });
+    expect(db.task.delete).not.toHaveBeenCalled();
+    expect(jest.mocked(forgetActivity).mock.calls).toEqual([["w1", "t1", tx]]);
 });
 
 describe("updateTaskAction with a base", () => {
