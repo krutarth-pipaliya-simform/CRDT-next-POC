@@ -4,12 +4,12 @@ import { Download, FileText } from "lucide-react";
 import { isChatImageType } from "@/schemas/chat";
 
 import { formatFileSize } from "../lib/format-file-size";
-import type { ChatAttachment } from "../types";
+import type { ChatAttachment, ChatDeliveryState } from "../types";
 
 export interface MessageAttachmentProps {
     attachment: ChatAttachment;
-    /** False while the file is still uploading: there is nothing to open yet. */
-    isAvailable: boolean;
+    /** Until the message is "sent" there is no stored file to open. */
+    deliveryState: ChatDeliveryState;
 }
 
 /**
@@ -21,8 +21,9 @@ export interface MessageAttachmentProps {
  */
 export function MessageAttachment({
     attachment,
-    isAvailable,
+    deliveryState,
 }: MessageAttachmentProps) {
+    const isAvailable = deliveryState === "sent";
     const size = formatFileSize(attachment.size);
 
     if (isAvailable && isChatImageType(attachment.type)) {
@@ -61,7 +62,9 @@ export function MessageAttachment({
                     {attachment.name}
                 </span>
                 <span className="paddock-mono block text-xs text-paddock-subtle">
-                    {isAvailable ? size : `${size} · uploading`}
+                    {isAvailable
+                        ? size
+                        : `${size} · ${deliveryState === "failed" ? "not uploaded" : "uploading"}`}
                 </span>
             </span>
             {isAvailable && (

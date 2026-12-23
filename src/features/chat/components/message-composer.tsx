@@ -23,6 +23,7 @@ import { formatFileSize } from "../lib/format-file-size";
 export interface MessageComposerProps {
     onSend: (body: string, file: File | null) => void;
     onTyping: () => void;
+    /** Nothing can be typed or sent; a draft stays readable and selectable. */
     disabled?: boolean;
     placeholder?: string;
 }
@@ -47,7 +48,7 @@ export function MessageComposer({
     onSend,
     onTyping,
     disabled = false,
-    placeholder = "Message everyone — use @ to mention a teammate",
+    placeholder = "Message everyone, @ to mention",
 }: MessageComposerProps) {
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -211,15 +212,16 @@ export function MessageComposer({
                 value={value}
                 onChange={handleChange}
                 onKeyDown={handleKeyDown}
-                onPaste={handlePaste}
-                disabled={disabled}
+                onPaste={disabled ? undefined : handlePaste}
+                readOnly={disabled}
+                aria-disabled={disabled || undefined}
                 rows={1}
                 aria-label="Message"
                 aria-describedby={fileError ? `${hintId} ${errorId}` : hintId}
                 aria-invalid={isOverLimit ? true : undefined}
                 data-testid="chat-composer-input"
                 placeholder={placeholder}
-                className="block max-h-[180px] min-h-12 w-full resize-none overflow-y-auto border-0 bg-transparent px-4 pt-3.5 pb-1.5 text-[0.9375rem] leading-normal font-medium text-paddock-ink placeholder:text-paddock-subtle disabled:cursor-not-allowed disabled:opacity-55"
+                className="block max-h-[180px] min-h-12 w-full resize-none overflow-y-auto border-0 bg-transparent px-4 pt-3.5 pb-1.5 text-[0.9375rem] leading-normal font-medium text-paddock-ink placeholder:text-paddock-subtle aria-disabled:cursor-not-allowed aria-disabled:opacity-55"
             />
 
             {fileError && (

@@ -1,4 +1,6 @@
 import {
+    DOCUMENT_STATE_MAX_BYTES,
+    DOCUMENT_TOO_LARGE_ERROR,
     createDocumentSchema,
     deleteDocumentSchema,
     saveDocumentStateSchema,
@@ -43,8 +45,24 @@ describe("document schemas", () => {
             deleteDocumentSchema.safeParse({ workspaceId: "w1" }).success,
         ).toBe(false);
         expect(
-            saveDocumentStateSchema.safeParse({ id: "d1", workspaceId: "w1" })
-                .success,
-        ).toBe(true);
+            saveDocumentStateSchema.safeParse({
+                id: "d1",
+                contentBase64: "AAA=",
+            }).success,
+        ).toBe(false);
+    });
+
+    it("requires content on save and caps its size with a reason", () => {
+        const save = { id: "d1", workspaceId: "w1" };
+        const largest = Math.ceil(DOCUMENT_STATE_MAX_BYTES / 3) * 4;
+        const parse = (contentBase64?: string) =>
+            saveDocumentStateSchema.safeParse({ ...save, contentBase64 });
+
+        expect(parse().success).toBe(false);
+        expect(parse("").success).toBe(false);
+        expect(parse("A".repeat(largest)).success).toBe(true);
+        expect(parse("A".repeat(largest + 1)).error?.issues[0]?.message).toBe(
+            DOCUMENT_TOO_LARGE_ERROR,
+        );
     });
 });

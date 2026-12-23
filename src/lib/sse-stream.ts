@@ -1,3 +1,6 @@
+import { liveAccessTtlSeconds } from "@/lib/live-access";
+import { reportError } from "@/lib/report-error";
+
 /** Comment frame interval that keeps proxies from closing an idle stream. */
 export const SSE_HEARTBEAT_INTERVAL_MS = 25_000;
 
@@ -27,9 +30,20 @@ export interface SseStreamOptions {
     ready: unknown;
     /** Subscribes the stream to its source; returns the unsubscribe. */
     subscribe: (channel: SseChannel) => () => void;
+    /**
+     * Sends what the client may have missed while it had no stream (before
+     * its first connection, or between two). It runs once, after `subscribe`,
+     * and live frames wait until it settles, so nothing falls between the
+     * read and the subscription and a snapshot never overwrites a newer
+     * frame. If it rejects, the stream closes: the client then reconnects
+     * and asks again, instead of showing a stale list as live.
+     */
+    catchUp?: (channel: SseChannel) => Promise<void>;
     /** Runs after every heartbeat frame, e.g. to re-check access. */
     onHeartbeat?: (channel: SseChannel) => void;
     heartbeatMs?: number;
+    /** When the client must connect again, which checks its session again. */
+    maxAgeMs?: number;
 }
 
 /**
@@ -37,13 +51,19 @@ export interface SseStreamOptions {
  * request aborts, the reader cancels, a write fails because the reader went
  * away, or the source closes it) runs one teardown, which clears the
  * heartbeat and unsubscribes, so no subscription outlives its client.
+ *
+ * A session is only checked when a request arrives, so a stream does not live
+ * longer than `maxAgeMs`: it ends with a `renew` frame, on which the client
+ * reconnects at once. Someone who signed out meanwhile is then refused.
  */
 export function createSseResponse({
     signal,
     ready,
     subscribe,
+    catchUp,
     onHeartbeat,
     heartbeatMs = SSE_HEARTBEAT_INTERVAL_MS,
+    maxAgeMs = liveAccessTtlSeconds() * 1000,
 }: SseStreamOptions): Response {
     const encoder = new TextEncoder();
     let teardown = () => {};
@@ -52,6 +72,7 @@ export function createSseResponse({
         start(controller) {
             let closed = false;
             let heartbeat: ReturnType<typeof setInterval> | null = null;
+            let expiry: ReturnType<typeof setTimeout> | null = null;
             let unsubscribe: (() => void) | null = null;
 
             const write = (chunk: string) => {
@@ -73,6 +94,7 @@ export function createSseResponse({
                 if (closed) return;
                 closed = true;
                 if (heartbeat) clearInterval(heartbeat);
+                if (expiry) clearTimeout(expiry);
                 unsubscribe?.();
                 signal.removeEventListener("abort", teardown);
                 try {
@@ -88,7 +110,18 @@ export function createSseResponse({
             }
             signal.addEventListener("abort", teardown);
 
-            unsubscribe = subscribe(channel);
+            // Live frames held back while `catchUp` runs; null once it is done.
+            let held: string[] | null = catchUp ? [] : null;
+            const liveChannel: SseChannel = {
+                send: (event, data) => {
+                    const frame = formatSseEvent(event, data);
+                    if (held) held.push(frame);
+                    else write(frame);
+                },
+                close: channel.close,
+            };
+
+            unsubscribe = subscribe(liveChannel);
             if (closed) {
                 // `subscribe` closed the channel itself.
                 unsubscribe();
@@ -99,8 +132,26 @@ export function createSseResponse({
                 write(`: heartbeat ${Date.now()}\n\n`);
                 if (!closed) onHeartbeat?.(channel);
             }, heartbeatMs);
+            expiry = setTimeout(() => {
+                channel.send("renew", {});
+                channel.close();
+            }, maxAgeMs);
 
             channel.send("ready", ready);
+
+            if (catchUp) {
+                void catchUp(channel).then(
+                    () => {
+                        const frames = held ?? [];
+                        held = null;
+                        frames.forEach(write);
+                    },
+                    (error: unknown) => {
+                        reportError("[SSE] Catch-up failed:", error);
+                        channel.close();
+                    },
+                );
+            }
         },
         cancel() {
             teardown();

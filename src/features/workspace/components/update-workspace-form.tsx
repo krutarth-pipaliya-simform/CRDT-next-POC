@@ -48,6 +48,10 @@ export function UpdateWorkspaceForm({
         null,
     );
 
+    const failure = state?.success === false ? state : null;
+
+    // React resets the form after the action, so after a failure what was
+    // chosen comes back as each field's default.
     return (
         <form action={formAction} className="flex flex-col gap-6.5">
             <PaddockInput
@@ -55,7 +59,8 @@ export function UpdateWorkspaceForm({
                 name="name"
                 label="Workspace name"
                 hint="2 to 50 characters. Everyone in the workspace sees this name."
-                defaultValue={initialName}
+                defaultValue={failure?.values.name ?? initialName}
+                error={failure?.field === "name" ? failure.error : undefined}
                 required
             />
 
@@ -63,15 +68,15 @@ export function UpdateWorkspaceForm({
                 name="visibility"
                 legend="Who can see it"
                 options={VISIBILITY_OPTIONS}
-                defaultValue={initialVisibility}
+                defaultValue={failure?.values.visibility ?? initialVisibility}
             />
 
-            {state?.error ? (
+            {failure?.field === null ? (
                 <p
                     role="alert"
                     className="m-0 text-sm font-semibold text-paddock-danger"
                 >
-                    {state.error}
+                    {failure.error}
                 </p>
             ) : null}
 

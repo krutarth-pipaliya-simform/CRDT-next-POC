@@ -5,10 +5,7 @@ import { useRouter } from "next/navigation";
 import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 
-import {
-    useCollabTicketRenewal,
-    type TicketedProvider,
-} from "@/features/collab/hooks/use-collab-ticket-renewal";
+import { startTicketRenewal } from "@/features/collab/lib/ticket-renewal";
 import { collabRooms, type CollabTicket } from "@/lib/collab-rooms";
 import type { PresenceState, UserStatusValue } from "@/schemas/presence";
 
@@ -31,18 +28,6 @@ function resolveWebSocketUrl(): string {
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const hostname = window.location.hostname || "localhost";
     return `${protocol}//${hostname}:1234`;
-}
-
-/**
- * The provider reads `params` whenever it (re)connects; point it at the
- * holder that ticket renewal keeps current, so the provider itself can live
- * and die inside one effect.
- */
-function followTicket(provider: WebsocketProvider, holder: TicketedProvider) {
-    Object.defineProperty(provider, "params", {
-        get: () => holder.params,
-        configurable: true,
-    });
 }
 
 export interface UseWorkspacePresenceOptions {
@@ -76,20 +61,16 @@ export function useWorkspacePresence({
     const [online, setOnline] = useState<ReadonlyMap<string, UserStatusValue>>(
         () => new Map([[userId, status]]),
     );
-    const [ticketHolder] = useState<TicketedProvider>(() => ({
-        params: ticket
-            ? { token: ticket.token }
-            : ({} as Record<string, string>),
-    }));
     const hasTicket = ticket !== null;
     const providerRef = useRef<WebsocketProvider | null>(null);
     const localRef = useRef<PresenceState>({ userId, status, statusAt, idle });
     const refreshedForRef = useRef(statusAt);
 
-    useCollabTicketRenewal(hasTicket ? ticketHolder : null, ticket, {
-        kind: "presence",
-        workspaceId,
-    });
+    // Read when the room opens; from then on renewal finds its own tickets
+    const ticketRef = useRef(ticket);
+    useEffect(() => {
+        ticketRef.current = ticket;
+    }, [ticket]);
 
     // Idle: no input in this tab for IDLE_AFTER_MS (a hidden tab gets none)
     useEffect(() => {
@@ -122,7 +103,8 @@ export function useWorkspacePresence({
 
     // The room: created, followed and destroyed here, once per workspace
     useEffect(() => {
-        if (!hasTicket) return;
+        const firstTicket = ticketRef.current;
+        if (!hasTicket || !firstTicket) return;
 
         const doc = new Y.Doc();
         let provider: WebsocketProvider;
@@ -131,14 +113,17 @@ export function useWorkspacePresence({
                 resolveWebSocketUrl(),
                 collabRooms.presence(workspaceId),
                 doc,
-                { connect: false, params: ticketHolder.params },
+                { connect: false, params: { token: firstTicket.token } },
             );
         } catch (error) {
             console.warn("[Presence] Failed to open the presence room:", error);
             doc.destroy();
             return;
         }
-        followTicket(provider, ticketHolder);
+        const stopRenewal = startTicketRenewal(provider, firstTicket, {
+            kind: "presence",
+            workspaceId,
+        });
         providerRef.current = provider;
 
         const { awareness } = provider;
@@ -165,10 +150,11 @@ export function useWorkspacePresence({
         return () => {
             awareness.off("change", handleChange);
             providerRef.current = null;
+            stopRenewal();
             provider.destroy();
             doc.destroy();
         };
-    }, [hasTicket, workspaceId, ticketHolder, router]);
+    }, [hasTicket, workspaceId, router]);
 
     if (!hasTicket) {
         // Offline: the caller is still here, as far as their own screen goes

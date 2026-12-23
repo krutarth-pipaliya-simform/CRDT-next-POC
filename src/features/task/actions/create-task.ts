@@ -11,6 +11,7 @@ import { createTaskSchema } from "@/schemas/task";
 
 import { isWorkspaceMember } from "../lib/assignee";
 import { completedAtFor } from "../lib/completed-at";
+import { taskAssigneeInclude, toBoardTask } from "../lib/task-select";
 import type { TaskWithAssignee } from "../types";
 
 export type CreateTaskResult =
@@ -78,7 +79,7 @@ export async function createTaskAction(
             }
         }
 
-        const task = await db.task.create({
+        const row = await db.task.create({
             data: {
                 title,
                 description: description?.trim() || null,
@@ -90,21 +91,9 @@ export async function createTaskAction(
                 assigneeId: assignee,
                 workspaceId,
             },
-            include: {
-                assignee: {
-                    include: {
-                        user: {
-                            select: {
-                                id: true,
-                                name: true,
-                                email: true,
-                                image: true,
-                            },
-                        },
-                    },
-                },
-            },
+            include: taskAssigneeInclude,
         });
+        const task = toBoardTask(row);
 
         if (task.assignee && task.assignee.userId !== session.user.id) {
             await notify({
@@ -132,8 +121,7 @@ export async function createTaskAction(
                 kind: "TASK_ASSIGNED",
                 actorId: session.user.id,
                 subject: task.title,
-                detail:
-                    task.assignee.user.name || task.assignee.user.email || null,
+                detail: task.assignee.user.name,
                 href: `/${workspaceId}/tasks`,
                 targetId: task.id,
             });

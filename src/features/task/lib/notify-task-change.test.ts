@@ -32,14 +32,10 @@ function task(overrides: {
         assignee: assigneeUserId
             ? {
                   id: "m1",
-                  workspaceId: "w1",
                   userId: assigneeUserId,
-                  role: "MEMBER",
-                  joinedAt: new Date(0),
                   user: {
                       id: assigneeUserId,
                       name: "N",
-                      email: null,
                       image: null,
                   },
               }

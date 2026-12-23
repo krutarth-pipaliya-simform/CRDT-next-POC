@@ -1,5 +1,6 @@
 import crypto from "crypto";
 
+import { findUserByEmail } from "@/features/auth/lib/find-user";
 import { db } from "@/lib/db";
 
 /**
@@ -133,7 +134,7 @@ export async function consumePasswordResetToken(
             const email = record.identifier.slice(
                 RESET_IDENTIFIER_PREFIX.length,
             );
-            const user = await tx.user.findUnique({ where: { email } });
+            const user = await findUserByEmail(email, tx);
             if (!user) {
                 return {
                     success: false,

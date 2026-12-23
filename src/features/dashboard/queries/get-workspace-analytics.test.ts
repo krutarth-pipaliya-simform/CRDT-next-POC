@@ -1,24 +1,51 @@
 import { getWorkspaceAnalytics } from "@/features/dashboard/queries/get-workspace-analytics";
+import { auth, signInAs } from "@/test/mock-auth";
 import { db, resetDb } from "@/test/mock-db";
 
 jest.mock("@/lib/db", () => jest.requireActual("@/test/mock-db"));
-jest.mock("@/features/workspace/lib/rbac", () => ({
-    getWorkspaceRole: jest.fn().mockResolvedValue("MEMBER"),
-}));
+jest.mock("@/features/auth/lib/auth", () =>
+    jest.requireActual("@/test/mock-auth"),
+);
+jest.mock("@/features/auth/lib/session", () => ({ requireUserId: jest.fn() }));
+jest.mock("next/navigation", () => ({ redirect: jest.fn() }));
 
 const NOW = new Date("2026-12-22T12:00:00.000Z");
 
 beforeEach(() => {
     resetDb();
+    auth.mockReset();
     jest.useFakeTimers({ now: NOW });
     db.document.findMany.mockResolvedValue([]);
     db.message.findMany.mockResolvedValue([]);
-    db.workspaceMember.findMany.mockResolvedValue([]);
 });
 
 afterEach(() => jest.useRealTimers());
 
+it("labels an unnamed member without any part of their email", async () => {
+    signInAs("outsider");
+    db.workspaceMember.findFirst.mockResolvedValue(null);
+    db.workspace.findUnique.mockResolvedValue({ visibility: "PUBLIC" });
+    db.task.findMany.mockResolvedValue([]);
+    db.workspaceMember.findMany.mockResolvedValue([
+        {
+            id: "m2",
+            joinedAt: new Date(0),
+            user: { id: "user-1234", name: null, email: "secret@x.co" },
+        },
+    ]);
+
+    const analytics = await getWorkspaceAnalytics("w1", "7d");
+
+    expect(analytics?.assigneeOptions).toEqual([
+        { memberId: "m2", name: "Unnamed member 1234" },
+    ]);
+    expect(JSON.stringify(analytics)).not.toContain("secret");
+});
+
 it("dates completions by completedAt, not by the last edit", async () => {
+    signInAs("u1");
+    db.workspaceMember.findFirst.mockResolvedValue({ role: "MEMBER" });
+    db.workspaceMember.findMany.mockResolvedValue([]);
     const task = {
         status: "DONE",
         priority: "LOW",
@@ -41,6 +68,9 @@ it("dates completions by completedAt, not by the last edit", async () => {
 });
 
 it("does not count a reopened task that kept its completedAt", async () => {
+    signInAs("u1");
+    db.workspaceMember.findFirst.mockResolvedValue({ role: "MEMBER" });
+    db.workspaceMember.findMany.mockResolvedValue([]);
     db.task.findMany.mockResolvedValue([
         {
             status: "TODO",

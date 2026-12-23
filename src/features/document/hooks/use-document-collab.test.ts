@@ -1,0 +1,416 @@
+/**
+ * @jest-environment jsdom
+ */
+import { act, renderHook } from "@testing-library/react";
+import {
+    Awareness,
+    applyAwarenessUpdate,
+    encodeAwarenessUpdate,
+} from "y-protocols/awareness";
+import * as Y from "yjs";
+
+import { useCollabTicketRenewal } from "@/features/collab/hooks/use-collab-ticket-renewal";
+
+import { saveDocumentAction } from "../actions/save-document";
+import { readDocumentTitle, writeDocumentTitle } from "../lib/document-title";
+import { useDocumentCollab } from "./use-document-collab";
+
+jest.mock("../actions/save-document", () => ({
+    saveDocumentAction: jest.fn(),
+}));
+jest.mock("@/features/collab/hooks/use-collab-ticket-renewal", () => ({
+    useCollabTicketRenewal: jest.fn(),
+}));
+
+/** The provider's surface the hook uses: a real awareness, no socket. */
+class FakeProvider {
+    static last: FakeProvider;
+    awareness: Awareness;
+    wsconnected = false;
+    synced = false;
+    private listeners = new Map<string, Set<(arg: unknown) => void>>();
+
+    constructor(_url: string, _room: string, doc: Y.Doc) {
+        this.awareness = new Awareness(doc);
+        FakeProvider.last = this;
+    }
+    on(name: string, listener: (arg: unknown) => void) {
+        const set = this.listeners.get(name) ?? new Set();
+        this.listeners.set(name, set.add(listener));
+    }
+    off(name: string, listener: (arg: unknown) => void) {
+        this.listeners.get(name)?.delete(listener);
+    }
+    emit(name: string, arg: unknown) {
+        this.listeners.get(name)?.forEach((listener) => listener(arg));
+    }
+    connect = jest.fn();
+    disconnect = jest.fn(() => this.drop());
+    open() {
+        this.wsconnected = true;
+        this.emit("status", { status: "connected" });
+    }
+    sync() {
+        this.synced = true;
+        this.emit("sync", true);
+    }
+    drop() {
+        this.wsconnected = false;
+        this.synced = false;
+        this.emit("status", { status: "disconnected" });
+    }
+}
+class FakeIndexeddb {
+    static last: FakeIndexeddb;
+    constructor(
+        _name: string,
+        readonly doc: Y.Doc,
+    ) {
+        FakeIndexeddb.last = this;
+    }
+    /** Loads what the browser had stored, as y-indexeddb does. */
+    load(update: Uint8Array) {
+        Y.transact(
+            this.doc,
+            () => Y.applyUpdate(this.doc, update),
+            this,
+            false,
+        );
+    }
+    destroy() {}
+}
+jest.mock("y-websocket", () => ({
+    get WebsocketProvider() {
+        return FakeProvider;
+    },
+}));
+jest.mock("y-indexeddb", () => ({
+    get IndexeddbPersistence() {
+        return FakeIndexeddb;
+    },
+}));
+
+const mockSave = jest.mocked(saveDocumentAction);
+const SAVED = {
+    success: true as const,
+    data: { id: "d1", updatedAt: new Date(0) },
+};
+
+function render(initial?: Y.Doc, canEdit = true) {
+    const props = {
+        documentId: "d1",
+        workspaceId: "w1",
+        initialTitle: "Plan",
+        initialContentBase64: initial
+            ? Buffer.from(Y.encodeStateAsUpdate(initial)).toString("base64")
+            : null,
+        currentUser: { id: "u1", name: "Ada" },
+        collabTicket: { token: "t", lifetimeMs: 1000, readOnly: false },
+        canEdit,
+    };
+    return renderHook(() => useDocumentCollab(props)).result;
+}
+type Hook = ReturnType<typeof render>;
+
+const type = (hook: Hook, text: string) =>
+    act(() => hook.current.ydoc.getText("default").insert(0, text));
+const wait = (ms: number) =>
+    act(async () => {
+        await jest.advanceTimersByTimeAsync(ms);
+    });
+const connect = () =>
+    act(async () => {
+        FakeProvider.last.open();
+        FakeProvider.last.sync();
+    });
+function lastSavedDoc(): Y.Doc {
+    const { contentBase64 } = mockSave.mock.lastCall?.[0] as {
+        contentBase64: string;
+    };
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, Buffer.from(contentBase64, "base64"));
+    return doc;
+}
+
+beforeEach(() => {
+    jest.useFakeTimers();
+    mockSave.mockReset().mockResolvedValue(SAVED);
+});
+afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+});
+
+describe("useDocumentCollab title", () => {
+    it("shows a teammate's rename and does not send the old title back", async () => {
+        const hook = render();
+        await connect();
+        const peer = new Y.Doc();
+        writeDocumentTitle(peer, "Roadmap");
+        act(() =>
+            Y.applyUpdate(
+                hook.current.ydoc,
+                Y.encodeStateAsUpdate(peer),
+                FakeProvider.last,
+            ),
+        );
+        expect(hook.current.title).toBe("Roadmap");
+
+        type(hook, "x");
+        await wait(5000);
+        expect(mockSave.mock.lastCall?.[0]).not.toHaveProperty("title");
+        expect(readDocumentTitle(lastSavedDoc())).toBe("Roadmap");
+    });
+
+    it("saves no title until somebody renames, then the new one", async () => {
+        const hook = render();
+        await connect();
+        type(hook, "x");
+        await wait(5000);
+        expect(readDocumentTitle(lastSavedDoc())).toBeNull();
+
+        act(() => hook.current.setTitle("Roadmap "));
+        expect(hook.current.title).toBe("Roadmap");
+        await wait(5000);
+        expect(readDocumentTitle(lastSavedDoc())).toBe("Roadmap");
+    });
+});
+
+describe("useDocumentCollab saving", () => {
+    it("is offline, not failed, while offline, and saves after the sync", async () => {
+        const hook = render();
+        await connect();
+        act(() => FakeProvider.last.drop());
+        mockSave.mockRejectedValue(new TypeError("Failed to fetch"));
+        type(hook, "offline text");
+        await wait(11_000);
+        expect(mockSave).toHaveBeenCalled();
+        expect(hook.current.saveState).toBe("offline");
+
+        mockSave.mockReset().mockResolvedValue(SAVED);
+        act(() => FakeProvider.last.open());
+        // One autosave tick passes before the sync completes.
+        await wait(5000);
+        expect(mockSave).not.toHaveBeenCalled();
+        expect(hook.current.saveState).toBe("offline");
+
+        await act(async () => FakeProvider.last.sync());
+        expect(mockSave).toHaveBeenCalledTimes(1);
+        expect(hook.current.saveState).toBe("saved");
+    });
+
+    it("still saves if a reconnect never syncs", async () => {
+        const hook = render();
+        act(() => FakeProvider.last.open());
+        type(hook, "x");
+        await wait(10_000);
+        expect(mockSave).toHaveBeenCalledTimes(1);
+    });
+
+    it("reports a request that fails while connected, with the reason", async () => {
+        jest.spyOn(console, "error").mockImplementation(() => {});
+        const hook = render();
+        await connect();
+        mockSave.mockRejectedValueOnce(new Error("boom"));
+        type(hook, "x");
+        await wait(5000);
+        expect(hook.current.saveState).toBe("failed");
+        expect(hook.current.saveError).toMatch(/could not reach/i);
+        await wait(5000);
+        expect(hook.current.saveState).toBe("saved");
+    });
+
+    it("does not repeat a refused save until something changes", async () => {
+        const hook = render();
+        await connect();
+        mockSave.mockResolvedValue({
+            success: false,
+            code: "rejected",
+            error: "too big",
+        });
+        type(hook, "x");
+        await wait(20_000);
+        expect(mockSave).toHaveBeenCalledTimes(1);
+        expect(hook.current.saveError).toBe("too big");
+        type(hook, "y");
+        await wait(5000);
+        expect(mockSave).toHaveBeenCalledTimes(2);
+    });
+
+    it("saves edits only this browser had, and nothing when it had none", async () => {
+        const stored = new Y.Doc();
+        stored.getText("default").insert(0, "stored");
+        const local = new Y.Doc();
+        Y.applyUpdate(local, Y.encodeStateAsUpdate(stored));
+
+        render(stored);
+        act(() => FakeIndexeddb.last.load(Y.encodeStateAsUpdate(local)));
+        await connect();
+        await wait(5000);
+        expect(mockSave).not.toHaveBeenCalled();
+
+        local.getText("default").insert(6, " offline");
+        act(() => FakeIndexeddb.last.load(Y.encodeStateAsUpdate(local)));
+        await wait(5000);
+        expect(lastSavedDoc().getText("default").toString()).toBe(
+            "stored offline",
+        );
+    });
+});
+
+describe("useDocumentCollab opening a room ahead of the stored copy", () => {
+    /** The room's content arrives, then the sync completes. */
+    const joinRoom = (hook: Hook, meanwhile = () => {}) =>
+        act(async () => {
+            const peer = new Y.Doc();
+            peer.getText("default").insert(0, "typed, then reloaded");
+            FakeProvider.last.open();
+            meanwhile();
+            Y.applyUpdate(
+                hook.current.ydoc,
+                Y.encodeStateAsUpdate(peer),
+                FakeProvider.last,
+            );
+            FakeProvider.last.sync();
+        });
+
+    it("saves what only the room had, and later leaves peers' edits to them", async () => {
+        const hook = render();
+        await joinRoom(hook);
+        expect(mockSave).toHaveBeenCalledTimes(1);
+        expect(lastSavedDoc().getText("default").toString()).toBe(
+            "typed, then reloaded",
+        );
+
+        const peer = new Y.Doc();
+        peer.getText("default").insert(0, "live");
+        act(() =>
+            Y.applyUpdate(
+                hook.current.ydoc,
+                Y.encodeStateAsUpdate(peer),
+                FakeProvider.last,
+            ),
+        );
+        await wait(10_000);
+        expect(mockSave).toHaveBeenCalledTimes(1);
+    });
+
+    it("saves nothing from a second tab", async () => {
+        const hook = render();
+        await joinRoom(hook, () => {
+            const { awareness } = FakeProvider.last;
+            const other = new Awareness(new Y.Doc());
+            other.setLocalState({
+                user: { id: "u1", name: "Ada" },
+                session: { sessionId: "first", joinedAt: 1 },
+            });
+            applyAwarenessUpdate(
+                awareness,
+                encodeAwarenessUpdate(other, [other.clientID]),
+                null,
+            );
+            other.destroy();
+        });
+        await wait(10_000);
+        expect(hook.current.isReadOnly).toBe(true);
+        expect(mockSave).not.toHaveBeenCalled();
+    });
+});
+
+describe("useDocumentCollab losing the document", () => {
+    it.each([
+        ["deleted", "deleted"],
+        ["forbidden", "no_edit_access"],
+    ] as const)(
+        "stops editing when a save answers %s",
+        async (code, readOnlyReason) => {
+            const hook = render();
+            await connect();
+            mockSave.mockResolvedValue({ success: false, code, error: "x" });
+            type(hook, "x");
+            await wait(5000);
+            expect(hook.current).toMatchObject({
+                isReadOnly: true,
+                readOnlyReason,
+            });
+            expect(hook.current.saveState).not.toBe("failed");
+            expect(FakeProvider.last.disconnect).toHaveBeenCalledTimes(
+                code === "deleted" ? 1 : 0,
+            );
+            await wait(20_000);
+            expect(mockSave).toHaveBeenCalledTimes(1);
+            expect(hook.current.ydoc.getText("default").toString()).toBe("x");
+        },
+    );
+});
+
+describe("useDocumentCollab when the ticket renews", () => {
+    const renewal = () =>
+        jest.mocked(useCollabTicketRenewal).mock.lastCall![3]!;
+    const ticket = (readOnly: boolean) => ({
+        token: "t2",
+        lifetimeMs: 1000,
+        readOnly,
+    });
+
+    it("locks the editor and keeps the text after a demotion to Guest", async () => {
+        const hook = render();
+        await connect();
+        type(hook, "mine");
+        act(() => renewal().onTicket?.(ticket(true)));
+        expect(hook.current).toMatchObject({
+            isReadOnly: true,
+            readOnlyReason: "no_edit_access",
+        });
+        expect(hook.current.ydoc.getText("default").toString()).toBe("mine");
+    });
+
+    it("changes nothing for a guest who stays one", async () => {
+        const hook = render(undefined, false);
+        await connect();
+        act(() => renewal().onTicket?.(ticket(true)));
+        expect(hook.current.readOnlyReason).toBe("guest");
+    });
+
+    it.each([true, false])(
+        "says so when access is gone (could edit: %s)",
+        async (canEdit) => {
+            const hook = render(undefined, canEdit);
+            await connect();
+            act(() => renewal().onRefused?.("forbidden"));
+            expect(hook.current).toMatchObject({
+                isReadOnly: true,
+                readOnlyReason: "no_access",
+            });
+        },
+    );
+
+    it("keeps unsaved text through a sign-out and saves it after the login", async () => {
+        const hook = render();
+        await connect();
+        mockSave.mockResolvedValue({
+            success: false,
+            code: "signed_out",
+            error: "x",
+        });
+        act(() => {
+            FakeProvider.last.drop();
+            renewal().onRefused?.("signed_out");
+        });
+        expect(hook.current.isSignedOut).toBe(true);
+        type(hook, "typed while signed out");
+        await wait(10_000);
+
+        mockSave.mockReset().mockResolvedValue(SAVED);
+        act(() => renewal().onTicket?.(ticket(false)));
+        await connect();
+        expect(hook.current).toMatchObject({
+            isSignedOut: false,
+            isReadOnly: false,
+            saveState: "saved",
+        });
+        expect(lastSavedDoc().getText("default").toString()).toBe(
+            "typed while signed out",
+        );
+    });
+});
