@@ -23,7 +23,7 @@ interface Row {
     content: Uint8Array | null;
 }
 
-const ids = { id: "d1", workspaceId: "w1" };
+const ids = { id: "d1", workspaceId: "w1", userId: "u1" };
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 /**
@@ -180,6 +180,20 @@ describe("saveDocumentAction", () => {
         signOutSession();
         expect(await save(docFrom())).toMatchObject({ code: "signed_out" });
     });
+});
+
+it("saves nothing for a page someone else opened", async () => {
+    const row = startRow();
+    const before = row.content;
+    installRow(row);
+    signInAs("ben");
+    const doc = docFrom(row.content);
+    doc.getText("default").insert(0, "Ada's ");
+    expect(await save(doc)).toMatchObject({
+        success: false,
+        code: "other_user",
+    });
+    expect(row.content).toBe(before);
 });
 
 describe("updateDocumentAction", () => {

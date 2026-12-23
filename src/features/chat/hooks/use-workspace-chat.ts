@@ -170,15 +170,27 @@ export function useWorkspaceChat({
         { kind: "chat", workspaceId },
         {
             onTicket: (ticket) =>
-                setAccess(
-                    ticket.readOnly && canPostOnLoad
+                setAccess((prev) => {
+                    // Final until a reload
+                    if (prev === "other_user") return prev;
+                    return ticket.readOnly && canPostOnLoad
                         ? "read_only"
-                        : "unchanged",
-                ),
+                        : "unchanged";
+                }),
             onRefused: (reason) =>
-                setAccess(reason === "signed_out" ? reason : "none"),
+                setAccess(
+                    reason === "signed_out" || reason === "other_user"
+                        ? reason
+                        : "none",
+                ),
         },
+        access === "other_user",
     );
+    // For the effect that connects, which a refresh can run again
+    const hasEndedRef = useRef(false);
+    useEffect(() => {
+        hasEndedRef.current = access === "other_user";
+    }, [access]);
 
     // Seeded from the ticket (a server prop, the same in both renders), never
     // from the provider, which only exists in the browser; the status effects
@@ -349,7 +361,7 @@ export function useWorkspaceChat({
         provider.on("sync", handleSync);
         awareness.on("change", handleAwarenessChange);
         awareness.on("update", handleAwarenessChange);
-        provider.connect();
+        if (!hasEndedRef.current) provider.connect();
 
         return () => {
             provider.off("status", handleStatus);
@@ -432,6 +444,7 @@ export function useWorkspaceChat({
             try {
                 const formData = new FormData();
                 formData.set("workspaceId", workspaceId);
+                formData.set("userId", currentUser.id);
                 formData.set("messageId", messageId);
                 formData.set("body", body);
                 if (file) formData.set("file", file);
@@ -439,6 +452,8 @@ export function useWorkspaceChat({
                 const result = await sendMessageAction(formData);
 
                 if (!result.success) {
+                    // Renewal disconnects
+                    if (result.code === "other_user") setAccess("other_user");
                     markFailed(localId);
                     return result.error;
                 }
@@ -472,7 +487,7 @@ export function useWorkspaceChat({
                 setIsSending(false);
             }
         },
-        [workspaceId, broadcast, markFailed],
+        [workspaceId, currentUser.id, broadcast, markFailed],
     );
 
     const markSending = useCallback((localId: string) => {

@@ -103,6 +103,9 @@ export function useDocumentCollab({
     // The edit version the server refused for good; saving it again would only
     // be refused again, so autosave waits for another edit.
     const rejectedVersionRef = useRef<number>(-1);
+    // The document changed while another tab of this person was the editor.
+    // That tab may have closed before saving, so this one saves if it takes over.
+    const changedWhileReadOnlyRef = useRef<boolean>(false);
     // False until this tab first has everything the live room holds.
     const hasSyncedRef = useRef<boolean>(false);
 
@@ -110,7 +113,7 @@ export function useDocumentCollab({
     const [readOnlyReason, setReadOnlyReason] = useState<ReadOnlyReason>(null);
     // Set once the server says the document or the access is gone.
     const [lostReason, setLostReason] = useState<
-        "deleted" | "no_edit_access" | "no_access" | null
+        "deleted" | "no_edit_access" | "no_access" | "other_user" | null
     >(null);
     const [isSignedOut, setIsSignedOut] = useState(false);
     const [saveError, setSaveError] = useState<string | null>(null);
@@ -212,34 +215,48 @@ export function useDocumentCollab({
         mayEditRef.current = mayEdit;
     }, [mayEdit]);
 
-    // A deleted document has no live room to stay in.
+    // A deleted document has no live room to stay in; nor may this page go on
+    // syncing once someone else is logged in. Final until a reload.
+    const hasLeftRoomRef = useRef(false);
     useEffect(() => {
-        if (lostReason === "deleted") provider?.disconnect();
+        if (lostReason === "deleted" || lostReason === "other_user") {
+            hasLeftRoomRef.current = true;
+            provider?.disconnect();
+        }
     }, [lostReason, provider]);
 
     useEffect(() => {
         isReadOnlyRef.current = isLocked;
-        if (isLocked) {
-            isDirtyRef.current = false;
-        }
     }, [isLocked]);
 
-    /** The document or the edit access is gone: lock the editor, keep the text. */
-    const endEditing = useCallback((reason: "deleted" | "forbidden") => {
-        isDirtyRef.current = false;
-        setLostReason((prev) => {
-            if (reason === "deleted") return "deleted";
-            // Being out of the workspace explains more than a refused save.
-            return prev ?? "no_edit_access";
-        });
+    const markDirty = useCallback(() => {
+        isDirtyRef.current = true;
+        changeVersionRef.current += 1;
+        setSaveState((prev) => (prev === "offline" ? "offline" : "pending"));
     }, []);
+
+    /** The document or the edit access is gone: lock the editor, keep the text. */
+    const endEditing = useCallback(
+        (reason: "deleted" | "forbidden" | "other_user") => {
+            isDirtyRef.current = false;
+            setLostReason((prev) => {
+                if (prev === "other_user") return prev;
+                if (reason !== "forbidden") return reason;
+                // Being out of the workspace explains more than a refused save.
+                return prev ?? "no_edit_access";
+            });
+        },
+        [],
+    );
 
     // Save procedure. One save runs at a time: a request made while one is
     // in flight joins it, and edits typed meanwhile stay dirty for the next.
     // The server merges, so saving is safe even before this tab has synced.
+    // A tab that another one took over still saves what it had typed; only
+    // people who may not edit never save.
     const performSave = useCallback((): Promise<void> => {
         if (saveInFlightRef.current) return saveInFlightRef.current;
-        if (!isDirtyRef.current || isReadOnlyRef.current) {
+        if (!isDirtyRef.current || !mayEditRef.current) {
             return Promise.resolve();
         }
 
@@ -248,7 +265,13 @@ export function useDocumentCollab({
         setSaveState((prev) => (prev === "offline" ? prev : "saving"));
 
         const fail = ({ code, error }: SaveFailure) => {
-            if (code === "deleted" || code === "forbidden") endEditing(code);
+            if (
+                code === "deleted" ||
+                code === "forbidden" ||
+                code === "other_user"
+            ) {
+                endEditing(code);
+            }
             if (code === "rejected") rejectedVersionRef.current = version;
             setSaveError(error);
             setSaveState("failed");
@@ -268,6 +291,7 @@ export function useDocumentCollab({
                 const result = await saveDocumentAction({
                     id: documentId,
                     workspaceId,
+                    userId: currentUser.id,
                     contentBase64: btoa(binaryString),
                 });
 
@@ -302,7 +326,7 @@ export function useDocumentCollab({
         })();
         saveInFlightRef.current = save;
         return save;
-    }, [documentId, workspaceId, ydoc, provider, endEditing]);
+    }, [documentId, workspaceId, currentUser.id, ydoc, provider, endEditing]);
 
     useCollabTicketRenewal(
         provider,
@@ -321,10 +345,12 @@ export function useDocumentCollab({
                     setIsSignedOut(true);
                     return;
                 }
+                setIsSignedOut(false);
                 endEditing(reason);
                 if (reason === "forbidden") setLostReason("no_access");
             },
         },
+        lostReason === "other_user",
     );
 
     const takeOverEditing = useCallback(() => {
@@ -351,8 +377,10 @@ export function useDocumentCollab({
             joinedAtRef.current = Date.now();
         }
 
+        // Per user: it can hold text that was never saved, which the next
+        // person to log in here would otherwise save as theirs.
         const indexeddbProvider = new IndexeddbPersistence(
-            `crdt-doc-${documentId}`,
+            `crdt-doc-${documentId}-${currentUser.id}`,
             ydoc,
         );
 
@@ -506,9 +534,18 @@ export function useDocumentCollab({
 
             // Now, not after the next render: the first sync, which may save,
             // can come right behind this message.
+            const wasReadOnly = isReadOnlyRef.current;
             isReadOnlyRef.current = !verdict.editing || !mayEditRef.current;
 
             if (verdict.editing) {
+                if (
+                    wasReadOnly &&
+                    !isReadOnlyRef.current &&
+                    changedWhileReadOnlyRef.current
+                ) {
+                    changedWhileReadOnlyRef.current = false;
+                    markDirty();
+                }
                 setIsReadOnly((prev) => {
                     // Not for a guest, or once access is gone, whichever tab wins.
                     if (prev && mayEditRef.current) {
@@ -525,10 +562,17 @@ export function useDocumentCollab({
                 });
                 setReadOnlyReason(null);
             } else {
-                isDirtyRef.current = false;
-                setSaveState((prev) =>
-                    prev === "offline" ? "offline" : "saved",
-                );
+                // What this tab still has to save keeps its real state.
+                if (!isDirtyRef.current) {
+                    setSaveState((prev) =>
+                        prev === "offline" ? "offline" : "saved",
+                    );
+                }
+                // The other tab takes this one's text for a peer's edit and
+                // does not save it. If this fails, the interval repeats it.
+                if (!wasReadOnly) {
+                    void saveUntilClean(performSave, () => isDirtyRef.current);
+                }
                 setIsReadOnly(true);
                 setReadOnlyReason(verdict.reason);
             }
@@ -541,7 +585,7 @@ export function useDocumentCollab({
         provider.on("sync", handleSync);
         provider.awareness.on("change", handleAwarenessChange);
         provider.awareness.on("update", handleAwarenessChange);
-        provider.connect();
+        if (!hasLeftRoomRef.current) provider.connect();
 
         return () => {
             provider.off("status", handleStatus);
@@ -559,12 +603,16 @@ export function useDocumentCollab({
         currentUser.name,
         currentUser.image,
         performSave,
+        markDirty,
     ]);
 
     // Mark document dirty on Y.Doc updates ONLY if active editor
     useEffect(() => {
         const handleUpdate = (_update: Uint8Array, origin: unknown) => {
-            if (isReadOnlyRef.current) return;
+            if (isReadOnlyRef.current) {
+                changedWhileReadOnlyRef.current = true;
+                return;
+            }
             // Peers save their own edits. What arrives before the first sync
             // does count, from the room or from IndexedDB: it only fires for
             // edits the stored copy lacked, whose author may have closed or
@@ -572,18 +620,14 @@ export function useDocumentCollab({
             if (origin instanceof WebsocketProvider && hasSyncedRef.current) {
                 return;
             }
-            isDirtyRef.current = true;
-            changeVersionRef.current += 1;
-            setSaveState((prev) =>
-                prev === "offline" ? "offline" : "pending",
-            );
+            markDirty();
         };
 
         ydoc.on("update", handleUpdate);
         return () => {
             ydoc.off("update", handleUpdate);
         };
-    }, [ydoc]);
+    }, [ydoc, markDirty]);
 
     // FR-10: 5-second dirty-checked autosave interval, plus a flush whenever
     // the editor is about to stop being seen: leaving it in-app (unmount),
@@ -623,10 +667,7 @@ export function useDocumentCollab({
             window.removeEventListener("pagehide", flush);
             // Leaving the editor: a save already in flight would be joined
             // and the edits typed during it dropped, so save until clean.
-            void saveUntilClean(
-                performSave,
-                () => isDirtyRef.current && !isReadOnlyRef.current,
-            );
+            void saveUntilClean(performSave, () => isDirtyRef.current);
         };
     }, [performSave, provider]);
 
@@ -641,14 +682,15 @@ export function useDocumentCollab({
         [ydoc, initialTitle],
     );
 
-    const effectiveSaveState: SaveState = isLocked
-        ? saveState === "offline"
-            ? "offline"
-            : "saved"
-        : saveState;
+    const effectiveSaveState: SaveState =
+        mayEdit || saveState === "offline" ? saveState : "saved";
 
     const resolveReadOnlyReason = (): ReadOnlyReason => {
-        if (lostReason === "deleted" || lostReason === "no_access") {
+        if (
+            lostReason === "deleted" ||
+            lostReason === "no_access" ||
+            lostReason === "other_user"
+        ) {
             return lostReason;
         }
         if (!canEdit) return "guest";

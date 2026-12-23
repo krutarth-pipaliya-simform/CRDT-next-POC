@@ -7,7 +7,7 @@ export type ConnectionStatus =
 /**
  * Why the editor is read-only: another tab of yours, a guest's role, or
  * (found out while it was open) the document, your edit access or all your
- * access is gone.
+ * access is gone, or someone else logged in on this browser.
  */
 export type ReadOnlyReason =
     | "another_session"
@@ -16,14 +16,22 @@ export type ReadOnlyReason =
     | "deleted"
     | "no_edit_access"
     | "no_access"
+    | "other_user"
     | null;
 
 export interface SaveFailure {
     /**
-     * "deleted" and "forbidden" end editing. "rejected" means the same state
+     * "deleted", "forbidden" and "other_user" (the page was opened by someone
+     * else than is logged in now) end editing. "rejected" means the same state
      * would be refused again. The others are worth retrying.
      */
-    code: "deleted" | "forbidden" | "signed_out" | "rejected" | "failed";
+    code:
+        | "deleted"
+        | "forbidden"
+        | "other_user"
+        | "signed_out"
+        | "rejected"
+        | "failed";
     /** Shown to the user. */
     error: string;
 }

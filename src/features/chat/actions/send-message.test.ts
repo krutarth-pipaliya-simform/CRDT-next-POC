@@ -16,7 +16,12 @@ jest.mock("@/features/workspace/lib/rbac", () => ({
 jest.mock("@/features/notification/lib/notify", () => ({ notify: jest.fn() }));
 
 const messageId = "0123456789abcdef0123456789abcdef";
-const input = { workspaceId: "w1", messageId, body: "@Ben hello" };
+const input = {
+    workspaceId: "w1",
+    userId: "u1",
+    messageId,
+    body: "@Ben hello",
+};
 const row = {
     id: messageId,
     body: "@Ben hello",
@@ -42,6 +47,15 @@ beforeEach(() => {
     jest.spyOn(console, "error").mockImplementation();
 });
 afterEach(() => jest.restoreAllMocks());
+
+it("posts nothing for a page someone else opened", async () => {
+    signInAs("ben");
+    expect(await sendMessageAction(input)).toMatchObject({
+        success: false,
+        code: "other_user",
+    });
+    expect(db.message.create).not.toHaveBeenCalled();
+});
 
 describe("sendMessageAction with a repeated messageId", () => {
     it("stores the row under the sender's id and notifies once", async () => {

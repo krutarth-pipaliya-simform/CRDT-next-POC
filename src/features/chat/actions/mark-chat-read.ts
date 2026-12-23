@@ -43,6 +43,12 @@ export async function markChatReadAction(
 
     const { workspaceId, messageId } = validated.data;
     const userId = session.user.id;
+    if (validated.data.userId !== userId) {
+        return {
+            success: false,
+            error: "Someone else is logged in on this browser now",
+        };
+    }
 
     const role = await getWorkspaceRole(workspaceId);
     if (role !== "ADMIN" && role !== "MEMBER") {

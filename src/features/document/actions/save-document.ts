@@ -16,8 +16,9 @@ export type SaveDocumentResult =
 /**
  * Merges the client's Yjs state into the stored one; it never replaces it, so
  * a client that missed someone's edits cannot erase them. The title comes
- * from the merged state too (`readDocumentTitle`): the latest rename wins,
- * whoever happens to save.
+ * from the merged state too (`readDocumentTitle`), so it does not matter who
+ * saves. A later rename replaces one its author had seen; of two made at the
+ * same time Yjs keeps one by client id, not by time, and the same one for all.
  */
 export async function saveDocumentAction(
     input: unknown,
@@ -40,7 +41,14 @@ export async function saveDocumentAction(
         };
     }
 
-    const { id, workspaceId, contentBase64 } = validated.data;
+    const { id, workspaceId, userId, contentBase64 } = validated.data;
+    if (userId !== session.user.id) {
+        return {
+            success: false,
+            code: "other_user",
+            error: "Someone else is logged in on this browser now",
+        };
+    }
 
     const role = await getWorkspaceRole(workspaceId);
     if (role !== "ADMIN" && role !== "MEMBER") {

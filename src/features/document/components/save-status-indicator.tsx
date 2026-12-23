@@ -57,8 +57,9 @@ function StatusPill({ tone, icon, children }: StatusPillProps) {
 const ICON = "size-[0.8125rem]";
 
 /**
- * One pill that answers "is my work safe?". A read-only session never saves,
- * so in that state the pill says so instead of reporting a save.
+ * One pill that answers "is my work safe?". A read-only session has nothing
+ * to save, so the pill says "Read only", unless another tab took over before
+ * this one's last edits were saved.
  */
 export function SaveStatusIndicator({
     saveState,
@@ -69,7 +70,11 @@ export function SaveStatusIndicator({
 }: SaveStatusIndicatorProps) {
     const formattedTime = lastSavedAt ? formatClockTime(lastSavedAt) : null;
 
-    if (isReadOnly) {
+    const isUnsaved =
+        saveState === "saving" ||
+        saveState === "pending" ||
+        saveState === "failed";
+    if (isReadOnly && !isUnsaved) {
         return (
             <div role="status" aria-live="polite">
                 <StatusPill

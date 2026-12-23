@@ -84,18 +84,20 @@ describe("chatAttachmentSchema", () => {
     });
 });
 
+const ids = { workspaceId: "w1", userId: "u1" };
+
 describe("sendMessageSchema", () => {
     it("trims the body and defaults it to empty", () => {
-        expect(
-            sendMessageSchema.parse({ workspaceId: "w1", body: "  hi  " }).body,
-        ).toBe("hi");
-        expect(sendMessageSchema.parse({ workspaceId: "w1" }).body).toBe("");
+        expect(sendMessageSchema.parse({ ...ids, body: "  hi  " }).body).toBe(
+            "hi",
+        );
+        expect(sendMessageSchema.parse({ ...ids }).body).toBe("");
     });
 
     it("caps the body length", () => {
         expect(
             sendMessageSchema.safeParse({
-                workspaceId: "w1",
+                ...ids,
                 body: "x".repeat(MESSAGE_MAX_LENGTH + 1),
             }).success,
         ).toBe(false);
@@ -105,7 +107,7 @@ describe("sendMessageSchema", () => {
         expect(sendMessageSchema.safeParse({ body: "hi" }).success).toBe(false);
         expect(
             sendMessageSchema.safeParse({
-                workspaceId: "w1",
+                ...ids,
                 file: file("a.exe"),
             }).success,
         ).toBe(false);
@@ -115,8 +117,7 @@ describe("sendMessageSchema", () => {
 describe("misc request schemas", () => {
     it("validates markChatRead and getMessages", () => {
         expect(
-            markChatReadSchema.safeParse({ workspaceId: "w", messageId: "" })
-                .success,
+            markChatReadSchema.safeParse({ ...ids, messageId: "" }).success,
         ).toBe(false);
         expect(getMessagesSchema.safeParse({ workspaceId: "w" }).success).toBe(
             true,
