@@ -1,6 +1,7 @@
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
 
+import { taskAssigneeInclude } from "../lib/task-select";
 import type { TaskWithAssignee } from "../types";
 
 import "server-only";
@@ -15,20 +16,7 @@ export async function getWorkspaceTasks(
 
     return db.task.findMany({
         where: { workspaceId },
-        include: {
-            assignee: {
-                include: {
-                    user: {
-                        select: {
-                            id: true,
-                            name: true,
-                            email: true,
-                            image: true,
-                        },
-                    },
-                },
-            },
-        },
-        orderBy: [{ position: "asc" }, { createdAt: "desc" }],
+        include: taskAssigneeInclude,
+        orderBy: [{ position: "asc" }, { createdAt: "desc" }, { id: "asc" }],
     });
 }

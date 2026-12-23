@@ -65,6 +65,21 @@ export const updateTaskSchema = z.object({
     assigneeId: storableText().nullable().optional(),
     dueDate: z.string().nullable().optional(),
     position: z.number().optional(),
+    /**
+     * The changed fields as the form first read them. A field someone else
+     * changed since is refused instead of overwritten.
+     */
+    base: z
+        .object({
+            title: storableText(),
+            description: storableText(),
+            status: taskStatusSchema,
+            priority: taskPrioritySchema,
+            assigneeId: storableText(),
+            dueDate: z.string(),
+        })
+        .partial()
+        .optional(),
 });
 
 export const moveTaskSchema = z.object({
@@ -80,6 +95,50 @@ export const setTaskPrioritySchema = z.object({
 
 export const deleteTaskSchema = z.object({
     taskId: z.string().min(1, "Task ID is required"),
+});
+
+/** A task in a frame of the board's live stream (dates arrive as text). */
+const boardFrameTaskSchema = z.object({
+    id: z.string().min(1),
+    title: z.string(),
+    description: z.string().nullable(),
+    status: taskStatusSchema,
+    priority: taskPrioritySchema,
+    position: z.number(),
+    dueDate: z.coerce.date().nullable(),
+    assigneeId: z.string().nullable(),
+    workspaceId: z.string().min(1),
+    clientKey: z.string().nullable(),
+    createdAt: z.coerce.date(),
+    updatedAt: z.coerce.date(),
+    assignee: z
+        .object({
+            id: z.string(),
+            workspaceId: z.string(),
+            userId: z.string(),
+            role: z.enum(["ADMIN", "MEMBER", "GUEST"]),
+            joinedAt: z.coerce.date(),
+            user: z
+                .object({
+                    id: z.string(),
+                    name: z.string().nullable(),
+                    image: z.string().nullable(),
+                })
+                // The server never sends an address.
+                .transform((user) => ({ ...user, email: null })),
+        })
+        .nullable(),
+});
+
+/** The whole board, sent whenever the stream (re)opens. */
+export const boardFrameSchema = z.object({
+    tasks: z.array(boardFrameTaskSchema),
+});
+
+/** Tasks that changed, and the ids of those that no longer exist. */
+export const boardChangesFrameSchema = z.object({
+    tasks: z.array(boardFrameTaskSchema),
+    removedIds: z.array(z.string()),
 });
 
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;

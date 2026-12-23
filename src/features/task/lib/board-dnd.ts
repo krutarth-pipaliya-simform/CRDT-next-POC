@@ -15,16 +15,23 @@ import type { TaskStatus } from "@prisma/client";
 import { taskStatusSchema } from "@/schemas/task";
 
 import { COLUMN_ORDER } from "../types";
+import { positionBetween } from "./position";
 
 /** Task ids per column, top to bottom. */
 export type ColumnItems = Record<TaskStatus, string[]>;
 
-/** Gap left between positions so a card can later slot in between. */
-export const POSITION_GAP = 1024;
+interface PlacedTask {
+    id: string;
+    status: TaskStatus;
+    position: number;
+}
 
-export function columnItemsFrom(
-    tasks: ReadonlyArray<{ id: string; status: TaskStatus; position: number }>,
-): ColumnItems {
+/** Top to bottom. A tie goes by id, so every open board shows one order. */
+function byPosition(a: PlacedTask, b: PlacedTask): number {
+    return a.position - b.position || (a.id < b.id ? -1 : 1);
+}
+
+export function columnItemsFrom(tasks: ReadonlyArray<PlacedTask>): ColumnItems {
     const items: ColumnItems = {
         BACKLOG: [],
         TODO: [],
@@ -32,7 +39,7 @@ export function columnItemsFrom(
         REVIEW: [],
         DONE: [],
     };
-    for (const task of [...tasks].sort((a, b) => a.position - b.position)) {
+    for (const task of [...tasks].sort(byPosition)) {
         items[task.status].push(task.id);
     }
     return items;
@@ -51,17 +58,42 @@ export function findColumn(
     );
 }
 
-/** A position that sorts between two neighbours, either of which may be missing. */
-export function positionBetween(
-    previous: number | undefined,
-    next: number | undefined,
+/**
+ * The position for a card dropped into `status`, where the board showed the
+ * column as `ids`. Others may have moved or deleted cards during the drag, so
+ * it goes right below the nearest card above it that is still there, else
+ * right above the nearest one below.
+ */
+export function dropPosition(
+    tasks: ReadonlyArray<PlacedTask>,
+    status: TaskStatus,
+    ids: readonly string[],
+    activeId: string,
 ): number {
-    if (previous !== undefined && next !== undefined) {
-        return (previous + next) / 2;
+    const column = tasks
+        .filter((task) => task.status === status && task.id !== activeId)
+        .sort(byPosition);
+    const rankOf = (id: string) => column.findIndex((task) => task.id === id);
+    const isThere = (id: string) => rankOf(id) !== -1;
+    const index = ids.indexOf(activeId);
+
+    const above = ids.slice(0, index).reverse().find(isThere);
+    if (above !== undefined) {
+        const rank = rankOf(above);
+        return positionBetween(
+            column[rank]?.position,
+            column[rank + 1]?.position,
+        );
     }
-    if (previous !== undefined) return previous + POSITION_GAP;
-    if (next !== undefined) return next - POSITION_GAP;
-    return POSITION_GAP;
+    const below = ids.slice(index + 1).find(isThere);
+    if (below !== undefined) {
+        const rank = rankOf(below);
+        return positionBetween(
+            column[rank - 1]?.position,
+            column[rank]?.position,
+        );
+    }
+    return positionBetween(column.at(-1)?.position, undefined);
 }
 
 type Edges = Pick<ClientRect, "left" | "right" | "top" | "bottom">;

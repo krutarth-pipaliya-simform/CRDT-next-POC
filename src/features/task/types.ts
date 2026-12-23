@@ -45,3 +45,22 @@ export const COLUMN_ORDER: TaskStatus[] = [
     "REVIEW",
     "DONE",
 ];
+
+/** Why a task write failed, for a client that acts on it. */
+export interface TaskWriteFailure {
+    success: false;
+    error: string;
+    /** The task no longer exists, so there is nothing left to change. */
+    code?: "NOT_FOUND";
+}
+
+/** The answer to every write whose task is gone. */
+export const TASK_GONE: TaskWriteFailure = {
+    success: false,
+    code: "NOT_FOUND",
+    error: "This task has already been deleted.",
+};
+
+export function isTaskGone(result: { success: boolean; code?: string }) {
+    return !result.success && result.code === TASK_GONE.code;
+}

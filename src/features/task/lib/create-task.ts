@@ -4,12 +4,16 @@ import { revalidatePath } from "next/cache";
 import { recordActivity } from "@/features/activity/lib/record-activity";
 import { notify } from "@/features/notification/lib/notify";
 import { getWorkspaceRoleForUser } from "@/features/workspace/lib/rbac";
+import { boardBus } from "@/lib/board-bus";
 import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
 import type { CreateTaskInput } from "@/schemas/task";
 
 import type { TaskWithAssignee } from "../types";
 import { isWorkspaceMember } from "./assignee";
+import { withBoardLock } from "./board-lock";
+import { POSITION_GAP } from "./position";
+import { taskAssigneeInclude } from "./task-select";
 
 import "server-only";
 
@@ -26,26 +30,17 @@ export type CreateTaskOutcome =
           error: string;
       };
 
-const TASK_INCLUDE = {
-    assignee: {
-        include: {
-            user: {
-                select: { id: true, name: true, email: true, image: true },
-            },
-        },
-    },
-} satisfies Prisma.TaskInclude;
-
 async function nextPosition(
+    tx: Prisma.TransactionClient,
     workspaceId: string,
     status: TaskStatus,
 ): Promise<number> {
-    const lastTask = await db.task.findFirst({
+    const lastTask = await tx.task.findFirst({
         where: { workspaceId, status },
         orderBy: { position: "desc" },
         select: { position: true },
     });
-    return (lastTask?.position ?? 0) + 1024;
+    return (lastTask?.position ?? 0) + POSITION_GAP;
 }
 
 function parseDueDate(value: string | undefined): Date | null {
@@ -61,7 +56,7 @@ async function findByClientKey(
 ): Promise<CreateTaskOutcome | null> {
     const existing = await db.task.findUnique({
         where: { clientKey },
-        include: TASK_INCLUDE,
+        include: taskAssigneeInclude,
     });
     if (!existing) return null;
     // A key used elsewhere says nothing about the task it belongs to.
@@ -160,21 +155,24 @@ export async function createTaskForUser(
             };
         }
 
-        const task = await db.task.create({
-            data: {
-                title,
-                description: description?.trim() || null,
-                status,
-                priority,
-                position: await nextPosition(workspaceId, status),
-                dueDate: parseDueDate(input.dueDate),
-                assigneeId,
-                workspaceId,
-                clientKey: clientKey ?? null,
-            },
-            include: TASK_INCLUDE,
-        });
+        const task = await withBoardLock(workspaceId, async (tx) =>
+            tx.task.create({
+                data: {
+                    title,
+                    description: description?.trim() || null,
+                    status,
+                    priority,
+                    position: await nextPosition(tx, workspaceId, status),
+                    dueDate: parseDueDate(input.dueDate),
+                    assigneeId,
+                    workspaceId,
+                    clientKey: clientKey ?? null,
+                },
+                include: taskAssigneeInclude,
+            }),
+        );
 
+        boardBus.publish(workspaceId, { taskId: task.id });
         await announceCreatedTask(task, userId);
         return { success: true, data: task, created: true };
     } catch (error) {

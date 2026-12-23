@@ -6,7 +6,8 @@ import {
     DragOverlay,
     KeyboardSensor,
     MeasuringStrategy,
-    PointerSensor,
+    MouseSensor,
+    TouchSensor,
     useSensor,
     useSensors,
     type Announcements,
@@ -30,12 +31,13 @@ import { settleAction } from "@/features/pwa/lib/action-failure";
 import { cn } from "@/lib/cn";
 
 import { moveTaskAction } from "../actions/move-task";
+import { useBoardStream } from "../hooks/use-board-stream";
 import {
     boardKeyboardCoordinates,
     columnItemsFrom,
     columnOverlapCollision,
+    dropPosition,
     findColumn,
-    positionBetween,
 } from "../lib/board-dnd";
 import { filterTasks } from "../stores/board-store";
 import {
@@ -44,7 +46,12 @@ import {
     useBoardStoreApi,
 } from "../stores/board-store-provider";
 import type { TaskWithAssignee } from "../types";
-import { COLUMN_ORDER, TASK_STATUS_LABELS } from "../types";
+import {
+    COLUMN_ORDER,
+    isTaskGone,
+    TASK_GONE,
+    TASK_STATUS_LABELS,
+} from "../types";
 import type { MemberOption } from "./assignee-picker";
 import { CreateTaskDialog } from "./create-task-dialog";
 import { KanbanColumn } from "./kanban-column";
@@ -69,7 +76,10 @@ const SCREEN_READER_INSTRUCTIONS = {
 
 export function KanbanBoard(props: KanbanBoardProps) {
     return (
-        <BoardStoreProvider initialTasks={props.initialTasks}>
+        <BoardStoreProvider
+            key={props.workspaceId}
+            initialTasks={props.initialTasks}
+        >
             <BoardView {...props} />
         </BoardStoreProvider>
     );
@@ -155,9 +165,13 @@ function BoardDialogs({
     const isCreateOpen = useBoardStore((s) => s.isCreateOpen);
     const createDefaultStatus = useBoardStore((s) => s.createDefaultStatus);
     const selectedTask = useBoardStore((s) => s.selectedTask);
-    const addTask = useBoardStore((s) => s.addTask);
-    const updateTask = useBoardStore((s) => s.updateTask);
-    const removeTask = useBoardStore((s) => s.removeTask);
+    const isSelectedGone = useBoardStore(
+        (s) =>
+            s.selectedTask !== null &&
+            !s.tasks.some((task) => task.id === s.selectedTask?.id),
+    );
+    const applyTasks = useBoardStore((s) => s.applyTasks);
+    const removeTasks = useBoardStore((s) => s.removeTasks);
     const closeCreate = useBoardStore((s) => s.closeCreate);
     const closeTask = useBoardStore((s) => s.closeTask);
 
@@ -175,7 +189,7 @@ function BoardDialogs({
                     if (!open) closeCreate();
                 }}
                 defaultStatus={createDefaultStatus}
-                onTaskCreated={addTask}
+                onTaskCreated={(task) => applyTasks([task])}
             />
 
             <TaskDetailDialog
@@ -186,15 +200,15 @@ function BoardDialogs({
                     if (!open) closeTask();
                 }}
                 canEdit={canEdit}
-                onTaskUpdated={updateTask}
-                onTaskDeleted={removeTask}
+                isDeleted={isSelectedGone}
+                onTaskUpdated={(task) => applyTasks([task])}
+                onTaskDeleted={(taskId) => removeTasks([taskId])}
             />
         </>
     );
 }
 
 function BoardView({
-    initialTasks,
     workspaceId,
     currentUserId,
     members,
@@ -209,14 +223,24 @@ function BoardView({
     const overColumn = useBoardStore((s) => s.overColumn);
     const openTask = useBoardStore((s) => s.openTask);
     const openCreate = useBoardStore((s) => s.openCreate);
+    const applyTasks = useBoardStore((s) => s.applyTasks);
+    const removeTasks = useBoardStore((s) => s.removeTasks);
+    useBoardStream(workspaceId);
     // dnd-kit numbers its describedby ids with a module counter, which differs
     // between the server render and hydration unless given a stable id.
     const dndContextId = useId();
 
     const sensors = useSensors(
-        useSensor(PointerSensor, {
+        useSensor(MouseSensor, {
             activationConstraint: {
                 distance: 6,
+            },
+        }),
+        // A swipe scrolls; holding still for a moment picks the card up.
+        useSensor(TouchSensor, {
+            activationConstraint: {
+                delay: 250,
+                tolerance: 8,
             },
         }),
         useSensor(KeyboardSensor, {
@@ -275,6 +299,12 @@ function BoardView({
         const activeId = String(active.id);
         const task = state.tasks.find((t) => t.id === activeId);
 
+        if (items && !task) {
+            // Someone deleted the card while it was being dragged.
+            resetDrag();
+            toast.error(TASK_GONE.error);
+            return;
+        }
         if (!over || !canEdit || !items || !startItems || !task) {
             resetDrag();
             return;
@@ -304,15 +334,8 @@ function BoardView({
             return;
         }
 
-        const index = ids.indexOf(activeId);
-        const positionOf = (id: string | undefined) =>
-            state.tasks.find((t) => t.id === id)?.position;
-        const position = positionBetween(
-            positionOf(ids[index - 1]),
-            positionOf(ids[index + 1]),
-        );
-
-        const previous = state.placeTask(activeId, column, position);
+        const position = dropPosition(state.tasks, column, ids, activeId);
+        const placement = state.placeTask(activeId, column, position);
         resetDrag();
 
         startTransition(async () => {
@@ -323,11 +346,19 @@ function BoardView({
                     position,
                 }),
             );
+            // On a failure the card goes back to where the server has it,
+            // rather than leave the board lying.
+            if (placement) {
+                store
+                    .getState()
+                    .settlePlacement(
+                        activeId,
+                        placement,
+                        result.success ? result.data : undefined,
+                    );
+            }
             if (!result.success) {
-                // Put the card back rather than leave the board lying.
-                if (previous) {
-                    store.getState().restorePlacement(activeId, previous);
-                }
+                if (isTaskGone(result)) removeTasks([activeId]);
                 toast.error(result.error);
             }
         });
@@ -366,13 +397,13 @@ function BoardView({
                 eyebrow={eyebrow}
                 serif="The"
                 heavy="Board"
-                description="Drag a card to move it. Everyone on the board sees the move as it happens."
+                description="Drag a card to move it; on a touch screen, press and hold it first. Everyone on the board sees the move as it happens."
                 action={<BoardToolbar canEdit={canEdit} />}
             />
 
             <div className={cn(PAGE_CONTAINER, "flex flex-col gap-6")}>
                 {/* Empty board: said once, above the columns, where it is seen */}
-                {initialTasks.length === 0 && unsentTasks.length === 0 && (
+                {tasks.length === 0 && unsentTasks.length === 0 && (
                     <NotchedCard tone="sheet">
                         <div className="flex flex-wrap items-end justify-between gap-5">
                             <div className="max-w-[52ch]">
@@ -421,7 +452,7 @@ function BoardView({
                     onDragCancel={() => store.getState().resetDrag()}
                 >
                     <div className="-mx-4 overflow-x-auto overscroll-x-contain px-4 pb-2 sm:mx-0 sm:px-0">
-                        <div className="grid grid-cols-[repeat(5,minmax(17rem,1fr))] items-start gap-4">
+                        <div className="grid grid-cols-[repeat(5,minmax(14rem,1fr))] items-start gap-3">
                             {COLUMN_ORDER.map((status) => {
                                 const colTasks = columns[status].flatMap(
                                     (id) => {
@@ -446,6 +477,12 @@ function BoardView({
                                             overColumn === status
                                         }
                                         onOpenDetail={openTask}
+                                        onTaskUpdated={(task) =>
+                                            applyTasks([task])
+                                        }
+                                        onTaskDeleted={(taskId) =>
+                                            removeTasks([taskId])
+                                        }
                                         onAddTask={
                                             canEdit ? openCreate : undefined
                                         }
@@ -459,7 +496,7 @@ function BoardView({
                     <DragOverlay>
                         {activeTask ? (
                             <TaskCard
-                                task={activeTask}
+                                task={taskById.get(activeTask.id) ?? activeTask}
                                 canEdit={canEdit}
                                 isOverlay
                             />

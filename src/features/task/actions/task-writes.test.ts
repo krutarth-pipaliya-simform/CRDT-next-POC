@@ -1,0 +1,142 @@
+import { Prisma } from "@prisma/client";
+
+import { deleteTaskAction } from "@/features/task/actions/delete-task";
+import { moveTaskAction } from "@/features/task/actions/move-task";
+import { setTaskPriorityAction } from "@/features/task/actions/set-task-priority";
+import { updateTaskAction } from "@/features/task/actions/update-task";
+import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
+import { boardBus } from "@/lib/board-bus";
+import { makeTask } from "@/test/factories";
+import { signInAs, signOutSession } from "@/test/mock-auth";
+import { db, resetDb } from "@/test/mock-db";
+
+jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+jest.mock("@/lib/db", () => jest.requireActual("@/test/mock-db"));
+jest.mock("@/lib/report-error", () => ({ reportError: jest.fn() }));
+jest.mock("@/features/auth/lib/auth", () =>
+    jest.requireActual("@/test/mock-auth"),
+);
+jest.mock("@/features/workspace/lib/rbac", () => ({
+    getWorkspaceRole: jest.fn(),
+}));
+jest.mock("@/features/activity/lib/record-activity", () => ({
+    recordActivity: jest.fn(),
+    forgetActivity: jest.fn(),
+}));
+jest.mock("@/features/notification/lib/notify", () => ({ notify: jest.fn() }));
+
+const published = jest.fn();
+let stop = () => {};
+
+beforeEach(() => {
+    resetDb();
+    signInAs("u1");
+    jest.mocked(getWorkspaceRole).mockResolvedValue("MEMBER");
+    db.task.findUnique.mockResolvedValue(makeTask());
+    db.task.update.mockResolvedValue(makeTask());
+    published.mockReset();
+    stop = boardBus.subscribe("w1", published);
+});
+afterEach(() => stop());
+
+const WRITES: [string, () => Promise<{ success: boolean }>][] = [
+    [
+        "move",
+        () => moveTaskAction({ taskId: "t1", status: "DONE", position: 1 }),
+    ],
+    ["update", () => updateTaskAction({ taskId: "t1", title: "New" })],
+    [
+        "priority",
+        () => setTaskPriorityAction({ taskId: "t1", priority: "HIGH" }),
+    ],
+    ["delete", () => deleteTaskAction({ taskId: "t1" })],
+];
+
+describe.each(WRITES)("%s", (_name, write) => {
+    it("tells open boards, once it is saved", async () => {
+        expect((await write()).success).toBe(true);
+        expect(published.mock.calls).toEqual([[{ taskId: "t1" }]]);
+    });
+
+    it.each(["GUEST" as const, null])("refuses the role %s", async (role) => {
+        jest.mocked(getWorkspaceRole).mockResolvedValue(role);
+        expect((await write()).success).toBe(false);
+        expect(db.$transaction).not.toHaveBeenCalled();
+        expect(published).not.toHaveBeenCalled();
+    });
+
+    it("refuses a signed-out caller", async () => {
+        signOutSession();
+        expect((await write()).success).toBe(false);
+        expect(db.task.findUnique).not.toHaveBeenCalled();
+    });
+
+    it("says when the task is gone", async () => {
+        db.task.findUnique.mockResolvedValue(null);
+        expect(await write()).toMatchObject({ code: "NOT_FOUND" });
+        expect(published).not.toHaveBeenCalled();
+    });
+
+    it("says when the task went away just before the write", async () => {
+        db.task.findUnique
+            .mockResolvedValueOnce(makeTask())
+            .mockResolvedValue(null);
+        db.task.delete.mockImplementation(() =>
+            Promise.reject(
+                new Prisma.PrismaClientKnownRequestError("gone", {
+                    code: "P2025",
+                    clientVersion: "test",
+                }),
+            ),
+        );
+        expect(await write()).toMatchObject({ code: "NOT_FOUND" });
+        expect(db.task.update).not.toHaveBeenCalled();
+        expect(published).not.toHaveBeenCalled();
+    });
+});
+
+describe("updateTaskAction with a base", () => {
+    it("writes only the sent field and keeps a teammate's other edits", async () => {
+        db.task.findUnique.mockResolvedValue(
+            makeTask({ title: "Theirs", priority: "URGENT" }),
+        );
+        const result = await updateTaskAction({
+            taskId: "t1",
+            description: "Mine",
+            base: { description: "" },
+        });
+        expect(result.success).toBe(true);
+        expect(db.task.update.mock.calls[0][0].data).toEqual({
+            description: "Mine",
+        });
+    });
+
+    it("writes nothing when someone else changed the same field", async () => {
+        const current = makeTask({ title: "Theirs" });
+        db.task.findUnique.mockResolvedValue(current);
+        const result = await updateTaskAction({
+            taskId: "t1",
+            title: "Mine",
+            description: "Mine too",
+            base: { title: "Write docs", description: "" },
+        });
+        expect(result).toMatchObject({
+            success: false,
+            code: "CONFLICT",
+            fields: ["title"],
+            current,
+        });
+        expect(db.task.update).not.toHaveBeenCalled();
+        expect(published).not.toHaveBeenCalled();
+    });
+
+    it("replaces the other version once the person has seen it", async () => {
+        db.task.findUnique.mockResolvedValue(makeTask({ title: "Theirs" }));
+        const result = await updateTaskAction({
+            taskId: "t1",
+            title: "Mine",
+            base: { title: "Theirs" },
+        });
+        expect(result.success).toBe(true);
+    });
+});

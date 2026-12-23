@@ -1,5 +1,6 @@
 import { auth } from "@/features/auth/lib/auth";
 import type { ActivityPayload } from "@/features/activity/types";
+import { subscribeBoardFeed } from "@/features/task/lib/board-feed";
 import { getWorkspaceRoleForUser } from "@/features/workspace/lib/rbac";
 import { activityBus } from "@/lib/activity-bus";
 import { createSseResponse } from "@/lib/sse-stream";
@@ -17,6 +18,9 @@ export const maxDuration = 300;
  * Access is checked when the stream opens and again on every heartbeat: a
  * member removed from a private workspace gets a `revoked` frame and the
  * stream closes within one interval.
+ *
+ * With `?board=1` the stream carries the workspace's board instead (FR-15):
+ * see `subscribeBoardFeed`, which also re-checks access before every frame.
  */
 export async function GET(
     request: Request,
@@ -33,13 +37,19 @@ export async function GET(
         return new Response("Forbidden", { status: 403 });
     }
 
+    const wantsBoard = new URL(request.url).searchParams.get("board") === "1";
+
     return createSseResponse({
         signal: request.signal,
         ready: { workspaceId, at: new Date().toISOString() },
         subscribe: (channel) =>
-            activityBus.subscribe(workspaceId, (payload: ActivityPayload) =>
-                channel.send("activity", payload),
-            ),
+            wantsBoard
+                ? subscribeBoardFeed(channel, userId, workspaceId)
+                : activityBus.subscribe(
+                      workspaceId,
+                      (payload: ActivityPayload) =>
+                          channel.send("activity", payload),
+                  ),
         onHeartbeat: (channel) => {
             void getWorkspaceRoleForUser(userId, workspaceId).then(
                 (role) => {

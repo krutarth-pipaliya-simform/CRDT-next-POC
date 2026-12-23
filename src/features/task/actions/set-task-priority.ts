@@ -2,16 +2,23 @@
 
 import { revalidatePath } from "next/cache";
 
-import type { TaskPriority } from "@prisma/client";
-
 import { auth } from "@/features/auth/lib/auth";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
+import { boardBus } from "@/lib/board-bus";
 import { db } from "@/lib/db";
+import { reportError } from "@/lib/report-error";
 import { setTaskPrioritySchema } from "@/schemas/task";
 
+import { laterThan, withBoardLock } from "../lib/board-lock";
+import { taskAssigneeInclude } from "../lib/task-select";
+import {
+    TASK_GONE,
+    type TaskWithAssignee,
+    type TaskWriteFailure,
+} from "../types";
+
 export type SetTaskPriorityResult =
-    | { success: true; data: { priority: TaskPriority } }
-    | { success: false; error: string };
+    { success: true; data: TaskWithAssignee } | TaskWriteFailure;
 
 /**
  * Sets a task's priority to a given value. The badge cycles locally and sends
@@ -42,7 +49,7 @@ export async function setTaskPriorityAction(
     });
 
     if (!task) {
-        return { success: false, error: "Task not found" };
+        return TASK_GONE;
     }
 
     const role = await getWorkspaceRole(task.workspaceId);
@@ -54,14 +61,31 @@ export async function setTaskPriorityAction(
     }
 
     try {
-        await db.task.update({
-            where: { id: taskId },
-            data: { priority },
+        const updated = await withBoardLock(task.workspaceId, async (tx) => {
+            const before = await tx.task.findUnique({
+                where: { id: taskId },
+                select: { updatedAt: true },
+            });
+            if (!before) return null;
+            return tx.task.update({
+                where: { id: taskId },
+                data: { priority, ...laterThan(before) },
+                include: taskAssigneeInclude,
+            });
         });
+        if (!updated) return TASK_GONE;
+
+        boardBus.publish(updated.workspaceId, { taskId });
 
         revalidatePath(`/${task.workspaceId}/tasks`);
-        return { success: true, data: { priority } };
-    } catch {
-        return { success: false, error: "Failed to change priority" };
+        return { success: true, data: updated };
+    } catch (error) {
+        reportError("[task] priority change failed", error, {
+            workspaceId: task.workspaceId,
+        });
+        return {
+            success: false,
+            error: "The priority was not saved because of a server problem. Try again in a moment.",
+        };
     }
 }

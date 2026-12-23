@@ -30,6 +30,8 @@ export interface KanbanColumnProps {
      */
     isDropTarget?: boolean;
     onOpenDetail?: (task: TaskWithAssignee) => void;
+    onTaskUpdated?: (task: TaskWithAssignee) => void;
+    onTaskDeleted?: (taskId: string) => void;
     onAddTask?: (status: TaskStatus) => void;
 }
 
@@ -44,6 +46,8 @@ export function KanbanColumn({
     canEdit = false,
     isDropTarget,
     onOpenDetail,
+    onTaskUpdated,
+    onTaskDeleted,
     onAddTask,
 }: KanbanColumnProps) {
     const { setNodeRef, isOver } = useDroppable({
@@ -59,16 +63,16 @@ export function KanbanColumn({
             aria-label={TASK_STATUS_LABELS[status]}
             data-testid={`kanban-column-${status}`}
             className={cn(
-                "flex min-h-[32.5rem] flex-col gap-2.5 rounded-[14px] bg-paddock-ink/5 p-3.5 transition-shadow",
+                "flex min-h-[32.5rem] flex-col gap-2.5 rounded-[14px] bg-paddock-ink/5 p-3 transition-shadow",
                 highlighted && "ring-[1.5px] ring-paddock-ink ring-inset",
             )}
         >
-            <header className="flex items-center justify-between gap-3 px-1 pt-0.5 pb-1.5">
+            <header className="flex items-center justify-between gap-1 pt-0.5 pl-1 pb-1.5">
                 <h2
                     id={`col-heading-${status}`}
-                    className="m-0 flex items-baseline gap-2.5"
+                    className="m-0 flex min-w-0 items-baseline gap-2"
                 >
-                    <span className="paddock-heavy text-[1.375rem] leading-none">
+                    <span className="paddock-heavy text-[1.125rem] leading-none whitespace-nowrap">
                         {TASK_STATUS_LABELS[status]}
                     </span>
                     <span className="paddock-mono text-[0.8125rem] text-paddock-subtle">
@@ -100,6 +104,8 @@ export function KanbanColumn({
                         task={task}
                         canEdit={canEdit}
                         onOpenDetail={onOpenDetail}
+                        onTaskUpdated={onTaskUpdated}
+                        onTaskDeleted={onTaskDeleted}
                     />
                 ))}
             </SortableContext>

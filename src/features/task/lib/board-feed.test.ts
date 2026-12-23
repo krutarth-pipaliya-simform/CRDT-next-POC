@@ -1,0 +1,119 @@
+import { subscribeBoardFeed } from "@/features/task/lib/board-feed";
+import { getWorkspaceRoleForUser } from "@/features/workspace/lib/rbac";
+import { boardBus } from "@/lib/board-bus";
+import { reportError } from "@/lib/report-error";
+import { boardFrameSchema } from "@/schemas/task";
+import { makeTask } from "@/test/factories";
+import { db, resetDb } from "@/test/mock-db";
+
+jest.mock("@/lib/db", () => jest.requireActual("@/test/mock-db"));
+jest.mock("@/lib/report-error", () => ({ reportError: jest.fn() }));
+jest.mock("@/features/workspace/lib/rbac", () => ({
+    getWorkspaceRoleForUser: jest.fn(),
+}));
+
+const role = jest.mocked(getWorkspaceRoleForUser);
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+let stop = () => {};
+function open() {
+    const channel = { send: jest.fn(), close: jest.fn(() => stop()) };
+    stop = subscribeBoardFeed(channel, "u1", "w1");
+    return channel;
+}
+
+beforeEach(() => {
+    resetDb();
+    role.mockReset().mockResolvedValue("GUEST");
+    db.task.findMany.mockResolvedValue([makeTask()]);
+});
+afterEach(() => stop());
+
+describe("subscribeBoardFeed", () => {
+    it("opens with the whole board, then sends each change", async () => {
+        const channel = open();
+        await settle();
+        expect(channel.send).toHaveBeenCalledWith("board", {
+            tasks: [makeTask()],
+        });
+
+        boardBus.publish("w1", { taskId: "t1" });
+        await settle();
+        expect(channel.send).toHaveBeenLastCalledWith("tasks", {
+            tasks: [makeTask()],
+            removedIds: [],
+        });
+        expect(db.task.findMany.mock.calls[1][0].where).toEqual({
+            workspaceId: "w1",
+            id: { in: ["t1"] },
+        });
+    });
+
+    it("reports a task that is gone as removed", async () => {
+        const channel = open();
+        await settle();
+        db.task.findMany.mockResolvedValue([]);
+        boardBus.publish("w1", { taskId: "t1" });
+        await settle();
+        expect(channel.send).toHaveBeenLastCalledWith("tasks", {
+            tasks: [],
+            removedIds: ["t1"],
+        });
+    });
+
+    it("sends no task to someone who lost access, and ends", async () => {
+        const channel = open();
+        await settle();
+        channel.send.mockClear();
+        role.mockResolvedValue(null);
+
+        boardBus.publish("w1", { taskId: "t1" });
+        await settle();
+        expect(channel.send.mock.calls).toEqual([
+            ["revoked", { workspaceId: "w1" }],
+        ]);
+        expect(channel.close).toHaveBeenCalled();
+        expect(boardBus.subscriberCount("w1")).toBe(0);
+    });
+
+    it("ignores other workspaces", async () => {
+        const channel = open();
+        await settle();
+        boardBus.publish("w2", { taskId: "t1" });
+        await settle();
+        expect(channel.send).toHaveBeenCalledTimes(1);
+    });
+
+    it("reads again for a change that arrives during a read", async () => {
+        const channel = open();
+        // The board is still being read.
+        boardBus.publish("w1", { taskId: "t1" });
+        boardBus.publish("w1", { taskId: "t2" });
+        await settle();
+        expect(channel.send.mock.calls.map(([event]) => event)).toEqual([
+            "board",
+            "tasks",
+        ]);
+        expect(db.task.findMany.mock.calls[1][0].where.id).toEqual({
+            in: ["t1", "t2"],
+        });
+    });
+
+    it("ends the stream when a read fails, so the client starts over", async () => {
+        db.task.findMany.mockRejectedValue(new Error("down"));
+        const channel = open();
+        await settle();
+        expect(channel.close).toHaveBeenCalled();
+        expect(reportError).toHaveBeenCalled();
+    });
+
+    it("asks for no email address, and the client reads the frame", async () => {
+        open();
+        await settle();
+        expect(JSON.stringify(db.task.findMany.mock.calls)).not.toContain(
+            "email",
+        );
+        const frame = JSON.parse(JSON.stringify({ tasks: [makeTask()] }));
+        expect(boardFrameSchema.parse(frame).tasks).toEqual([makeTask()]);
+    });
+});
