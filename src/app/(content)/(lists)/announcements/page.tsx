@@ -5,7 +5,9 @@ import { PageHeader } from "@/components/layout/page-header";
 import { AnnouncementEntry } from "@/features/cms/components/announcement-entry";
 import { ContentEmpty } from "@/features/cms/components/content-empty";
 import { ContentNotice } from "@/features/cms/components/content-notice";
+import { ContentPageMissing } from "@/features/cms/components/content-page-missing";
 import { ContentPagination } from "@/features/cms/components/content-pagination";
+import { isPageOutOfRange } from "@/features/cms/lib/pagination";
 import { getAnnouncements } from "@/features/cms/queries/get-content";
 import { pageParamSchema } from "@/features/cms/schemas/content";
 
@@ -43,7 +45,12 @@ export default async function AnnouncementsPage({
                 description="Launches and changes worth knowing about."
             />
             <div className={`${PAGE_CONTAINER} pb-20`}>
-                {items.length === 0 ? (
+                {isPageOutOfRange(pagination) ? (
+                    <ContentPageMissing
+                        basePath="/announcements"
+                        pagination={pagination}
+                    />
+                ) : items.length === 0 ? (
                     <ContentEmpty
                         title="No announcements yet"
                         description="Nothing has been announced. Check back soon."
