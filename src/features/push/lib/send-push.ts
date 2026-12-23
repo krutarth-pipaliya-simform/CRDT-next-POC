@@ -164,6 +164,8 @@ export async function deliverPush(
             },
         });
 
+        if (subscriptions.length === 0) return;
+
         const current = await forCurrentMembers(notifications);
         const sends = current.flatMap((notification) => {
             const payload = toPushPayload(notification);

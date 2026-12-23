@@ -131,6 +131,17 @@ describe("deliverPush", () => {
             ([, payload]) => JSON.parse(String(payload)).id,
         );
         expect(sent).toEqual(["n2"]);
+        expect(db.workspaceMember.findMany.mock.calls[0]?.[0].where).toEqual({
+            workspaceId: { in: ["w1", "w2"] },
+            userId: { in: ["u1", "u1"] },
+        });
+    });
+
+    it("does not look up members when nobody has a subscription", async () => {
+        db.pushSubscription.findMany.mockResolvedValue([]);
+        await deliverPush([note]);
+        expect(db.workspaceMember.findMany).not.toHaveBeenCalled();
+        expect(send).not.toHaveBeenCalled();
     });
 
     it("leaves out people on Do not disturb and browsers whose session lapsed", async () => {
