@@ -26,8 +26,11 @@ const MAX_RECONNECT_GAP_MS = 60_000;
  */
 const MESSAGE_TICKET = 100;
 
-/** The refusals that end access; "unavailable" is only retried. */
-export type AccessEnd = Exclude<TicketRefusal, "unavailable">;
+/**
+ * What ends access: a refusal ("unavailable" is only retried), or a ticket
+ * for "other_user", who logged in on this browser after the page was opened.
+ */
+export type AccessEnd = Exclude<TicketRefusal, "unavailable"> | "other_user";
 
 type ProviderListener = (event: unknown) => void;
 
@@ -59,6 +62,8 @@ export interface TicketRenewalHandlers {
  *   and again as soon as the browser is back online.
  * - A refusal disconnects and is reported. After signing out it keeps asking,
  *   and reconnects once the user is back; the other refusals are final.
+ * - A ticket for someone else is never used: what this page still has to send
+ *   would go out under their name. It ends access for good.
  * - A connection that is refused or closed for its ticket asks for a new one
  *   (the computer slept, or the page came from the browser's cache). A dead
  *   server looks the same, so these requests back off.
@@ -110,6 +115,10 @@ export function startTicketRenewal(
         inFlight = false;
         if (stopped) return;
 
+        if (result?.success && result.data.userId !== initialTicket.userId) {
+            endAccess("other_user");
+            return;
+        }
         if (result?.success) {
             retrying = false;
             applyTicket(result.data);
@@ -127,12 +136,17 @@ export function startTicketRenewal(
             return;
         }
 
-        if (result.reason === "signed_out") schedule(SIGNED_OUT_RETRY_MS);
-        else stop();
-        if (suspended) return;
+        endAccess(result.reason);
+    };
+
+    const endAccess = (reason: AccessEnd) => {
+        if (reason === "signed_out") {
+            schedule(SIGNED_OUT_RETRY_MS);
+            if (suspended) return;
+        } else stop();
+        if (!suspended) provider.disconnect();
         suspended = true;
-        provider.disconnect();
-        onRefused?.(result.reason);
+        onRefused?.(reason);
     };
 
     const handleStatus: ProviderListener = (event) => {

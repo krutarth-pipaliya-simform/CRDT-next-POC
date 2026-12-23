@@ -39,6 +39,8 @@ export const deleteDocumentSchema = z.object({
 export const saveDocumentStateSchema = z.object({
     id: z.string().min(1, "Document ID is required"),
     workspaceId: z.string().min(1, "Workspace ID is required"),
+    /** Who opened the page; refused when someone else is logged in by now. */
+    userId: z.string().min(1, "User ID is required"),
     // Whether it is a real Yjs update is checked by decoding it on save.
     contentBase64: z
         .string()

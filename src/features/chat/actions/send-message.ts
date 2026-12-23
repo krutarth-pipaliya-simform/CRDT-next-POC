@@ -21,7 +21,9 @@ import { sniffAttachment } from "../lib/sniff-attachment";
 import type { ChatAttachment, ChatBroadcast } from "../types";
 
 export type SendMessageResult =
-    { success: true; data: ChatBroadcast } | { success: false; error: string };
+    | { success: true; data: ChatBroadcast }
+    /** "other_user": the page was opened by someone else than is logged in. */
+    | { success: false; error: string; code?: "other_user" };
 
 type StoreAttachmentResult =
     { success: true; data: ChatAttachment } | { success: false; error: string };
@@ -177,6 +179,14 @@ export async function sendMessageAction(
 
     const { workspaceId, messageId, body, file } = validated.data;
     const authorId = session.user.id;
+
+    if (validated.data.userId !== authorId) {
+        return {
+            success: false,
+            code: "other_user",
+            error: "Not sent: someone else is logged in on this browser now.",
+        };
+    }
 
     if (body.length === 0 && !file) {
         return { success: false, error: "Message cannot be empty" };

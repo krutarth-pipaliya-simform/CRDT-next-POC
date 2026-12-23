@@ -35,6 +35,13 @@ export async function uploadDocumentImageAction(
     if (!session?.user?.id) {
         return { success: false, error: "Unauthorized" };
     }
+    // Who opened the page; someone else may have logged in since.
+    if (formData.get("userId") !== session.user.id) {
+        return {
+            success: false,
+            error: "Not uploaded: someone else is logged in on this browser now.",
+        };
+    }
 
     const workspaceId = formData.get("workspaceId");
     if (typeof workspaceId !== "string" || !workspaceId) {

@@ -120,6 +120,7 @@ export function useChatReadReceipts({
         async (messageId: string) => {
             const result = await markChatReadAction({
                 workspaceId,
+                userId: currentUserId,
                 messageId,
             }).catch((error: unknown) => ({
                 success: false as const,
@@ -154,7 +155,7 @@ export function useChatReadReceipts({
                 result.data,
             );
         },
-        [workspaceId, ydoc],
+        [workspaceId, currentUserId, ydoc],
     );
 
     const debouncedMarkRead = useDebouncedCallback(

@@ -21,10 +21,27 @@ it("shows why a save failed, next to Retry", () => {
 });
 
 it.each([
+    ["saved", "Read only"],
+    ["pending", "Saving…"],
+    ["failed", /Save failed.*Retry/],
+] as const)("in a read-only tab, shows %s as %s", (saveState, text) => {
+    render(
+        <SaveStatusIndicator
+            saveState={saveState}
+            lastSavedAt={null}
+            onSaveNow={() => {}}
+            isReadOnly
+        />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(text);
+});
+
+it.each([
     ["deleted", /was deleted/, false],
     ["no_edit_access", /no longer edit/, false],
     ["no_access", /no longer have access/, false],
     ["signed_out", /signed out/, false],
+    ["other_user", /someone else is logged in.*reload/i, false],
     ["guest", /View only/, false],
     ["another_session", /another tab/, true],
     ["taken_over", /taken over/, true],

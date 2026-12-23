@@ -24,6 +24,8 @@ export interface ImageDialogProps {
     onClose: () => void;
     onInsert: (data: { src: string; alt?: string }) => void;
     workspaceId: string;
+    /** Who opened the page; the upload is refused for anybody else. */
+    userId: string;
 }
 
 type TabMode = "upload" | "url";
@@ -33,6 +35,7 @@ export function ImageDialog({
     onClose,
     onInsert,
     workspaceId,
+    userId,
 }: ImageDialogProps) {
     const [tab, setTab] = useState<TabMode>("upload");
     const [url, setUrl] = useState("");
@@ -135,6 +138,7 @@ export function ImageDialog({
                 const formData = new FormData();
                 formData.append("file", selectedFile);
                 formData.append("workspaceId", workspaceId);
+                formData.append("userId", userId);
 
                 const res = await uploadDocumentImageAction(formData);
                 if (res.success) {
