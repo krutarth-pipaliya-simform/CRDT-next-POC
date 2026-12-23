@@ -39,57 +39,60 @@ export function subscribeBoardFeed(
     async function send(): Promise<void> {
         if (isSending) return;
         isSending = true;
-        let isCheckOnly = false;
+        while (isOpen && (owesBoard || owesCheck || changed.size > 0)) {
+            await sendNext();
+        }
+        isSending = false;
+    }
+
+    /** Never rejects. What was owed is settled, whether it worked or not. */
+    async function sendNext(): Promise<void> {
+        const ids = owesBoard ? null : [...changed];
+        const isCheckOnly = ids?.length === 0;
+        owesBoard = false;
+        owesCheck = false;
+        changed.clear();
         try {
-            while (isOpen && (owesBoard || owesCheck || changed.size > 0)) {
-                const ids = owesBoard ? null : [...changed];
-                owesBoard = false;
-                owesCheck = false;
-                changed.clear();
-                isCheckOnly = ids?.length === 0;
-
-                const [role, rows] = await Promise.all([
-                    getWorkspaceRoleForUser(userId, workspaceId),
-                    isCheckOnly
-                        ? []
-                        : db.task.findMany({
-                              where: {
-                                  workspaceId,
-                                  ...(ids ? { id: { in: ids } } : {}),
-                              },
-                              include: taskAssigneeInclude,
-                          }),
-                ]);
-                if (!isOpen) return;
-                if (!role) {
-                    stop();
-                    channel.send("revoked", { workspaceId });
-                    return;
-                }
-                if (role !== sentRole) {
-                    sentRole = role;
-                    channel.send("role", { role });
-                }
-                if (isCheckOnly) continue;
-
-                const tasks = rows.map(toBoardTask);
-                if (!ids) {
-                    channel.send("board", { tasks });
-                    continue;
-                }
-                const found = new Set(tasks.map((task) => task.id));
-                channel.send("tasks", {
-                    tasks,
-                    removedIds: ids.filter((id) => !found.has(id)),
-                });
+            const [role, rows] = await Promise.all([
+                getWorkspaceRoleForUser(userId, workspaceId),
+                isCheckOnly
+                    ? []
+                    : db.task.findMany({
+                          where: {
+                              workspaceId,
+                              ...(ids ? { id: { in: ids } } : {}),
+                          },
+                          include: taskAssigneeInclude,
+                      }),
+            ]);
+            if (!isOpen) return;
+            if (!role) {
+                stop();
+                channel.send("revoked", { workspaceId });
+                return;
             }
+            if (role !== sentRole) {
+                sentRole = role;
+                channel.send("role", { role });
+            }
+            if (isCheckOnly) return;
+
+            const tasks = rows.map(toBoardTask);
+            if (!ids) {
+                channel.send("board", { tasks });
+                return;
+            }
+            const found = new Set(tasks.map((task) => task.id));
+            channel.send("tasks", {
+                tasks,
+                removedIds: ids.filter((id) => !found.has(id)),
+            });
         } catch (error) {
-            // A failed check is not a revocation; the next one tries again.
+            // A failed check is not a revocation; the next one tries again,
+            // which is now if a change came meanwhile.
             if (isCheckOnly) return;
             reportError("[task] board feed failed", error, { workspaceId });
             if (isOpen) channel.close();
-        } finally {
-            isSending = false;
         }
     }
 

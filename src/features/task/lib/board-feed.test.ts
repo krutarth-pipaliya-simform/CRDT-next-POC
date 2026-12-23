@@ -101,6 +101,32 @@ describe("subscribeBoardFeed", () => {
         expect(boardBus.subscriberCount("w1")).toBe(0);
     });
 
+    it("sends a change that came during a failed check at once", async () => {
+        const channel = open();
+        await settle();
+        channel.send.mockClear();
+        role.mockRejectedValueOnce(new Error("down"));
+        feed?.recheck();
+        boardBus.publish("w1", { taskId: "t1" });
+        await settle();
+        expect(channel.send.mock.calls).toEqual([
+            ["tasks", { tasks: [makeTask()], removedIds: [] }],
+        ]);
+        expect(channel.close).not.toHaveBeenCalled();
+    });
+
+    it("gives up, rather than try again and again, when that fails too", async () => {
+        const channel = open();
+        await settle();
+        const asked = role.mock.calls.length;
+        role.mockRejectedValue(new Error("down"));
+        feed?.recheck();
+        boardBus.publish("w1", { taskId: "t1" });
+        await settle();
+        expect(role).toHaveBeenCalledTimes(asked + 2);
+        expect(channel.close).toHaveBeenCalledTimes(1);
+    });
+
     it("says when the reader's own role changes, and only then", async () => {
         const channel = open();
         await settle();
