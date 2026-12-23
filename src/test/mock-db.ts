@@ -12,6 +12,7 @@ function model() {
         findFirst: jest.fn(),
         findMany: jest.fn(),
         findUnique: jest.fn(),
+        count: jest.fn(),
         create: jest.fn(),
         createManyAndReturn: jest.fn(),
         update: jest.fn(),
@@ -28,10 +29,14 @@ export const db = {
     workspace: model(),
     workspaceMember: model(),
     workspaceInvitation: model(),
+    task: model(),
+    document: model(),
+    message: model(),
     notification: model(),
     activityEvent: model(),
     subscription: model(),
     $transaction: jest.fn(),
+    $queryRaw: jest.fn(),
 };
 
 export function resetDb(): void {

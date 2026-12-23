@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { DisplayHeading } from "@/components/paddock/display-heading";
 
 import { useWorkspaceChat } from "../hooks/use-workspace-chat";
-import type { ChatMessage, ChatReadReceipt } from "../types";
+import type { ChatAccess, ChatMessage, ChatReadReceipt } from "../types";
 import { MessageComposer } from "./message-composer";
 import { MessageList } from "./message-list";
 import { PeoplePanel } from "./people-panel";
@@ -21,7 +21,6 @@ export interface ChatPanelProps {
     currentUser: {
         id: string;
         name: string;
-        email?: string | null;
         image?: string | null;
     };
     canPost: boolean;
@@ -30,6 +29,14 @@ export interface ChatPanelProps {
     /** From `getCollabTicketAction`; null when it was refused. */
     collabTicket: CollabTicket | null;
 }
+
+const ACCESS_NOTICES: Record<Exclude<ChatAccess, "unchanged">, string> = {
+    read_only:
+        "Your role changed to Guest. You can still read this chat, but not post in it.",
+    none: "You no longer have access to this workspace, so new messages have stopped. Copy anything you need before you leave.",
+    signed_out:
+        "You are signed out, so new messages have stopped. Log in again in another tab and this chat reconnects.",
+};
 
 /**
  * Size the chat to the viewport left under the shell, so the page itself never
@@ -83,6 +90,7 @@ export function ChatPanel({
         participants,
         typingUsers,
         connectionStatus,
+        access,
         seenBy,
         sendMessage,
         notifyTyping,
@@ -132,7 +140,7 @@ export function ChatPanel({
                         />
                         <p className="m-0 mt-1.5 text-[0.8125rem] text-paddock-subtle">
                             {canPost
-                                ? "Messages send even when you are offline, and catch up the moment you reconnect."
+                                ? "Text you send while offline goes out when you reconnect. Keep this page open."
                                 : "New messages show up here as members send them."}
                         </p>
                     </div>
@@ -155,12 +163,26 @@ export function ChatPanel({
                 <div className="shrink-0 px-4 pb-4 sm:px-5">
                     <TypingIndicator typingUsers={typingUsers} />
 
+                    {access !== "unchanged" && (
+                        <p
+                            role="alert"
+                            data-testid="chat-access-notice"
+                            className="m-0 mb-3 rounded-xl border-[1.5px] border-paddock-ink px-4 py-3.5 text-sm font-semibold text-paddock-ink"
+                        >
+                            {ACCESS_NOTICES[access]}
+                        </p>
+                    )}
+
                     {canPost ? (
                         <MessageComposer
+                            // Stays on screen, so a draft can be copied
+                            disabled={
+                                access === "read_only" || access === "none"
+                            }
                             onSend={handleSend}
                             onTyping={notifyTyping}
                         />
-                    ) : (
+                    ) : access === "none" ? null : (
                         <p className="m-0 rounded-xl border-[1.5px] border-dashed border-paddock-ink px-4 py-3.5 text-sm text-paddock-subtle">
                             You are viewing this workspace as a guest.{" "}
                             {canJoin

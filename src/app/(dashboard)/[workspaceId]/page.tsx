@@ -14,6 +14,7 @@ import { splitDisplayName } from "@/features/workspace/components/workspace-card
 import { verifyWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { getWorkspace } from "@/features/workspace/queries/get-workspace";
 import { cn } from "@/lib/cn";
+import { personLabel } from "@/lib/person-label";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -100,7 +101,7 @@ export default async function WorkspacePage({
     const { serif, heavy } = splitDisplayName(workspace.name);
     const people = workspace.members.map((member) => ({
         id: member.user.id,
-        name: member.user.name || member.user.email || "Member",
+        name: personLabel(member.user),
         image: member.user.image,
     }));
 
@@ -130,7 +131,6 @@ export default async function WorkspacePage({
                             workspaceName={workspace.name}
                             userRole={role}
                             currentUserId={session?.user?.id}
-                            members={workspace.members}
                             variant="secondary"
                             size="md"
                         >

@@ -17,7 +17,7 @@ export interface ContentLayoutProps {
 export default function ContentLayout({ children }: ContentLayoutProps) {
     return (
         <NotificationInboxProvider>
-            <div className="flex min-h-full w-full max-w-full min-w-0 flex-col overflow-x-hidden">
+            <div className="flex min-h-full w-full max-w-full min-w-0 flex-col overflow-x-clip">
                 <SiteHeader />
                 <ContentNav />
                 <div className="w-full max-w-full min-w-0 flex-1">

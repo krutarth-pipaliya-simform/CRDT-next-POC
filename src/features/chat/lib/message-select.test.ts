@@ -1,9 +1,11 @@
 import {
+    chatMessageSelect,
+    toChatAuthor,
     toChatBroadcast,
     type ChatMessageRow,
 } from "@/features/chat/lib/message-select";
 
-const author = { id: "u1", name: "Ada", email: "a@b.co", image: null };
+const author = { id: "u1", name: "Ada", image: null };
 
 function row(overrides: Partial<ChatMessageRow> = {}): ChatMessageRow {
     return {
@@ -18,6 +20,25 @@ function row(overrides: Partial<ChatMessageRow> = {}): ChatMessageRow {
         ...overrides,
     };
 }
+
+describe("toChatAuthor", () => {
+    it("never carries an email, even from a row that has one", () => {
+        expect(toChatAuthor({ ...author, ...{ email: "a@b.co" } })).toEqual(
+            author,
+        );
+        expect(chatMessageSelect.author.select).not.toHaveProperty("email");
+    });
+
+    it("gives an unnamed author a neutral label", () => {
+        expect(
+            toChatAuthor({ id: "user-1234", name: null, image: null }),
+        ).toEqual({
+            id: "user-1234",
+            name: "Unnamed member 1234",
+            image: null,
+        });
+    });
+});
 
 describe("toChatBroadcast", () => {
     it("serialises a plain message", () => {

@@ -1,6 +1,7 @@
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
 
+import { toChatAuthor } from "../lib/message-select";
 import type { ChatReadReceipt } from "../types";
 
 import "server-only";
@@ -30,13 +31,13 @@ export async function getChatReadReceipts(
         select: {
             lastReadAt: true,
             user: {
-                select: { id: true, name: true, email: true, image: true },
+                select: { id: true, name: true, image: true },
             },
         },
     });
 
     return cursors.map((cursor) => ({
-        user: cursor.user,
+        user: toChatAuthor(cursor.user),
         lastReadAt: cursor.lastReadAt.toISOString(),
     }));
 }

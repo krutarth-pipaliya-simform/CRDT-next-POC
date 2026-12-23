@@ -119,6 +119,9 @@ export function LoginForm() {
                     label="Email"
                     placeholder="name@example.com"
                     autoComplete="email"
+                    // React resets the form after the action; the default is
+                    // what was typed, so it survives a failed sign-in.
+                    defaultValue={state?.email}
                     required
                 />
                 <PaddockInput

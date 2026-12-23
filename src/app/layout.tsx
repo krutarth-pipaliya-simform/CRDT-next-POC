@@ -64,7 +64,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                     dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }}
                 />
             </head>
-            <body className="min-h-full flex flex-col max-w-full overflow-x-hidden">
+            <body className="min-h-full flex flex-col max-w-full overflow-x-clip">
                 <ThemeProvider>
                     {/* Paddock is the product's design language: every route
                         renders inside its scope, fonts and tokens. */}

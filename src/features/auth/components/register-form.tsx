@@ -5,7 +5,10 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
 import { PaddockInput } from "@/components/paddock/paddock-field";
-import { registerAction } from "@/features/auth/actions/register";
+import {
+    registerAction,
+    type RegisterField,
+} from "@/features/auth/actions/register";
 import { AuthHeading } from "@/features/auth/components/auth-heading";
 import { AuthNotice } from "@/features/auth/components/auth-notice";
 import { AUTH_TEXT_LINK } from "@/features/auth/components/auth-styles";
@@ -16,6 +19,9 @@ import { safeReturnPath, withReturnPath } from "@/lib/return-path";
 
 export function RegisterForm() {
     const [state, formAction] = useActionState(registerAction, null);
+    const failure = state?.success === false ? state : null;
+    const errorFor = (field: RegisterField) =>
+        failure?.field === field ? failure.error : undefined;
     const returnTo = safeReturnPath(useSearchParams().get("callbackUrl"));
     const loginHref = withReturnPath("/login", returnTo);
 
@@ -44,6 +50,8 @@ export function RegisterForm() {
                 </div>
             ) : (
                 <>
+                    {/* React resets the form after the action, so what was
+                        typed comes back as each field's default. */}
                     <form action={formAction} className="flex flex-col gap-4">
                         <input
                             type="hidden"
@@ -57,6 +65,8 @@ export function RegisterForm() {
                             label="Name"
                             placeholder="Jane Doe"
                             autoComplete="name"
+                            defaultValue={failure?.values.name}
+                            error={errorFor("name")}
                             required
                         />
                         <PaddockInput
@@ -66,6 +76,8 @@ export function RegisterForm() {
                             label="Email"
                             placeholder="name@example.com"
                             autoComplete="email"
+                            defaultValue={failure?.values.email}
+                            error={errorFor("email")}
                             required
                         />
                         <PaddockInput
@@ -76,12 +88,15 @@ export function RegisterForm() {
                             placeholder="••••••••"
                             hint="At least 8 characters."
                             autoComplete="new-password"
+                            error={errorFor("password")}
                             required
                             minLength={8}
                         />
 
-                        {state?.error && (
-                            <AuthNotice tone="danger">{state.error}</AuthNotice>
+                        {failure?.field === null && (
+                            <AuthNotice tone="danger">
+                                {failure.error}
+                            </AuthNotice>
                         )}
 
                         <AuthSubmitButton className="mt-1.5 w-full">
