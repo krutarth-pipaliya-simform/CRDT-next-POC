@@ -3,6 +3,7 @@
  */
 import { render, screen } from "@testing-library/react";
 
+import { PresenceBar } from "./presence-bar";
 import { ReadOnlyBanner } from "./read-only-banner";
 import { SaveStatusIndicator } from "./save-status-indicator";
 
@@ -33,3 +34,18 @@ it.each([
         expect(screen.queryAllByRole("button")).toHaveLength(takeover ? 1 : 0);
     },
 );
+
+it("promises to keep edits while offline only to someone who can edit", () => {
+    const bar = (isReadOnly: boolean) => (
+        <PresenceBar
+            users={[]}
+            currentUserId="u1"
+            connectionStatus="disconnected"
+            isReadOnly={isReadOnly}
+        />
+    );
+    const { rerender } = render(bar(false));
+    expect(screen.getByText(/edits are saved here/)).toBeInTheDocument();
+    rerender(bar(true));
+    expect(screen.getByText("Offline")).toBeInTheDocument();
+});

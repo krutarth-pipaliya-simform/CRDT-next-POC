@@ -145,6 +145,7 @@ All TypeScript/React source files MUST strictly follow these ordering and naming
 - **Real-Time Read-Only Mode**: When a second session opens a document already active in another tab for that user, it is automatically placed into Read-Only Mode (`editor.setEditable(false)`, disabled title input, disabled toolbar) while continuing to receive live CRDT updates.
 - **Session Takeover Protocol**: Read-only sessions display `<ReadOnlyBanner>` allowing the user to click "Take Over Editing", which updates awareness timestamps, promoting that session to active editor and cleanly demoting earlier sessions to read-only.
 - **Autosave Suppression**: Secondary/read-only sessions must NEVER trigger autosaves or write to the database.
+- **The First Sync Counts as an Edit.** Content that arrives before a tab's first sync is content the stored copy lacks, so `useDocumentCollab` saves it; only later updates from the room are left to their authors.
 - **Arbitration Is A Pure Function**: Which tab edits, and the read-only reason, come from `resolveEditingSession` (`src/features/document/lib/editing-session.ts`). `taken_over` means the editing tab took over after this tab opened; a tab that opens while another is editing is `another_session`. Change the rules there, with a unit test, not inline in the hook.
 - **Seed Hook State With Constants**: Never seed `useState` from the WebSocket provider (null on the server, set in the browser); it breaks hydration.
 

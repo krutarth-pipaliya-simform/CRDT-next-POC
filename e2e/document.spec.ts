@@ -285,7 +285,9 @@ test.describe("Collaborative Document Editor (FR-8, FR-9, FR-10)", () => {
             });
             await expect.poll(storedTitle).toBe("Shared roadmap");
 
-            // An emptied title comes back
+            // An emptied title goes back to the one it had when the field
+            // was entered, so leave it first.
+            await title1.blur();
             await title1.fill("");
             await title1.blur();
             await expect(title1).toHaveValue("Shared roadmap");
