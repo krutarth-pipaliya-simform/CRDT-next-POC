@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import type { TaskPriority } from "@prisma/client";
 import { toast } from "sonner";
 
@@ -9,7 +9,10 @@ import { settleAction } from "@/features/pwa/lib/action-failure";
 import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
 import { cn } from "@/lib/cn";
 
-import { setTaskPriorityAction } from "../actions/set-task-priority";
+import {
+    setTaskPriorityAction,
+    type SetTaskPriorityResult,
+} from "../actions/set-task-priority";
 import type { TaskWithAssignee } from "../types";
 import { isTaskGone, PRIORITY_CYCLE, TASK_PRIORITY_LABELS } from "../types";
 
@@ -32,7 +35,8 @@ const SAVE_DELAY_MS = 500;
  * adds the click-to-cycle control around it for people who can edit.
  *
  * Each click moves the label at once, but only where the clicking stops is
- * saved: going from Low to Urgent is three clicks and one request.
+ * saved: going from Low to Urgent is three clicks and one request. A choice
+ * made while a save runs is saved after it, so the last one always wins.
  */
 export function PriorityBadge({
     taskId,
@@ -48,24 +52,52 @@ export function PriorityBadge({
 
     const shown = pending ?? priority;
 
+    /** The last choice to save. */
+    const wantedRef = useRef(priority);
+    const isSavingRef = useRef(false);
+
+    /** Saves until the server has the last choice, one request at a time. */
+    async function saveWanted() {
+        // What the server has, or null when that is not known.
+        let stored: TaskPriority | null = priority;
+        while (wantedRef.current !== stored) {
+            const target: TaskPriority = wantedRef.current;
+            const result: SetTaskPriorityResult = await settleAction(
+                setTaskPriorityAction({ taskId, priority: target }),
+            );
+            if (result.success) {
+                stored = result.data.priority;
+                onTaskUpdated?.(result.data);
+                continue;
+            }
+            const isGone = isTaskGone(result);
+            if (isGone) onTaskDeleted?.(taskId);
+            if (isGone || wantedRef.current === target) {
+                toast.error(result.error);
+                break;
+            }
+            // Chosen again meanwhile: try that. The failed save may have
+            // reached the server all the same.
+            stored = null;
+        }
+        // Unless it was clicked again meanwhile.
+        setPending((current) =>
+            current === wantedRef.current ? null : current,
+        );
+    }
+
     const save = useDebouncedCallback(
         (target: TaskPriority) => {
-            if (target === priority) {
-                setPending(null);
-                return;
-            }
+            wantedRef.current = target;
+            // The running save goes on with it.
+            if (isSavingRef.current) return;
+            isSavingRef.current = true;
             startTransition(async () => {
-                const result = await settleAction(
-                    setTaskPriorityAction({ taskId, priority: target }),
-                );
-                if (result.success) {
-                    onTaskUpdated?.(result.data);
-                } else {
-                    if (isTaskGone(result)) onTaskDeleted?.(taskId);
-                    toast.error(result.error);
+                try {
+                    await saveWanted();
+                } finally {
+                    isSavingRef.current = false;
                 }
-                // Unless it was clicked again meanwhile.
-                setPending((current) => (current === target ? null : current));
             });
         },
         SAVE_DELAY_MS,
