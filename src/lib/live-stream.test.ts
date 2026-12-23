@@ -5,6 +5,7 @@ import { LIVE_SLOTS } from "@/lib/live-slots";
 import {
     createLiveStream,
     HIDDEN_GRACE_MS,
+    MAX_PEEK_INTERVAL_MS,
     PEEK_INTERVAL_MS,
     type LiveSubscriber,
 } from "@/lib/live-stream";
@@ -119,6 +120,43 @@ describe("a stream that ends", () => {
         expect(count()).toBe(3);
         await wait(60_000);
         expect(count()).toBe(3);
+    });
+
+    it.each([
+        ["nothing", []],
+        ["only the inbox", ["inbox"]],
+    ])(
+        "keeps slowing down while streams open with %s and end",
+        async (_what, frames) => {
+            page()({ feed: board });
+            await wait();
+            for (const delay of [2_000, 4_000, 8_000, 16_000]) {
+                const before = count();
+                latest().emit("ready", {});
+                frames.forEach((name) => latest().emit(name, {}));
+                latest().onerror?.();
+                await wait(delay - 1);
+                expect(count()).toBe(before);
+                await wait(1);
+                expect(count()).toBe(before + 1);
+            }
+            // The whole state arrived: the next failure is a new one.
+            latest().emit("inbox", {});
+            latest().emit("board", {});
+            const before = count();
+            latest().onerror?.();
+            await wait(2_000);
+            expect(count()).toBe(before + 1);
+        },
+    );
+
+    it("tells subscribers before each request for the current state", async () => {
+        const onOpen = jest.fn(() => count());
+        page()({ onOpen });
+        await wait();
+        latest().emit("renew", {});
+        await wait();
+        expect(onOpen.mock.results.map(({ value }) => value)).toEqual([0, 1]);
     });
 
     it("starts over after a frame it cannot use", async () => {
@@ -238,5 +276,29 @@ describe("more visible windows than slots", () => {
         latest().emit("inbox", {});
         expect(open()).toHaveLength(LIVE_SLOTS);
         expect(onStatus).toHaveBeenLastCalledWith("live");
+    });
+
+    it("asks less often while nothing changes", async () => {
+        for (let i = 0; i < LIVE_SLOTS; i += 1) page()();
+        page()({ feed: board });
+        await wait();
+        let asOf = 0;
+        /** Answers with `title` and returns how long until the next request. */
+        async function answer(title: string): Promise<number> {
+            // The time of the read is not a change.
+            latest().emit("inbox", { unreadCount: 0, asOf: (asOf += 1) });
+            latest().emit("board", { tasks: [title] });
+            const before = count();
+            for (let ms = 500; ms <= 60_000; ms += 500) {
+                await wait(500);
+                if (count() > before) return ms;
+            }
+            return Infinity;
+        }
+        expect(await answer("a")).toBe(PEEK_INTERVAL_MS);
+        expect(await answer("a")).toBe(MAX_PEEK_INTERVAL_MS);
+        expect(await answer("a")).toBe(MAX_PEEK_INTERVAL_MS);
+        expect(await answer("b")).toBe(PEEK_INTERVAL_MS);
+        expect(MAX_PEEK_INTERVAL_MS).toBeLessThanOrEqual(10_000);
     });
 });

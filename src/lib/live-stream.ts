@@ -4,7 +4,8 @@ import { revokedFrameSchema } from "@/schemas/live";
 /**
  * - `live`: the stream is open;
  * - `periodic`: every slot is taken by other windows, so this page asks for
- *   the current state every few seconds instead (`PEEK_INTERVAL_MS`).
+ *   the current state every few seconds instead (`PEEK_INTERVAL_MS`, and up
+ *   to `MAX_PEEK_INTERVAL_MS` while nothing changes).
  */
 export type LiveStatus = "connecting" | "live" | "periodic" | "offline";
 
@@ -33,11 +34,28 @@ export interface LiveSubscriber {
     /** Frames by name. A handler that throws makes the stream start over. */
     on: Partial<Record<LiveEvent, (data: unknown) => void>>;
     onStatus?: (status: LiveStatus) => void;
+    /**
+     * Runs just before each connection is made: the opening frames that follow
+     * were read after this moment, and may lack anything saved later.
+     */
+    onOpen?: () => void;
+}
+
+/** A frame's data without when it was read, which differs every time. */
+function withoutReadTime(data: string): string {
+    return JSON.stringify(JSON.parse(data), (key, value: unknown) =>
+        key === "asOf" ? undefined : value,
+    );
 }
 
 /** How long a hidden page keeps its stream. */
 export const HIDDEN_GRACE_MS = 5_000;
 export const PEEK_INTERVAL_MS = 5_000;
+/**
+ * While nothing changes. Without a slot, an update takes this long at most,
+ * plus the request: about ten seconds on a slow server.
+ */
+export const MAX_PEEK_INTERVAL_MS = 8_000;
 const RECONNECT_DELAY_MS = 2_000;
 const MAX_RECONNECT_DELAY_MS = 60_000;
 
@@ -65,6 +83,10 @@ export function createLiveStream() {
     let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
     let reconnectDelay = RECONNECT_DELAY_MS;
     let isPeeking = false;
+    let peekInterval = PEEK_INTERVAL_MS;
+    /** What this answer, and the one before it, said without a slot. */
+    let peeked = "";
+    let lastPeeked = "";
     let isUpdateQueued = false;
     /** Tells an attempt still waiting for its slot that it was replaced. */
     let attempt = 0;
@@ -112,7 +134,12 @@ export function createLiveStream() {
         close();
         isPeeking = true;
         setStatus("periodic");
-        timer = setTimeout(() => void open(), PEEK_INTERVAL_MS);
+        peekInterval =
+            peeked === lastPeeked
+                ? Math.min(peekInterval * 2, MAX_PEEK_INTERVAL_MS)
+                : PEEK_INTERVAL_MS;
+        lastPeeked = peeked;
+        timer = setTimeout(() => void open(), peekInterval);
     }
 
     function receive(name: LiveEvent, event: MessageEvent<string>): void {
@@ -131,6 +158,7 @@ export function createLiveStream() {
             return;
         }
         if (source !== current || !awaited) return;
+        if (!releaseSlot) peeked += withoutReadTime(event.data);
         awaited.delete(name);
         if (awaited.size === 0) handleOpened();
     }
@@ -162,6 +190,8 @@ export function createLiveStream() {
         }
         releaseSlot = slot;
 
+        peeked = "";
+        for (const subscriber of [...subscribers]) subscriber.onOpen?.();
         sourceUrl = url();
         const opened = new EventSource(sourceUrl);
         source = opened;
@@ -194,6 +224,7 @@ export function createLiveStream() {
         clearTimeout(hiddenTimer);
         if (source) return;
         reconnectDelay = RECONNECT_DELAY_MS;
+        lastPeeked = "";
         void open();
     };
     const handleVisibility = () => {

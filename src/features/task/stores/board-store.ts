@@ -20,6 +20,8 @@ export interface BoardState {
     placements: Record<string, TaskPlacement>;
     /** Deleted tasks, so a list read before the delete cannot revive one. */
     removedIds: ReadonlySet<string>;
+    /** Tasks that arrived since `expectBoard`: the board on its way may lack them. */
+    arrivedIds: ReadonlySet<string>;
     /** The live stream is up, so it is the one that reports deletions. */
     isLive: boolean;
     searchQuery: string;
@@ -46,7 +48,12 @@ export interface BoardActions {
      * it may be older than the board, so a task missing from it is kept.
      */
     syncTasks: (tasks: TaskWithAssignee[]) => void;
-    /** Take in the whole board: what is missing from it is gone. */
+    /** The whole board is about to be read; `replaceTasks` follows. */
+    expectBoard: () => void;
+    /**
+     * Take in the whole board: what is missing from it is gone, unless it
+     * arrived after `expectBoard` (a task created while the board was read).
+     */
     replaceTasks: (tasks: TaskWithAssignee[]) => void;
     /** Add or update tasks. An older version than the board's is ignored. */
     applyTasks: (tasks: TaskWithAssignee[]) => void;
@@ -146,6 +153,16 @@ function merge(
     return [...merged, ...fresh.values()];
 }
 
+/** `arrivedIds` with the tasks of `incoming` that are new to the board. */
+function arrivals(
+    state: BoardState,
+    incoming: TaskWithAssignee[],
+): ReadonlySet<string> {
+    const held = new Set(state.serverTasks.map((task) => task.id));
+    const added = incoming.filter((task) => !held.has(task.id));
+    return new Set([...state.arrivedIds, ...added.map((task) => task.id)]);
+}
+
 /** Tasks matching the search box by title, description or assignee name. */
 export function filterTasks(
     tasks: TaskWithAssignee[],
@@ -174,6 +191,7 @@ export function createBoardStore(initialTasks: TaskWithAssignee[]) {
                 serverTasks: initialTasks,
                 placements: {},
                 removedIds: new Set(),
+                arrivedIds: new Set(),
                 isLive: false,
                 searchQuery: "",
                 selectedTask: null,
@@ -183,24 +201,41 @@ export function createBoardStore(initialTasks: TaskWithAssignee[]) {
 
                 syncTasks: (tasks) =>
                     set(
-                        (s) =>
-                            view(s, {
+                        (s) => ({
+                            arrivedIds: arrivals(s, tasks),
+                            ...view(s, {
                                 serverTasks: s.isLive
                                     ? merge(s, tasks)
                                     : newest(s, tasks),
                             }),
+                        }),
                         undefined,
                         "syncTasks",
                     ),
+                expectBoard: () =>
+                    set({ arrivedIds: new Set() }, undefined, "expectBoard"),
                 replaceTasks: (tasks) =>
                     set(
-                        (s) => view(s, { serverTasks: newest(s, tasks) }),
+                        (s) => {
+                            const read = new Set(tasks.map((task) => task.id));
+                            const arrived = s.serverTasks.filter(
+                                (task) =>
+                                    s.arrivedIds.has(task.id) &&
+                                    !read.has(task.id),
+                            );
+                            return view(s, {
+                                serverTasks: [...newest(s, tasks), ...arrived],
+                            });
+                        },
                         undefined,
                         "replaceTasks",
                     ),
                 applyTasks: (tasks) =>
                     set(
-                        (s) => view(s, { serverTasks: merge(s, tasks) }),
+                        (s) => ({
+                            arrivedIds: arrivals(s, tasks),
+                            ...view(s, { serverTasks: merge(s, tasks) }),
+                        }),
                         undefined,
                         "applyTasks",
                     ),

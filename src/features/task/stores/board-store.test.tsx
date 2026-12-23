@@ -125,6 +125,19 @@ describe("createBoardStore", () => {
             expect(ids(store)).toEqual(["b"]);
         });
 
+        it("keeps a task that is newer than the read of the whole board", () => {
+            const store = createBoardStore([makeTask({ id: "a" })]);
+            store.getState().expectBoard();
+            store.getState().applyTasks([makeTask({ id: "mine" })]);
+            store.getState().replaceTasks([makeTask({ id: "b" })]);
+            expect(ids(store)).toEqual(["b", "mine"]);
+
+            // A board asked for after it arrived does know about it.
+            store.getState().expectBoard();
+            store.getState().replaceTasks([makeTask({ id: "b" })]);
+            expect(ids(store)).toEqual(["b"]);
+        });
+
         it("keeps the open task current, and keeps it after a delete", () => {
             const task = makeTask({ id: "a" });
             const store = createBoardStore([task]);

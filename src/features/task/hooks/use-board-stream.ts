@@ -28,7 +28,7 @@ export function useBoardStream(workspaceId: string, canEdit: boolean): void {
     }, [canEdit]);
 
     useEffect(() => {
-        const { setLive, replaceTasks, applyTasks, removeTasks } =
+        const { setLive, expectBoard, replaceTasks, applyTasks, removeTasks } =
             store.getState();
 
         const unsubscribe = liveStream.subscribe({
@@ -54,6 +54,7 @@ export function useBoardStream(workspaceId: string, canEdit: boolean): void {
                     refresh();
                 },
             },
+            onOpen: expectBoard,
             onStatus: (status) => {
                 // `live` alone is not enough: the board has yet to arrive.
                 if (status !== "live") setLive(false);

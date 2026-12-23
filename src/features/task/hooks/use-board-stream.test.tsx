@@ -68,6 +68,17 @@ describe("useBoardStream", () => {
         expect(live.feeds()).toEqual([]);
     });
 
+    it("keeps a card created while the board was being read", async () => {
+        const { store, ids } = mount();
+        act(() => live.open());
+        act(() => store.getState().applyTasks([makeTask({ id: "mine" })]));
+        await emit("board", { tasks: initial });
+        expect(ids()).toEqual(["a", "mine"]);
+        act(() => live.open());
+        await emit("board", { tasks: initial });
+        expect(ids()).toEqual(["a"]);
+    });
+
     it("is live only from the board's arrival until the stream stops", async () => {
         const { store } = mount();
         act(() => live.setStatus("live"));

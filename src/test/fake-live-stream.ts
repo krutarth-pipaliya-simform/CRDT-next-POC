@@ -21,6 +21,11 @@ export function emit(event: LiveEvent, data: unknown): void {
     }
 }
 
+/** A connection is about to be made. */
+export function open(): void {
+    for (const { onOpen } of [...subscribers]) onOpen?.();
+}
+
 export function setStatus(status: LiveStatus): void {
     for (const { onStatus } of [...subscribers]) onStatus?.(status);
 }
