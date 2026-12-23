@@ -1,4 +1,5 @@
 import { GET } from "@/app/api/live/route";
+import { getActivityEventsForUser } from "@/features/activity/queries/get-activity-events";
 import { getNotificationsForUser } from "@/features/notification/queries/get-notifications";
 import { getWorkspaceRoleForUser } from "@/features/workspace/lib/rbac";
 import { activityBus } from "@/lib/activity-bus";
@@ -13,6 +14,9 @@ jest.mock("@/features/auth/lib/auth", () =>
 );
 jest.mock("@/features/workspace/lib/rbac", () => ({
     getWorkspaceRoleForUser: jest.fn(),
+}));
+jest.mock("@/features/activity/queries/get-activity-events", () => ({
+    getActivityEventsForUser: jest.fn(),
 }));
 jest.mock("@/features/notification/queries/get-notifications", () => ({
     getNotificationsForUser: jest.fn(),
@@ -51,6 +55,7 @@ beforeEach(() => {
         notifications: [],
         unreadCount: 0,
     });
+    jest.mocked(getActivityEventsForUser).mockResolvedValue([]);
     db.task.findMany.mockResolvedValue([]);
 });
 
@@ -85,4 +90,19 @@ it("goes on with the inbox for someone who cannot open the workspace", async () 
         "revoked",
         "revoked",
     ]);
+});
+
+it.each([
+    ["", ["ready", "inbox", "renew"]],
+    ["?activity=w1", ["ready", "inbox", "catch-up", "renew"]],
+    ["?board=w1", ["ready", "inbox", "board", "renew"]],
+])("ends /api/live%s when access must be checked again", async (query, all) => {
+    jest.useFakeTimers();
+    const { response } = await open(query);
+    await jest.advanceTimersByTimeAsync(5 * 60_000);
+    jest.useRealTimers();
+    // Only ends if the stream closed itself.
+    const text = await response.text();
+    const names = [...text.matchAll(/^event: (.+)$/gm)].map(([, name]) => name);
+    expect(names).toEqual(all);
 });
