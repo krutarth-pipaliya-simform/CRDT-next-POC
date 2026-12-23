@@ -84,6 +84,7 @@ export function CollaborativeEditor({
         saveNow,
         isReadOnly,
         readOnlyReason,
+        isSignedOut,
         takeOverEditing,
     } = useDocumentCollab({
         documentId: document.id,
@@ -276,6 +277,7 @@ export function CollaborativeEditor({
                         currentUserId={currentUser.id}
                         connectionStatus={connectionStatus}
                         isReadOnly={isReadOnly}
+                        isEnded={isSignedOut || readOnlyReason === "no_access"}
                     />
 
                     <SaveStatusIndicator
@@ -299,10 +301,10 @@ export function CollaborativeEditor({
             </section>
 
             {/* Read-Only Multi-Session Notification Banner */}
-            {isReadOnly && (
+            {(isReadOnly || isSignedOut) && (
                 <div className={cn(PAGE_CONTAINER, "mt-3")}>
                     <ReadOnlyBanner
-                        reason={readOnlyReason}
+                        reason={isSignedOut ? "signed_out" : readOnlyReason}
                         onTakeOverEditing={takeOverEditing}
                     />
                 </div>
@@ -348,7 +350,8 @@ export function CollaborativeEditor({
                             <span>
                                 {isReadOnly
                                     ? readOnlyReason === "deleted" ||
-                                      readOnlyReason === "no_edit_access"
+                                      readOnlyReason === "no_edit_access" ||
+                                      readOnlyReason === "no_access"
                                         ? "Editing has ended; your text is still here to copy"
                                         : "Read-only mode (spectating live changes)"
                                     : "Markdown shortcuts and slash commands work here"}

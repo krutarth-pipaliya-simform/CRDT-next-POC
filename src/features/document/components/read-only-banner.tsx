@@ -6,13 +6,16 @@ import { PaddockButton } from "@/components/paddock/paddock-button";
 
 import type { ReadOnlyReason } from "../types";
 
+/** Signed out is no lock: typing goes on, but nothing arrives or is saved. */
+type BannerReason = ReadOnlyReason | "signed_out";
+
 export interface ReadOnlyBannerProps {
-    reason: ReadOnlyReason;
+    reason: BannerReason;
     onTakeOverEditing: () => void;
 }
 
 const MESSAGES: Record<
-    NonNullable<ReadOnlyReason>,
+    NonNullable<BannerReason>,
     { title: string; body: string }
 > = {
     another_session: {
@@ -30,6 +33,14 @@ const MESSAGES: Record<
     deleted: {
         title: "This document was deleted",
         body: "Nothing you write here can be saved any more. The text is still on this page; copy what you need before you leave.",
+    },
+    signed_out: {
+        title: "You are signed out",
+        body: "Live updates and saving have stopped. Keep this page open and log in again in another tab; it then reconnects and saves what you wrote.",
+    },
+    no_access: {
+        title: "You no longer have access to this document",
+        body: "You were removed from the workspace, or it was deleted or made private. Live updates have stopped. Your last edits may not be saved; copy what you need before you leave.",
     },
     no_edit_access: {
         title: "You can no longer edit this document",

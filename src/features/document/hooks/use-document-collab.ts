@@ -60,6 +60,8 @@ export interface UseDocumentCollabResult {
     saveNow: () => Promise<void>;
     isReadOnly: boolean;
     readOnlyReason: ReadOnlyReason;
+    /** Live updates stopped until the user logs in again; typing still works. */
+    isSignedOut: boolean;
     takeOverEditing: () => void;
 }
 
@@ -104,10 +106,11 @@ export function useDocumentCollab({
 
     const [isReadOnly, setIsReadOnly] = useState<boolean>(false);
     const [readOnlyReason, setReadOnlyReason] = useState<ReadOnlyReason>(null);
-    // Set once the server says the document or the edit access is gone.
+    // Set once the server says the document or the access is gone.
     const [lostReason, setLostReason] = useState<
-        "deleted" | "no_edit_access" | null
+        "deleted" | "no_edit_access" | "no_access" | null
     >(null);
+    const [isSignedOut, setIsSignedOut] = useState(false);
     const [saveError, setSaveError] = useState<string | null>(null);
     const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
 
@@ -222,7 +225,11 @@ export function useDocumentCollab({
     /** The document or the edit access is gone: lock the editor, keep the text. */
     const endEditing = useCallback((reason: "deleted" | "forbidden") => {
         isDirtyRef.current = false;
-        setLostReason(reason === "deleted" ? "deleted" : "no_edit_access");
+        setLostReason((prev) => {
+            if (reason === "deleted") return "deleted";
+            // Being out of the workspace explains more than a refused save.
+            return prev ?? "no_edit_access";
+        });
     }, []);
 
     // Save procedure. One save runs at a time: a request made while one is
@@ -295,11 +302,28 @@ export function useDocumentCollab({
         return save;
     }, [documentId, workspaceId, ydoc, provider, endEditing]);
 
-    useCollabTicketRenewal(provider, collabTicket, {
-        kind: "document",
-        workspaceId,
-        documentId,
-    });
+    useCollabTicketRenewal(
+        provider,
+        collabTicket,
+        { kind: "document", workspaceId, documentId },
+        {
+            onTicket: (ticket) => {
+                setIsSignedOut(false);
+                // Final until a reload: the live room dropped what was typed
+                // since, and later edits would build on text it never got.
+                if (ticket.readOnly && canEdit) endEditing("forbidden");
+            },
+            onRefused: (reason) => {
+                if (reason === "signed_out") {
+                    // Unsaved edits stay dirty; they save after the next login.
+                    setIsSignedOut(true);
+                    return;
+                }
+                endEditing(reason);
+                if (reason === "forbidden") setLostReason("no_access");
+            },
+        },
+    );
 
     const takeOverEditing = useCallback(() => {
         if (!provider) return;
@@ -614,7 +638,9 @@ export function useDocumentCollab({
         : saveState;
 
     const resolveReadOnlyReason = (): ReadOnlyReason => {
-        if (lostReason === "deleted") return "deleted";
+        if (lostReason === "deleted" || lostReason === "no_access") {
+            return lostReason;
+        }
         if (!canEdit) return "guest";
         return lostReason ?? readOnlyReason;
     };
@@ -632,6 +658,7 @@ export function useDocumentCollab({
         saveNow: performSave,
         isReadOnly: isLocked,
         readOnlyReason: resolveReadOnlyReason(),
+        isSignedOut,
         takeOverEditing,
     };
 }

@@ -1,7 +1,6 @@
 import { createHmac } from "node:crypto";
 
 import {
-    COLLAB_TICKET_TTL_SECONDS,
     DEV_COLLAB_SECRET,
     collabSecret,
     signCollabTicket,
@@ -59,12 +58,12 @@ describe("signCollabTicket", () => {
             r: "ws1:doc1",
             u: "u1",
             a: "rw",
-            e: now / 1000 + COLLAB_TICKET_TTL_SECONDS,
+            e: now / 1000 + 300,
         });
         expect(signature).toBe(
             createHmac("sha256", "k").update(payload).digest("base64url"),
         );
-        expect(ticket.expiresAt).toBe(now + COLLAB_TICKET_TTL_SECONDS * 1000);
+        expect(ticket).toMatchObject({ lifetimeMs: 300_000, readOnly: false });
     });
 
     it("marks read-only grants", () => {
@@ -73,6 +72,7 @@ describe("signCollabTicket", () => {
             { now, secret: "k" },
         );
         expect(decode(ticket.token).body.a).toBe("ro");
+        expect(ticket.readOnly).toBe(true);
     });
 
     it("gives a different signature for a different secret", () => {

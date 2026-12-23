@@ -249,9 +249,8 @@ export function LeaveWorkspaceButton({
                                     <span className="font-semibold text-paddock-ink">
                                         {workspaceName}
                                     </span>
-                                    ? You will immediately lose access to all
-                                    documents, tasks, and data in this
-                                    workspace.
+                                    ? You will lose access to all documents,
+                                    tasks, and data in this workspace.
                                 </p>
                             )}
 
