@@ -82,7 +82,7 @@ export function ConvergenceCases() {
                 tone="night-subtle"
                 className="mt-6 text-center [@media(hover:none)]:hidden"
             >
-                Hover a card to see what happens instead
+                Pick a card to see what happens instead
             </Tag>
 
             <ul className="mx-auto mt-12 grid max-w-[28rem] list-none items-start gap-4 p-0 lg:mt-16 lg:max-w-[73.75rem] lg:grid-cols-3">
