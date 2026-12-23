@@ -10,6 +10,9 @@ describe("scrubText", () => {
             "https://app.example.com/invite/[token]?x=1",
         );
         expect(scrubText("/invite/abc123")).toBe("/invite/[token]");
+        expect(scrubText("/login?callbackUrl=%2Finvite%2Fabc123&x=1")).toBe(
+            "/login?callbackUrl=%2Finvite%2F[token]&x=1",
+        );
     });
 
     it("filters token and code query values, keeping other parameters", () => {

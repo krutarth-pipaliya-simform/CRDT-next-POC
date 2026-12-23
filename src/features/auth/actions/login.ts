@@ -4,6 +4,7 @@ import { AuthError } from "next-auth";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 
 import { signIn } from "@/features/auth/lib/auth";
+import { safeReturnPath } from "@/lib/return-path";
 import { DEFAULT_LOGIN_REDIRECT } from "@/lib/routes";
 import { loginSchema } from "@/schemas/auth";
 
@@ -39,11 +40,8 @@ export async function loginAction(
     }
 
     const { email, password } = validated.data;
-    const rawCallbackUrl = formData.get("callbackUrl");
     const callbackUrl =
-        typeof rawCallbackUrl === "string" && rawCallbackUrl
-            ? rawCallbackUrl
-            : DEFAULT_LOGIN_REDIRECT;
+        safeReturnPath(formData.get("callbackUrl")) ?? DEFAULT_LOGIN_REDIRECT;
 
     try {
         await signIn("credentials", {

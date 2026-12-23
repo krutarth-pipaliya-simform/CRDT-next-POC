@@ -9,6 +9,7 @@ import { sendVerificationEmail } from "@/features/auth/lib/email";
 import { generateVerificationToken } from "@/features/auth/lib/tokens";
 import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
+import { withReturnPath } from "@/lib/return-path";
 import { getAppUrl } from "@/lib/url";
 import { registerSchema } from "@/schemas/auth";
 
@@ -48,13 +49,18 @@ export async function registerAction(state: unknown, formData: FormData) {
         // Generate verification token and send email
         const verificationToken = await generateVerificationToken(email);
         const appUrl = await getAppUrl();
-        const verifyUrl = `${appUrl}/verify-email?token=${verificationToken.token}`;
+        const returnTo = formData.get("callbackUrl");
+        const verifyUrl = withReturnPath(
+            `${appUrl}/verify-email?token=${verificationToken.token}`,
+            returnTo,
+        );
 
         try {
             await sendVerificationEmail(
                 verificationToken.identifier,
                 verificationToken.token,
                 appUrl,
+                returnTo,
             );
         } catch (error) {
             // The account exists now; signing up again would say "Email

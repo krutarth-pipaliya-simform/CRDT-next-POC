@@ -17,6 +17,8 @@
  */
 
 const INVITE_PATH = /(\/invite\/)[^/?#\s"'<>]+/g;
+/** The same path inside a `callbackUrl` query value. */
+const ENCODED_INVITE_PATH = /(%2Finvite%2F)[^&%#\s"'<>]+/gi;
 const TOKEN_QUERY = /([?&](?:token|code)=)[^&#\s"'<>]+/gi;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
@@ -26,6 +28,7 @@ const MAX_DEPTH = 12;
 export function scrubText(text: string): string {
     return text
         .replace(INVITE_PATH, "$1[token]")
+        .replace(ENCODED_INVITE_PATH, "$1[token]")
         .replace(TOKEN_QUERY, "$1[Filtered]")
         .replace(EMAIL, "[email]");
 }
