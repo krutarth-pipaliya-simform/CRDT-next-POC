@@ -19,6 +19,8 @@ import { isTaskGone, PRIORITY_CYCLE, TASK_PRIORITY_LABELS } from "../types";
 export interface PriorityBadgeProps {
     taskId: string;
     priority: TaskPriority;
+    /** Who the page was opened as; a save is refused for anyone else. */
+    currentUserId: string;
     canEdit?: boolean;
     onTaskUpdated?: (task: TaskWithAssignee) => void;
     /** The task turned out to be deleted already. */
@@ -41,6 +43,7 @@ const SAVE_DELAY_MS = 500;
 export function PriorityBadge({
     taskId,
     priority,
+    currentUserId,
     canEdit = false,
     onTaskUpdated,
     onTaskDeleted,
@@ -69,7 +72,11 @@ export function PriorityBadge({
         while (wantedRef.current !== stored) {
             const target: TaskPriority = wantedRef.current;
             const result: SetTaskPriorityResult = await settleAction(
-                setTaskPriorityAction({ taskId, priority: target }),
+                setTaskPriorityAction({
+                    taskId,
+                    userId: currentUserId,
+                    priority: target,
+                }),
             );
             if (result.success) {
                 stored = result.data.priority;
@@ -82,7 +89,9 @@ export function PriorityBadge({
             stored = null;
             const isGone = isTaskGone(result);
             if (isGone) onTaskDeleted?.(taskId);
-            if (isGone || wantedRef.current === target) {
+            const isFinal =
+                isGone || ("code" in result && result.code === "other_user");
+            if (isFinal || wantedRef.current === target) {
                 toast.error(result.error);
                 break;
             }

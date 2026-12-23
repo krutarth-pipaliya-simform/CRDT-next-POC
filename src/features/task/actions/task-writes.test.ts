@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 import { forgetActivity } from "@/features/activity/lib/record-activity";
+import { createTaskAction } from "@/features/task/actions/create-task";
 import { deleteTaskAction } from "@/features/task/actions/delete-task";
 import { moveTaskAction } from "@/features/task/actions/move-task";
 import { setTaskPriorityAction } from "@/features/task/actions/set-task-priority";
@@ -43,14 +44,28 @@ afterEach(() => stop());
 const WRITES: [string, () => Promise<{ success: boolean }>][] = [
     [
         "move",
-        () => moveTaskAction({ taskId: "t1", status: "DONE", position: 1 }),
+        () =>
+            moveTaskAction({
+                taskId: "t1",
+                userId: "u1",
+                status: "DONE",
+                position: 1,
+            }),
     ],
-    ["update", () => updateTaskAction({ taskId: "t1", title: "New" })],
+    [
+        "update",
+        () => updateTaskAction({ taskId: "t1", userId: "u1", title: "New" }),
+    ],
     [
         "priority",
-        () => setTaskPriorityAction({ taskId: "t1", priority: "HIGH" }),
+        () =>
+            setTaskPriorityAction({
+                taskId: "t1",
+                userId: "u1",
+                priority: "HIGH",
+            }),
     ],
-    ["delete", () => deleteTaskAction({ taskId: "t1" })],
+    ["delete", () => deleteTaskAction({ taskId: "t1", userId: "u1" })],
 ];
 
 describe.each(WRITES)("%s", (_name, write) => {
@@ -70,6 +85,17 @@ describe.each(WRITES)("%s", (_name, write) => {
         signOutSession();
         expect((await write()).success).toBe(false);
         expect(db.task.findUnique).not.toHaveBeenCalled();
+    });
+
+    it("refuses a page someone else opened, before reading anything", async () => {
+        signInAs("u2");
+        expect(await write()).toMatchObject({
+            success: false,
+            code: "other_user",
+        });
+        expect(db.task.findUnique).not.toHaveBeenCalled();
+        expect(db.$transaction).not.toHaveBeenCalled();
+        expect(published).not.toHaveBeenCalled();
     });
 
     it("says when the task is gone", async () => {
@@ -110,7 +136,9 @@ it("deletes the task and its activity in the locked transaction", async () => {
     // Its own client, so a query outside the transaction is seen.
     const tx = { $executeRaw: jest.fn(), task: { delete: jest.fn() } };
     db.$transaction.mockImplementation((run) => run(tx));
-    expect(await deleteTaskAction({ taskId: "t1" })).toEqual({ success: true });
+    expect(await deleteTaskAction({ taskId: "t1", userId: "u1" })).toEqual({
+        success: true,
+    });
     expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
     expect(tx.task.delete).toHaveBeenCalledWith({ where: { id: "t1" } });
     expect(db.task.delete).not.toHaveBeenCalled();
@@ -124,6 +152,7 @@ describe("updateTaskAction with a base", () => {
         );
         const result = await updateTaskAction({
             taskId: "t1",
+            userId: "u1",
             description: "Mine",
             base: { description: "" },
         });
@@ -138,6 +167,7 @@ describe("updateTaskAction with a base", () => {
         db.task.findUnique.mockResolvedValue(current);
         const result = await updateTaskAction({
             taskId: "t1",
+            userId: "u1",
             title: "Mine",
             description: "Mine too",
             base: { title: "Write docs", description: "" },
@@ -156,9 +186,19 @@ describe("updateTaskAction with a base", () => {
         db.task.findUnique.mockResolvedValue(makeTask({ title: "Theirs" }));
         const result = await updateTaskAction({
             taskId: "t1",
+            userId: "u1",
             title: "Mine",
             base: { title: "Theirs" },
         });
         expect(result.success).toBe(true);
     });
+});
+
+it("creates nothing for a page someone else opened", async () => {
+    signInAs("u2");
+    expect(
+        await createTaskAction({ workspaceId: "w1", userId: "u1", title: "T" }),
+    ).toMatchObject({ success: false, code: "other_user" });
+    expect(db.$transaction).not.toHaveBeenCalled();
+    expect(published).not.toHaveBeenCalled();
 });

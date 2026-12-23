@@ -39,7 +39,7 @@ import {
 
 export interface CreateTaskDialogProps {
     workspaceId: string;
-    /** Whose offline outbox keeps the task when there is no connection. */
+    /** Who writes the task; their offline outbox keeps it without a connection. */
     currentUserId: string;
     members: MemberOption[];
     open: boolean;
@@ -64,7 +64,7 @@ async function submitTask(
 ): Promise<SubmitResult> {
     if (navigator.onLine) {
         try {
-            const result = await createTaskAction(input);
+            const result = await createTaskAction({ ...input, userId });
             return result.success
                 ? { status: "created", task: result.data }
                 : { status: "error", error: result.error };

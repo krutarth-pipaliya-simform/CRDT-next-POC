@@ -20,6 +20,8 @@ import { TaskCard } from "./task-card";
 export interface KanbanColumnProps {
     status: TaskStatus;
     tasks: TaskWithAssignee[];
+    /** Who the page was opened as; a save is refused for anyone else. */
+    currentUserId: string;
     /** Written offline, waiting or refused; listed below the real cards. */
     unsentTasks?: OutboxEntry[];
     canEdit?: boolean;
@@ -42,6 +44,7 @@ export interface KanbanColumnProps {
 export function KanbanColumn({
     status,
     tasks,
+    currentUserId,
     unsentTasks = [],
     canEdit = false,
     isDropTarget,
@@ -102,6 +105,7 @@ export function KanbanColumn({
                     <TaskCard
                         key={task.id}
                         task={task}
+                        currentUserId={currentUserId}
                         canEdit={canEdit}
                         onOpenDetail={onOpenDetail}
                         onTaskUpdated={onTaskUpdated}

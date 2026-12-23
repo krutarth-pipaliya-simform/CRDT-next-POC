@@ -56,7 +56,12 @@ describe("completedAt on create", () => {
         ["DONE", NOW],
         ["TODO", null],
     ])("a task created in %s", async (status, completedAt) => {
-        await createTaskAction({ workspaceId: "w1", title: "T", status });
+        await createTaskAction({
+            workspaceId: "w1",
+            userId: "u1",
+            title: "T",
+            status,
+        });
         expect(db.task.create.mock.calls[0][0].data).toMatchObject({
             status,
             completedAt,
@@ -68,9 +73,13 @@ describe.each([
     [
         "move",
         (status: string) =>
-            moveTaskAction({ taskId: "t1", status, position: 1 }),
+            moveTaskAction({ taskId: "t1", userId: "u1", status, position: 1 }),
     ],
-    ["update", (status: string) => updateTaskAction({ taskId: "t1", status })],
+    [
+        "update",
+        (status: string) =>
+            updateTaskAction({ taskId: "t1", userId: "u1", status }),
+    ],
 ])("completedAt on %s", (_name, write) => {
     it.each([
         ["enters DONE", "REVIEW", null, "DONE", NOW],
@@ -95,6 +104,6 @@ describe.each([
 
 it("leaves completedAt alone when an update does not set the status", async () => {
     stored("DONE", EARLIER);
-    await updateTaskAction({ taskId: "t1", title: "Renamed" });
+    await updateTaskAction({ taskId: "t1", userId: "u1", title: "Renamed" });
     expect(db.task.update.mock.calls[0][0].data).toEqual({ title: "Renamed" });
 });

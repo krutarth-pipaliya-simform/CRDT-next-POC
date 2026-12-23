@@ -51,14 +51,23 @@ export const createTaskSchema = z.object({
     clientKey: z.uuid("Invalid client key").optional(),
 });
 
+/** Who the page was opened as; refused when someone else is logged in now. */
+const pageUserId = z.string().min(1, "User ID is required");
+
+/** A new task from an open page. */
+export const createTaskFromPageSchema = createTaskSchema.extend({
+    userId: pageUserId,
+});
+
 /** Body of `POST /api/sync/tasks`: one task from the offline outbox. */
 export const syncTaskSchema = createTaskSchema.extend({
     clientKey: z.uuid("Invalid client key"),
-    /** Who wrote the task; refused when someone else is signed in now. */
-    userId: z.string().min(1, "User ID is required"),
+    /** Who wrote the task. */
+    userId: pageUserId,
 });
 
 export const updateTaskSchema = z.object({
+    userId: pageUserId,
     taskId: z.string().min(1, "Task ID is required"),
     title: storableText()
         .trim()
@@ -93,17 +102,20 @@ export const updateTaskSchema = z.object({
 });
 
 export const moveTaskSchema = z.object({
+    userId: pageUserId,
     taskId: z.string().min(1, "Task ID is required"),
     status: taskStatusSchema,
     position: z.number(),
 });
 
 export const setTaskPrioritySchema = z.object({
+    userId: pageUserId,
     taskId: z.string().min(1, "Task ID is required"),
     priority: taskPrioritySchema,
 });
 
 export const deleteTaskSchema = z.object({
+    userId: pageUserId,
     taskId: z.string().min(1, "Task ID is required"),
 });
 

@@ -15,6 +15,8 @@ import { PriorityBadge } from "./priority-badge";
 
 export interface TaskCardProps {
     task: TaskWithAssignee;
+    /** Who the page was opened as; a save is refused for anyone else. */
+    currentUserId: string;
     canEdit?: boolean;
     onOpenDetail?: (task: TaskWithAssignee) => void;
     onTaskUpdated?: (task: TaskWithAssignee) => void;
@@ -24,6 +26,7 @@ export interface TaskCardProps {
 
 export function TaskCard({
     task,
+    currentUserId,
     canEdit = false,
     onOpenDetail,
     onTaskUpdated,
@@ -152,6 +155,7 @@ export function TaskCard({
                 <PriorityBadge
                     taskId={task.id}
                     priority={task.priority}
+                    currentUserId={currentUserId}
                     canEdit={canEdit}
                     onTaskUpdated={onTaskUpdated}
                     onTaskDeleted={onTaskDeleted}

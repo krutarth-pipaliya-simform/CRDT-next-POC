@@ -38,6 +38,8 @@ import {
 
 export interface TaskDetailDialogProps {
     task: TaskWithAssignee | null;
+    /** Who the page was opened as; a save is refused for anyone else. */
+    currentUserId: string;
     members: MemberOption[];
     open: boolean;
     onOpenChange: (open: boolean) => void;
@@ -50,6 +52,7 @@ export interface TaskDetailDialogProps {
 
 interface TaskDetailFormProps {
     task: TaskWithAssignee;
+    currentUserId: string;
     members: MemberOption[];
     canEdit: boolean;
     isDeleted: boolean;
@@ -62,6 +65,7 @@ interface TaskDetailFormProps {
 
 function TaskDetailForm({
     task,
+    currentUserId,
     members,
     canEdit,
     isDeleted,
@@ -168,6 +172,7 @@ function TaskDetailForm({
         const result = await settleAction(
             updateTaskAction({
                 taskId: task.id,
+                userId: currentUserId,
                 ...pick(drafts),
                 base: pick(bases),
             }),
@@ -197,7 +202,7 @@ function TaskDetailForm({
         setError(null);
 
         const result = await settleAction(
-            deleteTaskAction({ taskId: task.id }),
+            deleteTaskAction({ taskId: task.id, userId: currentUserId }),
         );
         setIsDeleting(false);
         onBusyChange(false);
@@ -495,6 +500,7 @@ function TaskDetailForm({
 
 export function TaskDetailDialog({
     task,
+    currentUserId,
     members,
     open,
     onOpenChange,
@@ -520,6 +526,7 @@ export function TaskDetailDialog({
                 <TaskDetailForm
                     key={task.id}
                     task={task}
+                    currentUserId={currentUserId}
                     members={members}
                     canEdit={canEdit}
                     isDeleted={isDeleted}

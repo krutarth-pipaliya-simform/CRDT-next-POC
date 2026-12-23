@@ -26,6 +26,7 @@ import { NotchedCard } from "@/components/paddock/notched-card";
 import { PaddockButton } from "@/components/paddock/paddock-button";
 import { paddockFieldClasses } from "@/components/paddock/paddock-styles";
 import { Tag } from "@/components/paddock/tag";
+import { usePageUser } from "@/features/collab/hooks/use-page-user";
 import { useOutboxTasks } from "@/features/pwa/hooks/use-outbox-tasks";
 import { settleAction } from "@/features/pwa/lib/action-failure";
 import { cn } from "@/lib/cn";
@@ -61,7 +62,7 @@ import { TaskDetailDialog } from "./task-detail-dialog";
 export interface KanbanBoardProps {
     initialTasks: TaskWithAssignee[];
     workspaceId: string;
-    /** Whose tasks written offline are shown as waiting. */
+    /** Who is logged in; the board stays with who that was when it opened. */
     currentUserId: string;
     members: MemberOption[];
     canEdit?: boolean;
@@ -196,6 +197,7 @@ function BoardDialogs({
 
             <TaskDetailDialog
                 task={selectedTask}
+                currentUserId={currentUserId}
                 members={members}
                 open={selectedTask !== null}
                 onOpenChange={(open) => {
@@ -212,11 +214,12 @@ function BoardDialogs({
 
 function BoardView({
     workspaceId,
-    currentUserId,
+    currentUserId: loggedInUserId,
     members,
     canEdit = false,
     eyebrow,
 }: KanbanBoardProps) {
+    const { id: currentUserId } = usePageUser({ id: loggedInUserId });
     const store = useBoardStoreApi();
     const tasks = useBoardStore((s) => s.tasks);
     const searchQuery = useBoardStore((s) => s.searchQuery);
@@ -357,6 +360,7 @@ function BoardView({
             const result = await settleAction(
                 moveTaskAction({
                     taskId: activeId,
+                    userId: currentUserId,
                     status: column,
                     position,
                 }),
@@ -487,6 +491,7 @@ function BoardView({
                                         key={status}
                                         status={status}
                                         tasks={colTasks}
+                                        currentUserId={currentUserId}
                                         unsentTasks={unsentTasks.filter(
                                             (entry) =>
                                                 (entry.task.status ??
@@ -518,6 +523,7 @@ function BoardView({
                         {activeTask ? (
                             <TaskCard
                                 task={taskById.get(activeTask.id) ?? activeTask}
+                                currentUserId={currentUserId}
                                 canEdit={canEdit}
                                 isOverlay
                             />

@@ -8,7 +8,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { makeTask } from "@/test/factories";
 
 import { setTaskPriorityAction } from "../actions/set-task-priority";
-import { TASK_GONE } from "../types";
+import { TASK_GONE, TASK_OTHER_USER } from "../types";
 import { PriorityBadge } from "./priority-badge";
 
 jest.mock("../actions/set-task-priority", () => ({
@@ -53,6 +53,7 @@ function Harness({ onTaskDeleted }: { onTaskDeleted?: () => void }) {
     return (
         <PriorityBadge
             taskId="t1"
+            currentUserId="u1"
             priority={task.priority}
             canEdit
             onTaskUpdated={setTask}
@@ -150,7 +151,7 @@ it("doubts the value it just saved when the next answer is lost", async () => {
 });
 
 it("trusts a new value from the board after a lost answer", async () => {
-    const props = { taskId: "t1", canEdit: true };
+    const props = { taskId: "t1", currentUserId: "u1", canEdit: true };
     const { rerender } = render(<PriorityBadge {...props} priority="LOW" />);
     click(1);
     await pause();
@@ -181,4 +182,16 @@ it("still saves the last choice after the card is gone from the page", async () 
     unmount();
     await answers[0]();
     expect(sent()).toEqual(["MEDIUM", "HIGH"]);
+});
+
+it("sends no second choice once someone else is logged in", async () => {
+    render(<Harness />);
+    click(1);
+    await pause();
+    click(1);
+    await pause();
+    await answers[0](TASK_OTHER_USER);
+    expect(sent()).toEqual(["MEDIUM"]);
+    expect(action.mock.calls[0][0]).toMatchObject({ userId: "u1" });
+    expect(screen.getByRole("button")).toHaveTextContent("Low");
 });

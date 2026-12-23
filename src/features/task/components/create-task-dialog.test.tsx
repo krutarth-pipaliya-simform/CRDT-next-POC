@@ -90,7 +90,10 @@ it("keeps the task offline under the key the lost request carried", async () => 
         "u1",
         expect.objectContaining({ title: "Plan", workspaceId: "w1" }),
     );
-    expect(queue.mock.calls[0][1]).toEqual(action.mock.calls[0][0]);
+    expect(action).toHaveBeenCalledWith({
+        ...queue.mock.calls[0][1],
+        userId: "u1",
+    });
     expect(requestReplay).toHaveBeenCalledWith("u1");
     expect(onTaskCreated).not.toHaveBeenCalled();
 });

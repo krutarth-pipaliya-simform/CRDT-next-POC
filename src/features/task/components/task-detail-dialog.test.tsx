@@ -15,7 +15,7 @@ import { makeTask } from "@/test/factories";
 
 import { deleteTaskAction } from "../actions/delete-task";
 import { updateTaskAction } from "../actions/update-task";
-import { TASK_GONE, type TaskWithAssignee } from "../types";
+import { TASK_GONE, TASK_OTHER_USER, type TaskWithAssignee } from "../types";
 import { TaskDetailDialog } from "./task-detail-dialog";
 
 jest.mock("../actions/update-task", () => ({ updateTaskAction: jest.fn() }));
@@ -52,6 +52,7 @@ function Harness({
     return (
         <TaskDetailDialog
             task={task}
+            currentUserId="u1"
             members={[]}
             open
             canEdit={canEdit}
@@ -86,6 +87,7 @@ it("sends only the changed field, with what it said before", async () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(update).toHaveBeenCalledWith({
         taskId: "t1",
+        userId: "u1",
         description: "New text",
         base: { description: "Old text" },
     });
@@ -222,6 +224,7 @@ describe("TaskDetailDialog due date", () => {
     function open(dueDate: Date | null) {
         render(
             <TaskDetailDialog
+                currentUserId="u1"
                 task={makeTask({ dueDate })}
                 members={[]}
                 open
@@ -298,4 +301,15 @@ describe("TaskDetailDialog due date", () => {
         fireEvent.change(title(), { target: { value: "Renamed" } });
         expect(await savedDueDate()).toBeUndefined();
     });
+});
+
+it("keeps the text when someone else is logged in by now", async () => {
+    update.mockResolvedValue(TASK_OTHER_USER);
+    render(<Harness />);
+    await type(description(), "Mine");
+    await save();
+    expect(await screen.findByText(TASK_OTHER_USER.error)).toBeInTheDocument();
+    expect(description()).toHaveValue("Mine");
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).not.toHaveBeenCalled();
 });

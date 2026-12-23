@@ -15,6 +15,7 @@ import { notifyTaskChange } from "../lib/notify-task-change";
 import { taskAssigneeInclude, toBoardTask } from "../lib/task-select";
 import {
     TASK_GONE,
+    TASK_OTHER_USER,
     type TaskWithAssignee,
     type TaskWriteFailure,
 } from "../types";
@@ -45,6 +46,8 @@ export async function moveTaskAction(input: unknown): Promise<MoveTaskResult> {
             error: validated.error.issues[0]?.message ?? "Invalid input",
         };
     }
+
+    if (validated.data.userId !== session.user.id) return TASK_OTHER_USER;
 
     const { taskId, status } = validated.data;
 

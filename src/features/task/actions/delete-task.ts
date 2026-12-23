@@ -12,7 +12,7 @@ import { reportError } from "@/lib/report-error";
 import { deleteTaskSchema } from "@/schemas/task";
 
 import { withBoardLock } from "../lib/board-lock";
-import { TASK_GONE, type TaskWriteFailure } from "../types";
+import { TASK_GONE, TASK_OTHER_USER, type TaskWriteFailure } from "../types";
 
 export type DeleteTaskResult = { success: true } | TaskWriteFailure;
 
@@ -34,6 +34,8 @@ export async function deleteTaskAction(
             error: validated.error.issues[0]?.message ?? "Invalid input",
         };
     }
+
+    if (validated.data.userId !== session.user.id) return TASK_OTHER_USER;
 
     const { taskId } = validated.data;
 
