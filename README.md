@@ -148,6 +148,7 @@ Every page of the product is built in Paddock: off-white paper, olive ink, one a
     - **Task CRUD & Modal Lifecycle**:
         - Create task modal with key-based form reset and pending state management via `useActionState`.
         - Detailed task inspection and field-level updates in `<TaskDetailDialog>` (title, description, column, priority, assignee, due date).
+        - A due date is a calendar day (`src/lib/due-date.ts`): it reads the same in every time zone, and a task is overdue only once that day has passed for the viewer. Dates that do not exist or fall outside 2000–2100 are rejected.
         - Workspace member assignment with avatar resolution via `<AssigneePicker>`.
         - Task deletion with confirmation safety banner.
     - **Real-Time Search & Filtering**: Fast client-side filtering by task title, description, or assigned collaborator.
