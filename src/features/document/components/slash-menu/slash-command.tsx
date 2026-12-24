@@ -22,8 +22,11 @@ import { createSlashMenuRenderer } from "./slash-menu-renderer";
 
 export const getSuggestionItems = ({
     query,
+    onOpenImageDialog,
 }: {
     query: string;
+    /** Offers "Image" when there is a dialog to open. */
+    onOpenImageDialog?: () => void;
 }): CommandItem[] => {
     const items: CommandItem[] = [
         {
@@ -179,6 +182,18 @@ export const getSuggestionItems = ({
         },
     ];
 
+    if (onOpenImageDialog) {
+        items.push({
+            title: "Image",
+            description: "Upload or embed image via URL",
+            icon: <ImageIcon className="w-4 h-4" aria-hidden="true" />,
+            command: ({ editor, range }) => {
+                editor.chain().focus().deleteRange(range).run();
+                onOpenImageDialog();
+            },
+        });
+    }
+
     if (!query) {
         return items;
     }
@@ -219,30 +234,8 @@ export const createSlashCommandExtension = (onOpenImageDialog?: () => void) => {
                 Suggestion<CommandItem>({
                     editor: this.editor,
                     ...this.options.suggestion,
-                    items: ({ query }) => {
-                        const items = getSuggestionItems({ query });
-                        if (onOpenImageDialog) {
-                            items.push({
-                                title: "Image",
-                                description: "Upload or embed image via URL",
-                                icon: (
-                                    <ImageIcon
-                                        className="w-4 h-4"
-                                        aria-hidden="true"
-                                    />
-                                ),
-                                command: ({ editor, range }) => {
-                                    editor
-                                        .chain()
-                                        .focus()
-                                        .deleteRange(range)
-                                        .run();
-                                    onOpenImageDialog();
-                                },
-                            });
-                        }
-                        return items;
-                    },
+                    items: ({ query }) =>
+                        getSuggestionItems({ query, onOpenImageDialog }),
                     render: createSlashMenuRenderer,
                 }),
             ];

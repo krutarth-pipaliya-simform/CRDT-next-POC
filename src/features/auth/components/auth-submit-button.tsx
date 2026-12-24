@@ -32,7 +32,8 @@ export function AuthSubmitButton({
         <PaddockButton
             type="submit"
             size={size}
-            disabled={pending || disabled}
+            pending={pending}
+            disabled={disabled}
             {...props}
         >
             {pending && pendingText ? pendingText : children}

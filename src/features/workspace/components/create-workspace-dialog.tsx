@@ -7,14 +7,32 @@ import { CircleAlert } from "lucide-react";
 import { PaddockButton } from "@/components/paddock/paddock-button";
 import { PaddockDialog } from "@/components/paddock/paddock-dialog";
 import { PaddockInput } from "@/components/paddock/paddock-field";
-import { createWorkspaceAction } from "@/features/workspace/actions/create-workspace";
+import { settleAction } from "@/features/pwa/lib/action-failure";
+import {
+    createWorkspaceAction,
+    type CreateWorkspaceResult,
+} from "@/features/workspace/actions/create-workspace";
+import { textField } from "@/lib/text-field";
 
 export function CreateWorkspaceDialog() {
     const [open, setOpen] = useState(false);
     const [state, formAction, isPending] = useActionState(
-        createWorkspaceAction,
+        (previous: CreateWorkspaceResult, formData: FormData) =>
+            settleAction(createWorkspaceAction(previous, formData), {
+                name: "[workspace] create",
+                hasText: true,
+                outcome: "the workspace was not created",
+                check: "Reload the page and look for it before trying again.",
+                extra: {
+                    field: null,
+                    sessionEnded: false,
+                    name: textField(formData, "name"),
+                },
+            }),
         null,
     );
+    // Gone while creating, so the same message is announced again.
+    const shown = isPending ? null : state;
     const formId = useId();
     const inputId = useId();
 
@@ -51,7 +69,7 @@ export function CreateWorkspaceDialog() {
                             <PaddockButton
                                 type="submit"
                                 form={formId}
-                                disabled={isPending}
+                                pending={isPending}
                             >
                                 {isPending ? "Creating..." : "Create"}
                             </PaddockButton>
@@ -65,7 +83,7 @@ export function CreateWorkspaceDialog() {
                         action={formAction}
                         className="flex flex-col gap-5 pt-1"
                     >
-                        {state && state.field === null ? (
+                        {shown && shown.field === null ? (
                             <div
                                 role="alert"
                                 data-testid="create-workspace-error"
@@ -77,8 +95,8 @@ export function CreateWorkspaceDialog() {
                                     strokeWidth={2}
                                 />
                                 <span className="min-w-0">
-                                    {state.error}
-                                    {state.sessionEnded ? (
+                                    {shown.error}
+                                    {shown.sessionEnded ? (
                                         <>
                                             {" "}
                                             <Link
@@ -104,8 +122,8 @@ export function CreateWorkspaceDialog() {
                             hint="Between 2 and 50 characters."
                             defaultValue={state?.name}
                             error={
-                                state?.field === "name"
-                                    ? state.error
+                                shown?.field === "name"
+                                    ? shown.error
                                     : undefined
                             }
                             required

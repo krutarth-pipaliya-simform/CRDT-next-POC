@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { ContourBackground } from "@/components/paddock/contour-background";
 import { PaddockButton } from "@/components/paddock/paddock-button";
 import { Tag } from "@/components/paddock/tag";
+import { SAFE_TO_RETRY, settleAction } from "@/features/pwa/lib/action-failure";
 import { createInvitationAction } from "@/features/workspace/actions/create-invitation";
 import { cn } from "@/lib/cn";
 import { INVITABLE_ROLES, WORKSPACE_ROLE_LABELS } from "@/schemas/workspace";
@@ -34,14 +35,20 @@ export function InviteSection({ workspaceId, className }: InviteSectionProps) {
     const [isPending, startTransition] = useTransition();
 
     const handleGenerate = () => {
-        setLink(null);
         setError(null);
         setCopied(false);
         startTransition(async () => {
-            const result = await createInvitationAction(workspaceId, role);
+            const result = await settleAction(
+                createInvitationAction(workspaceId, role),
+                {
+                    name: "[workspace] invite",
+                    outcome: "no link was made",
+                    check: SAFE_TO_RETRY,
+                },
+            );
             if (result.error) {
                 setError(result.error);
-            } else if (result.data) {
+            } else if ("data" in result && result.data) {
                 setLinkRole(role);
                 const origin =
                     typeof window !== "undefined" ? window.location.origin : "";
@@ -50,12 +57,22 @@ export function InviteSection({ workspaceId, className }: InviteSectionProps) {
         });
     };
 
-    const handleCopy = () => {
+    const handleCopy = async () => {
         if (!link) return;
-        navigator.clipboard.writeText(link).then(() => {
-            setCopied(true);
-            setTimeout(() => setCopied(false), 2000);
-        });
+        setError(null);
+        try {
+            await navigator.clipboard.writeText(link);
+        } catch {
+            // Refused by the browser, or a page without HTTPS, which has no
+            // clipboard at all.
+            setCopied(false);
+            setError(
+                "The link could not be copied. Select it below and copy it yourself.",
+            );
+            return;
+        }
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
     };
 
     return (
@@ -104,7 +121,7 @@ export function InviteSection({ workspaceId, className }: InviteSectionProps) {
                     surface="night"
                     className="self-start"
                     onClick={handleGenerate}
-                    disabled={isPending}
+                    pending={isPending}
                 >
                     {isPending
                         ? "Generating..."
@@ -146,7 +163,7 @@ export function InviteSection({ workspaceId, className }: InviteSectionProps) {
                                 voice="plain"
                                 surface="night"
                                 size="sm"
-                                onClick={handleCopy}
+                                onClick={() => void handleCopy()}
                                 className={cn(
                                     copied &&
                                         "bg-paddock-night-fg text-paddock-night",
