@@ -44,83 +44,34 @@ const config = {
     coverageDirectory: "coverage",
     coverageReporters: ["lcov", "text-summary", "text"],
 
-    // WHAT THE 80% MEASURES: the unit-testable logic of the app, not every
-    // file. Included: shared libs, Zod schemas, hooks, stores, each feature's
-    // lib/stores/hooks/schemas and the Paddock/layout modules. Server Actions
-    // (`actions/`), DB queries (`queries/`), route files (`src/app/**`),
-    // feature components and `src/components/ui` are not globbed in at all:
-    // they need a real Postgres / Next runtime, and Playwright (e2e/) covers
-    // many of them but not all. Each exclusion below says why.
+    // WHAT THE 80% MEASURES: all runtime code under src/, tested or not (a
+    // file no test imports counts as 0%). A file is left out only when it holds
+    // nothing a test could check; each entry says why. Being hard to test, or
+    // being covered by Playwright, is not a reason.
     collectCoverageFrom: [
-        "src/lib/**/*.{ts,tsx}",
-        "src/schemas/**/*.ts",
-        "src/hooks/**/*.ts",
-        "src/stores/**/*.ts",
-        "src/features/*/lib/**/*.ts",
-        "src/features/*/schemas.ts",
-        "src/features/*/schemas/**/*.ts",
-        "src/features/*/stores/**/*.{ts,tsx}",
-        "src/features/*/hooks/**/*.ts",
-        "src/features/*/types.ts",
-        "src/components/paddock/**/*.{ts,tsx}",
-        "src/components/layout/**/*.{ts,tsx}",
+        "src/**/*.{ts,tsx}",
 
-        // Type declarations and test files hold no runtime code.
-        "!**/*.d.ts",
+        // Tests, their helpers and fakes.
         "!**/*.test.{ts,tsx}",
-        // Interface-only modules: they compile to nothing, so a coverage tool
-        // can only report their source lines as "uncovered".
+        "!src/test/**",
+
+        // Types only: they compile to nothing, so a coverage tool can only
+        // report their source lines as "uncovered".
+        "!**/*.d.ts",
+        "!src/components/layout/types.ts",
+        "!src/components/ui/types.ts",
         "!src/features/billing/types.ts",
         "!src/features/dashboard/types.ts",
         "!src/features/document/types.ts",
-        "!src/components/layout/types.ts",
-        // Shell composites: they need the App Router (usePathname, session,
-        // the notification store, the menu overlay) and are exercised by the
-        // Playwright navigation specs. Their logic lives in
-        // workspace-sections.ts and use-modal-dialog.ts, which are covered.
-        "!src/components/layout/account-menu.tsx",
-        "!src/components/layout/app-menu.tsx",
-        "!src/components/layout/page-header.tsx",
-        "!src/components/layout/route-error.tsx",
-        "!src/components/layout/sentry-scope.tsx",
-        "!src/components/layout/shell-notice.tsx",
-        "!src/components/layout/site-header.tsx",
-        "!src/components/layout/workspace-nav.tsx",
-        "!src/components/layout/workspace-switcher.tsx",
-        // Decorative / motion-only Paddock pieces (SVG drawing, marquee, word
-        // reveal, contour art, loader) and interaction composites built from
-        // the primitives that ARE tested; verified visually at /design-system/v2.
-        "!src/components/paddock/chat-composer.tsx",
-        "!src/components/paddock/contour-background.tsx",
-        "!src/components/paddock/cursor-flag.tsx",
-        "!src/components/paddock/floating-toolbar.tsx",
-        "!src/components/paddock/loader-screen.tsx",
-        "!src/components/paddock/marquee.tsx",
-        "!src/components/paddock/menu-overlay.tsx",
-        "!src/components/paddock/paddock-root.tsx",
-        "!src/components/paddock/scribble.tsx",
-        "!src/components/paddock/word-reveal.tsx",
-        "!src/components/paddock/wordmark.tsx",
-        // Yjs / WebSocket collab hooks: need a live provider; e2e covers them.
-        "!src/features/chat/hooks/use-workspace-chat.ts",
-        "!src/features/chat/hooks/use-chat-read-receipts.ts",
-        "!src/features/document/hooks/use-document-collab.ts",
-        // EventSource-backed hook: covered by the notification e2e flow.
-        "!src/features/notification/hooks/use-notification-stream.ts",
-        // Same for the workspace activity stream (e2e/activity.spec.ts).
-        "!src/features/activity/hooks/use-activity-stream.ts",
-        // WebSocket-backed presence room: covered by e2e/presence.spec.ts.
-        "!src/features/presence/hooks/use-workspace-presence.ts",
-        // Static fixture data for the /design-system showcase, no behaviour.
-        "!src/features/design-system/**",
+        "!src/features/pwa/types.ts",
         // Prisma client singleton: construction only.
         "!src/lib/db.ts",
         // next/font declarations: no logic.
         "!src/components/paddock/paddock-fonts.ts",
-        // Auth.js wiring (providers, adapter, callbacks need a live DB).
-        "!src/features/auth/lib/auth.ts",
-        // ECharts option builders are visual configuration, verified in e2e.
-        "!src/features/dashboard/lib/chart-theme.ts",
+        // Re-exports the Auth.js handlers.
+        "!src/app/api/auth/**",
+        // Fixture data for the /design-system showcase.
+        "!src/features/design-system/lib/paddock-demo-data.ts",
     ],
     coverageThreshold: {
         global: { statements: 80, branches: 80, functions: 80, lines: 80 },
