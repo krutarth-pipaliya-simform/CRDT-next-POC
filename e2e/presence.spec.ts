@@ -3,6 +3,8 @@ import bcrypt from "bcryptjs";
 
 import { db } from "@/lib/db";
 
+import { openAccountMenu } from "./fixtures/accounts";
+
 /**
  * FR-12: presence and user status over the workspace presence room. One
  * member watches the workspace nav while another comes online and changes
@@ -101,7 +103,7 @@ test.describe("Workspace presence and user status (FR-12)", () => {
         await expect(roster).toContainText("2 online");
 
         // Busy, from the account menu
-        await admin.getByRole("button", { name: /^Account menu/ }).click();
+        await openAccountMenu(admin);
         await admin.getByRole("radio", { name: "Busy" }).click();
         await expect(
             admin.getByRole("button", { name: /^Account menu.*Busy$/ }),

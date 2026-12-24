@@ -5,7 +5,7 @@ import bcrypt from "bcryptjs";
 
 import { db } from "@/lib/db";
 
-import { expectStripeStub } from "./fixtures/stripe-webhook";
+import { expectStandIns } from "./fixtures/stripe-webhook";
 
 test.describe("Billing & Analytics Dashboard", () => {
     test.describe.configure({ mode: "serial" });
@@ -21,7 +21,7 @@ test.describe("Billing & Analytics Dashboard", () => {
     const testPassword = "password123";
 
     test.beforeAll(async ({ request }) => {
-        await expectStripeStub(request);
+        await expectStandIns(request);
         const timestamp = Date.now();
         adminEmail = `billing_admin_${timestamp}@example.com`;
         memberEmail = `billing_member_${timestamp}@example.com`;

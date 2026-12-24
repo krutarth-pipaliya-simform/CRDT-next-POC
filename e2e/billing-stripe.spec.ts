@@ -9,7 +9,7 @@ import { db } from "@/lib/db";
 
 import { createVerifiedUser, signIn } from "./fixtures/accounts";
 import { STRIPE_ENV, STRIPE_STUB_URL } from "./fixtures/stripe-config";
-import { expectStripeStub, postWebhook } from "./fixtures/stripe-webhook";
+import { expectStandIns, postWebhook } from "./fixtures/stripe-webhook";
 
 const PRO = STRIPE_ENV.STRIPE_PRO_PRICE_ID;
 const ENTERPRISE = STRIPE_ENV.STRIPE_ENTERPRISE_PRICE_ID;
@@ -41,7 +41,7 @@ test.describe("Buying, changing and cancelling a plan", () => {
 
     test.beforeEach(async ({ request }) => {
         eventIds = [];
-        await expectStripeStub(request);
+        await expectStandIns(request);
 
         admin = await createVerifiedUser("Stripe Admin");
         const workspace = await db.workspace.create({

@@ -1,9 +1,10 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import bcrypt from "bcryptjs";
 
 import { db } from "@/lib/db";
 
 import { emailedLink } from "./fixtures/mail";
+import { expectStandIns } from "./fixtures/stripe-webhook";
 
 test.describe("Password reset (FR-3)", () => {
     let email: string;
@@ -11,7 +12,8 @@ test.describe("Password reset (FR-3)", () => {
     const oldPassword = "password123";
     const newPassword = "brand-new-pass-456";
 
-    test.beforeEach(async () => {
+    test.beforeEach(async ({ request }) => {
+        await expectStandIns(request);
         email = `reset_${Date.now()}_${Math.random().toString(36).slice(2, 8)}@example.com`;
         const user = await db.user.create({
             data: {
@@ -145,5 +147,74 @@ test.describe("Password reset (FR-3)", () => {
         await expect(
             page.getByRole("link", { name: "Request a new link" }),
         ).toBeVisible();
+    });
+
+    /** Keeps the scripts of the page's next load waiting until released. */
+    async function holdScripts(page: Page) {
+        const pattern = "**/_next/static/**/*.js*";
+        let release = () => {};
+        const released = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        await page.route(pattern, async (route) => {
+            await released;
+            await route.continue();
+        });
+        return release;
+    }
+
+    test("sends forms submitted before the page has loaded, and no Referer shows the token", async ({
+        page,
+        baseURL,
+    }) => {
+        const requests: Request[] = [];
+        page.on("request", (request) => requests.push(request));
+        const posts = () => requests.filter((r) => r.method() === "POST");
+
+        let releaseScripts = await holdScripts(page);
+        await page.goto("/forgot-password", { waitUntil: "commit" });
+        await page.getByLabel("Email").fill(email);
+        await page.getByRole("button", { name: "Send reset link" }).click();
+        expect(posts()).toHaveLength(0);
+        releaseScripts();
+        await expect(
+            page.getByText("If an account exists for that email"),
+        ).toBeVisible({ timeout: 15000 });
+
+        const resetUrl = await emailedLink(
+            page.request,
+            email,
+            "Reset your password",
+        );
+        const token = resetUrl.split("token=")[1];
+
+        await page.unrouteAll();
+        requests.length = 0;
+        releaseScripts = await holdScripts(page);
+        await page.goto(resetUrl, { waitUntil: "commit" });
+        await page
+            .getByLabel("New password", { exact: true })
+            .fill(newPassword);
+        await page
+            .getByLabel("Confirm new password", { exact: true })
+            .fill(newPassword);
+        await page.getByRole("button", { name: "Set new password" }).click();
+        expect(posts()).toHaveLength(0);
+        releaseScripts();
+        await expect(
+            page.getByText("Your password has been changed"),
+        ).toBeVisible({ timeout: 15000 });
+
+        // Next.js refuses an action whose Origin is "null".
+        expect(await posts()[0].headerValue("origin")).toBe(baseURL);
+        for (const request of requests) {
+            const referer = await request.headerValue("referer");
+            expect(referer ?? "", request.url()).not.toContain(token);
+        }
+
+        await logIn(page, newPassword);
+        await expect(
+            page.getByRole("heading", { name: "Your workspaces" }),
+        ).toBeVisible({ timeout: 15000 });
     });
 });
