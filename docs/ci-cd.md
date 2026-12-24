@@ -60,9 +60,10 @@ CI-only values (`DATABASE_URL`, `DIRECT_URL`, `AUTH_SECRET`, `CI`,
 
 `CI=true` makes `playwright.config.ts` start `npm run dev` (Next on 3000 and
 the collab server on 1234) against the postgres service, 1 worker, 2 retries.
-Stripe, OAuth, SMTP and Sentry are unconfigured; no spec is excluded
-(`billing.spec.ts` seeds subscriptions in the database; `password-reset.spec.ts`
-reads the dev-only reset link, which is why e2e uses the dev server).
+OAuth, SMTP and Sentry are unconfigured, and Stripe is a local stub that the
+config starts itself, so the job needs no Stripe variables. No spec is excluded
+(`auth.spec.ts` and `password-reset.spec.ts` read the dev-only links, which is
+why e2e uses the dev server).
 
 ## Sonar
 

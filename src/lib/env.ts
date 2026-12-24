@@ -6,6 +6,17 @@ const optionalText = z.preprocess(
     z.string().min(1).optional(),
 );
 
+/** A plain http address of this machine: no path, no credentials. */
+function isLoopbackOrigin(value: string): boolean {
+    if (!URL.canParse(value)) return false;
+    const url = new URL(value);
+    return (
+        url.protocol === "http:" &&
+        ["localhost", "127.0.0.1"].includes(url.hostname) &&
+        url.origin === value.replace(/\/$/, "")
+    );
+}
+
 const envSchema = z.object({
     DATABASE_URL: z.url(), // Works for both postgres:// and prisma://
     AUTH_SECRET: z.string().min(1),
@@ -26,6 +37,12 @@ const envSchema = z.object({
     // Optional on its own: without it the Enterprise plan is shown but cannot
     // be bought, and the rest of billing works as before.
     STRIPE_ENTERPRISE_PRICE_ID: z.string().min(1).optional(),
+    // Test runs only: a Stripe stand-in on this machine. `src/lib/stripe.ts`
+    // ignores it in production.
+    STRIPE_API_BASE_URL: optionalText.refine(
+        (value) => value === undefined || isLoopbackOrigin(value),
+        "STRIPE_API_BASE_URL must be a local address such as http://127.0.0.1:4104",
+    ),
 
     // Headless CMS (Strapi v5 REST). Optional at boot: without them the
     // content pages render a "not configured" notice. See `cms/README.md`.

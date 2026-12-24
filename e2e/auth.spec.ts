@@ -1,27 +1,105 @@
-import { test, expect } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+import { db } from "@/lib/db";
+
+import {
+    signIn,
+    submitLogin,
+    TEST_PASSWORD,
+    uniqueEmail,
+} from "./fixtures/accounts";
 
 test.describe("Authentication", () => {
-    test("should allow a user to register and auto-login", async ({ page }) => {
-        const uniqueEmail = `user_${Date.now()}@example.com`;
+    // Several full page loads each, which a cold `next dev` compiles first.
+    test.describe.configure({ timeout: 120_000 });
 
+    let email: string;
+
+    test.beforeEach(() => {
+        email = uniqueEmail("signup");
+    });
+
+    test.afterEach(async () => {
+        await db.verificationToken.deleteMany({ where: { identifier: email } });
+        await db.user.deleteMany({ where: { email } });
+    });
+
+    /** Registers through the form and returns the link the email carries. */
+    async function register(page: Page): Promise<string> {
         await page.goto("/register");
-
         await expect(
             page.getByRole("heading", { name: "Create your account" }),
         ).toBeVisible();
-
         await page.getByLabel("Name").fill("Test User");
-        await page.getByLabel("Email").fill(uniqueEmail);
-        await page.getByLabel("Password").fill("password123");
-
+        await page.getByLabel("Email").fill(email);
+        await page.getByLabel("Password").fill(TEST_PASSWORD);
         await page
             .getByRole("button", { name: "Create account", exact: true })
             .click();
-
-        // After successful registration, verification email notice is displayed
         await expect(
             page.getByText("Confirmation email sent! Please check your inbox."),
         ).toBeVisible({ timeout: 15000 });
+
+        const link = await page
+            .getByRole("link", { name: "Verify email now" })
+            .getAttribute("href");
+        expect(link).toMatch(/\/verify-email\?token=[a-f0-9]{64}/);
+        return link ?? "";
+    }
+
+    test("registers, verifies through the emailed link, and signs in", async ({
+        page,
+    }) => {
+        const verifyUrl = await register(page);
+
+        await page.getByRole("link", { name: "Verify email now" }).click();
+        await expect(
+            page.getByRole("heading", { name: "Email verified" }),
+        ).toBeVisible({ timeout: 15000 });
+
+        await page.getByRole("link", { name: "Proceed to log in" }).click();
+        await expect(page).toHaveURL(/\/login/, { timeout: 15000 });
+        await signIn(page, email);
+
+        // The link works once.
+        await page.goto(verifyUrl);
+        await expect(
+            page.getByRole("heading", { name: "Verification failed" }),
+        ).toBeVisible();
+    });
+
+    test("keeps an unverified user out until the link is opened", async ({
+        page,
+    }) => {
+        const verifyUrl = await register(page);
+
+        await submitLogin(page, email);
+        await expect(
+            page.getByText("Your email is not verified."),
+        ).toBeVisible();
+        await expect(
+            page.getByRole("button", { name: "Resend verification email" }),
+        ).toBeVisible();
+
+        // Refused for real: there is no session behind the message.
+        await page.goto("/dashboard");
+        await expect(page).toHaveURL(/\/login/);
+
+        // A made-up token changes nothing.
+        await page.goto(`/verify-email?token=${"0".repeat(64)}`);
+        await expect(
+            page.getByRole("heading", { name: "Verification failed" }),
+        ).toBeVisible();
+        await submitLogin(page, email);
+        await expect(
+            page.getByText("Your email is not verified."),
+        ).toBeVisible();
+
+        await page.goto(verifyUrl);
+        await expect(
+            page.getByRole("heading", { name: "Email verified" }),
+        ).toBeVisible();
+        await signIn(page, email);
     });
 
     test("should show error for invalid login", async ({ page }) => {

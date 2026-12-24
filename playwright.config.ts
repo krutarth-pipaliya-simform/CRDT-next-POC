@@ -2,6 +2,8 @@ import { defineConfig, devices } from "@playwright/test";
 import dotenv from "dotenv";
 import path from "path";
 
+import { STRIPE_ENV, STRIPE_STUB_PORT } from "./e2e/fixtures/stripe-config";
+
 // Read from default ".env" file.
 dotenv.config({ path: path.resolve(__dirname, ".env") });
 
@@ -62,8 +64,11 @@ export default defineConfig({
             // A cold `next dev` on a CI runner compiles the first route for
             // longer than the 60 s default.
             timeout: 180_000,
-            // Point the app at the fixture CMS below (it only reads these).
+            // Point the app at the fixture CMS and the Stripe stub below, over
+            // whatever `.env` says. Links in emails must open this server.
             env: {
+                APP_URL: BASE_URL,
+                ...STRIPE_ENV,
                 CMS_API_URL: `http://localhost:${CMS_PORT}`,
                 CMS_API_TOKEN: CMS_FIXTURE_TOKEN,
                 CMS_REVALIDATE_SECRET: CMS_FIXTURE_REVALIDATE_SECRET,
@@ -78,6 +83,16 @@ export default defineConfig({
             env: {
                 CMS_FIXTURE_PORT: CMS_PORT,
                 CMS_FIXTURE_TOKEN: CMS_FIXTURE_TOKEN,
+            },
+        },
+        {
+            // Stand-in for the Stripe API; see e2e/fixtures/stripe-server.mjs.
+            command: "node e2e/fixtures/stripe-server.mjs",
+            port: STRIPE_STUB_PORT,
+            reuseExistingServer: !process.env.CI,
+            env: {
+                STRIPE_FIXTURE_PORT: String(STRIPE_STUB_PORT),
+                STRIPE_FIXTURE_KEY: STRIPE_ENV.STRIPE_SECRET_KEY,
             },
         },
     ],

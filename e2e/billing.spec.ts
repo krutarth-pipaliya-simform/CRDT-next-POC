@@ -5,17 +5,6 @@ import bcrypt from "bcryptjs";
 
 import { db } from "@/lib/db";
 
-/**
- * Whether the app under test has Stripe configured, by the same three
- * variables `getStripeContext` requires. `playwright.config.ts` loads `.env`
- * for both this process and the dev server; CI runs without Stripe.
- */
-const stripeConfigured = Boolean(
-    process.env.STRIPE_SECRET_KEY &&
-    process.env.STRIPE_WEBHOOK_SECRET &&
-    process.env.STRIPE_PRO_PRICE_ID,
-);
-
 test.describe("Billing & Analytics Dashboard", () => {
     test.describe.configure({ mode: "serial" });
 
@@ -118,8 +107,8 @@ test.describe("Billing & Analytics Dashboard", () => {
             },
         });
 
-        // Pro workspace: the subscription row is seeded directly, standing in for
-        // a completed Stripe checkout so entitlement can be tested without Stripe.
+        // Pro workspace: the subscription row is seeded directly, because these
+        // tests are about entitlement; buying is in billing-stripe.spec.ts.
         const proWorkspace = await db.workspace.create({
             data: {
                 name: "Billing Pro Workspace",
@@ -253,18 +242,10 @@ test.describe("Billing & Analytics Dashboard", () => {
         await expect(
             page.getByRole("heading", { name: "Billing history" }),
         ).toBeVisible();
-        if (stripeConfigured) {
-            await expect(
-                page.getByTestId("billing-history-locked"),
-            ).toContainText("Enterprise");
-            await expect(page.getByTestId("invoice-history")).toHaveCount(0);
-        } else {
-            // Every billing read needs Stripe (`getManagedSubscription`), so
-            // without it the section says so instead of showing empty tables.
-            await expect(
-                page.getByTestId("billing-history-unavailable"),
-            ).toBeVisible();
-        }
+        await expect(page.getByTestId("billing-history-locked")).toContainText(
+            "Enterprise",
+        );
+        await expect(page.getByTestId("invoice-history")).toHaveCount(0);
     });
 
     test("reports an active Pro subscription with a portal entry point", async ({
@@ -284,13 +265,6 @@ test.describe("Billing & Analytics Dashboard", () => {
         await expect(
             page.getByTestId("plan-card-enterprise").getByRole("button"),
         ).toContainText("Upgrade to Enterprise");
-
-        if (!stripeConfigured) {
-            // Plan changes go through Stripe, so without it they are offered
-            // but disabled (the panel says Stripe is not configured).
-            await expect(page.getByTestId("cancel-plan-button")).toBeDisabled();
-            return;
-        }
 
         await page.getByTestId("cancel-plan-button").click();
         const dialog = page.getByRole("dialog", { name: "Cancel Pro" });
