@@ -20,3 +20,14 @@ it.each([
     env(mode, value);
     expect(liveAccessTtlSeconds()).toBe(expected);
 });
+
+it.each([
+    ["just now", 0, 300],
+    ["40 seconds ago", 40_000, 260],
+    // Only while the database cannot be asked.
+    ["long ago", 9_000_000, 240],
+    ["by a server whose clock runs ahead", -5_000, 300],
+])("counts from a session check made %s", (_when, age, expected) => {
+    env("production");
+    expect(liveAccessTtlSeconds(1e12 - age, 1e12)).toBe(expected);
+});

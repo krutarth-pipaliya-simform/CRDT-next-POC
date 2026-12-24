@@ -49,6 +49,7 @@ export async function GET(request: Request): Promise<Response> {
 
     return createSseResponse({
         signal: request.signal,
+        sessionCheckedAt: session.checkedAt,
         ready: { userId, at: new Date().toISOString() },
         subscribe: (channel) => {
             const unsubscribe = notificationBus.subscribe(

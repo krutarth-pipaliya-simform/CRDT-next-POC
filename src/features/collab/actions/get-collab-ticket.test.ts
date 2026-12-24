@@ -49,3 +49,14 @@ it("throws, rather than refuses, when the check itself fails", async () => {
     mockRole.mockRejectedValue(new Error("database down"));
     await expect(getCollabTicketAction(target)).rejects.toThrow();
 });
+
+it("shortens the ticket by the time since the session was checked", async () => {
+    mockAuth.mockResolvedValue({
+        user: { id: "u1" },
+        checkedAt: Date.now() - 50_000,
+    });
+    const result = await getCollabTicketAction(target);
+    expect(result.success && result.data.lifetimeMs).toBeLessThanOrEqual(
+        250_000,
+    );
+});
