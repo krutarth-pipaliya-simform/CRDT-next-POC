@@ -89,6 +89,18 @@ describe("sendMessageAction", () => {
         expectNothingStored();
     });
 
+    it("stores the text in this workspace, under the caller", async () => {
+        expect(await send(" hello ")).toMatchObject({
+            success: true,
+            data: { body: "hello" },
+        });
+        expect(db.message.create.mock.calls[0][0].data).toMatchObject({
+            workspaceId: "w1",
+            authorId: "u1",
+            body: "hello",
+        });
+    });
+
     it("shares a file on its own, under a name nobody can guess", async () => {
         expect(await send("", png())).toMatchObject({
             success: true,
@@ -100,6 +112,13 @@ describe("sendMessageAction", () => {
                     size: PNG.length,
                 },
             },
+        });
+        expect(db.message.create.mock.calls[0][0].data).toMatchObject({
+            workspaceId: "w1",
+            attachmentUrl: "/api/uploads/chat/w1/stored.png",
+            attachmentName: "me.png",
+            attachmentType: "image/png",
+            attachmentSize: PNG.length,
         });
         const [folder, workspace, name] =
             jest.mocked(saveUpload).mock.calls[0][0];
@@ -141,6 +160,11 @@ describe("sendMessageAction", () => {
             recipientIds: ["u2"],
         });
         expect(sent.body).toHaveLength(141);
+        expect(sent.workspaceId).toBe("w1");
+        // Only members of this workspace can be mentioned.
+        expect(db.workspaceMember.findMany.mock.calls[0][0].where).toEqual({
+            workspaceId: "w1",
+        });
     });
 
     it("stays sent when the mention could not be announced", async () => {

@@ -376,10 +376,27 @@ describe("createCheckoutSessionAction", () => {
             ),
         );
 
-        it("uses it again and closes checkouts left open", async () => {
-            stripe.checkout.sessions.list.mockResolvedValue({
-                data: [{ id: "cs_1" }, { id: "cs_2" }],
+        /** Stripe's lists: by customer, and by status unless it is "all". */
+        const listOf =
+            (rows: { id: string; customer: string; status: string }[]) =>
+            async (query: { customer?: string; status?: string }) => ({
+                data: rows.filter(
+                    ({ customer, status }) =>
+                        (!query.customer || customer === query.customer) &&
+                        (query.status === "all" ||
+                            status === (query.status ?? status)),
+                ),
             });
+
+        it("uses it again and closes checkouts left open", async () => {
+            stripe.checkout.sessions.list.mockImplementation(
+                listOf([
+                    { id: "cs_1", customer: "cus_1", status: "open" },
+                    { id: "cs_paid", customer: "cus_1", status: "complete" },
+                    { id: "cs_other", customer: "cus_2", status: "open" },
+                    { id: "cs_2", customer: "cus_1", status: "open" },
+                ]),
+            );
             expect((await start()).success).toBe(true);
             expect(stripe.customers.create).not.toHaveBeenCalled();
             expect(stripe.checkout.sessions.expire.mock.calls).toEqual([
@@ -391,15 +408,31 @@ describe("createCheckoutSessionAction", () => {
             ).toBe("cus_1");
         });
 
-        it("refuses while Stripe has a live subscription we have not seen", async () => {
-            stripe.subscriptions.list.mockResolvedValue({
-                data: [{ status: "canceled" }, { status: "active" }],
-            });
-            expect(await start()).toEqual({
-                success: false,
-                error: expect.stringContaining("still being set up"),
-            });
-            expectNothingHappened();
+        it.each(["active", "trialing", "past_due"])(
+            "refuses while Stripe has a subscription we have not seen: %s",
+            async (status) => {
+                stripe.subscriptions.list.mockImplementation(
+                    listOf([
+                        { id: "sub_0", customer: "cus_1", status: "canceled" },
+                        { id: "sub_1", customer: "cus_1", status },
+                    ]),
+                );
+                expect(await start()).toEqual({
+                    success: false,
+                    error: expect.stringContaining("still being set up"),
+                });
+                expectNothingHappened();
+            },
+        );
+
+        it("is not held up by an ended one, or another customer's", async () => {
+            stripe.subscriptions.list.mockImplementation(
+                listOf([
+                    { id: "sub_0", customer: "cus_1", status: "canceled" },
+                    { id: "sub_9", customer: "cus_2", status: "active" },
+                ]),
+            );
+            expect((await start()).success).toBe(true);
         });
     });
 

@@ -147,7 +147,11 @@ it("only touches a document of the workspace the role was checked in", async () 
     await updateDocumentAction({ id: "d1", workspaceId: "w1", title: "New" });
     await deleteDocumentAction({ id: "d1", workspaceId: "w1" });
     const where = { id: "d1", workspaceId: "w1" };
-    expect(db.document.update.mock.calls[0][0].where).toEqual(where);
+    expect(db.document.update.mock.calls[0][0]).toMatchObject({
+        where,
+        data: { title: "New" },
+    });
+    expect(revalidatePath).toHaveBeenCalledWith("/w1/documents/d1");
     expect(db.document.delete).toHaveBeenCalledWith({ where });
     expect(forgetActivity).toHaveBeenCalledWith("w1", "d1");
 });

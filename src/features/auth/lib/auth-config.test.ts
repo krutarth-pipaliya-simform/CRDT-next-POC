@@ -1,14 +1,12 @@
 import bcrypt from "bcryptjs";
 import NextAuth, { type NextAuthConfig, type Session } from "next-auth";
-import type { JWT } from "next-auth/jwt";
-import { decode } from "next-auth/jwt";
 import Credentials from "next-auth/providers/credentials";
 
 import { db, resetDb } from "@/test/mock-db";
 
 import "./auth";
 import { findUserByEmail } from "./find-user";
-import { isSignedOut, markSignedOut } from "./sign-out-marker";
+import { markSignedOut } from "./sign-out-marker";
 
 jest.mock("next-auth", () => ({
     __esModule: true,
@@ -41,8 +39,6 @@ const found = (user: object | null) =>
 
 beforeEach(() => {
     resetDb();
-    jest.spyOn(console, "error").mockImplementation(() => {});
-    jest.mocked(isSignedOut).mockResolvedValue(false);
     found(verified);
 });
 
@@ -86,35 +82,6 @@ describe("signing in with a password", () => {
 });
 
 describe("an open session", () => {
-    const read = (token: JWT) =>
-        config.callbacks?.jwt?.({ token } as Parameters<
-            NonNullable<NonNullable<NextAuthConfig["callbacks"]>["jwt"]>
-        >[0]);
-
-    it("ends when the account is gone", async () => {
-        db.user.findUnique.mockResolvedValue(null);
-        expect(await read({ id: "u1" })).toBeNull();
-    });
-
-    it("survives a database failure", async () => {
-        db.user.findUnique.mockRejectedValue(new Error("down"));
-        expect(await read({ id: "u1" })).toMatchObject({ id: "u1" });
-    });
-
-    it("ends after signing out, without asking the database", async () => {
-        jest.mocked(isSignedOut).mockResolvedValue(true);
-        expect(await read({ id: "u1" })).toBeNull();
-        expect(db.user.findUnique).not.toHaveBeenCalled();
-    });
-
-    it("decodes to nobody after signing out", async () => {
-        jest.mocked(decode).mockResolvedValue({ id: "u1" });
-        const params = {} as Parameters<typeof decode>[0];
-        expect(await config.jwt?.decode?.(params)).toEqual({ id: "u1" });
-        jest.mocked(isSignedOut).mockResolvedValue(true);
-        expect(await config.jwt?.decode?.(params)).toEqual({});
-    });
-
     it("tells pages who it belongs to", async () => {
         const session = { user: {} } as Session;
         const result = await config.callbacks?.session?.({

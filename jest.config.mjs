@@ -65,12 +65,8 @@ const config = {
         "!src/features/dashboard/types.ts",
         "!src/features/document/types.ts",
         "!src/features/pwa/types.ts",
-        // Prisma client singleton: construction only.
-        "!src/lib/db.ts",
         // next/font declarations: no logic.
         "!src/components/paddock/paddock-fonts.ts",
-        // Re-exports the Auth.js handlers.
-        "!src/app/api/auth/**",
         // Fixture data for the /design-system showcase.
         "!src/features/design-system/lib/paddock-demo-data.ts",
     ],

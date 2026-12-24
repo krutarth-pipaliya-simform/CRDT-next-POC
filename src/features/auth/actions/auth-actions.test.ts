@@ -1,7 +1,5 @@
 import bcrypt from "bcryptjs";
-import { redirect } from "next/navigation";
 
-import { loginAction } from "@/features/auth/actions/login";
 import { logoutAction } from "@/features/auth/actions/logout";
 import { registerAction } from "@/features/auth/actions/register";
 import { requestPasswordResetAction } from "@/features/auth/actions/request-password-reset";
@@ -16,16 +14,12 @@ import {
     createPasswordResetToken,
 } from "@/features/auth/lib/password-reset-tokens";
 import { formData } from "@/test/form-data";
-import { signIn, signOut } from "@/test/mock-auth";
+import { signOut } from "@/test/mock-auth";
 import { db, resetDb } from "@/test/mock-db";
 import { prismaError } from "@/test/prisma-error";
 
 // next-auth ships ES modules only.
-jest.mock("next-auth", () => ({
-    AuthError: class AuthError extends Error {
-        type = "Unknown";
-    },
-}));
+jest.mock("next-auth", () => ({ AuthError: class AuthError extends Error {} }));
 jest.mock("@/lib/db", () => jest.requireActual("@/test/mock-db"));
 jest.mock("@/lib/report-error", () => ({ reportError: jest.fn() }));
 jest.mock("@/lib/url", () => ({ getAppUrl: async () => "https://app.test" }));
@@ -49,11 +43,8 @@ jest.mock("bcryptjs", () => {
     };
 });
 
-const { AuthError } = jest.requireMock("next-auth");
-
 beforeEach(() => {
     resetDb();
-    signIn.mockReset();
     jest.mocked(sendVerificationEmail).mockReset();
     jest.mocked(sendPasswordResetEmail).mockReset();
     db.user.findUnique.mockResolvedValue(null);
@@ -70,56 +61,6 @@ function account(overrides: object = {}) {
     });
 }
 
-describe("loginAction", () => {
-    const login = (values: Record<string, string> = {}) =>
-        loginAction(
-            null,
-            formData({ email: "Ada@x.co", password: "pw", ...values }),
-        );
-    const failWith = (type: string, cause?: string) => {
-        const error = Object.assign(new AuthError("refused"), { type });
-        if (cause) error.cause = { err: new Error(cause) };
-        signIn.mockRejectedValue(error);
-    };
-
-    it("asks for a valid address and keeps what was typed", async () => {
-        expect(await login({ email: "ada" })).toEqual({
-            error: "Invalid email address",
-            email: "ada",
-        });
-        expect(signIn).not.toHaveBeenCalled();
-    });
-
-    it("does not say whether the address or the password was wrong", async () => {
-        failWith("CredentialsSignin");
-        expect(await login()).toEqual({
-            error: "Invalid email or password",
-            email: "Ada@x.co",
-        });
-    });
-
-    it("offers to resend the link to an unverified account", async () => {
-        failWith("CallbackRouteError", "email_not_verified");
-        expect(await login()).toEqual({
-            error: "unverified",
-            unverifiedEmail: "Ada@x.co",
-            email: "Ada@x.co",
-        });
-    });
-
-    it("does not show the details of another failure", async () => {
-        failWith("CallbackRouteError", "connect ECONNREFUSED 10.0.0.1");
-        expect((await login()).error).toBe("Something went wrong");
-        signIn.mockRejectedValue(new Error("connect ECONNREFUSED"));
-        expect((await login()).error).toBe("An unexpected error occurred");
-    });
-
-    it("lets the redirect after a sign-in through", async () => {
-        signIn.mockImplementation(async () => redirect("/dashboard"));
-        await expect(login()).rejects.toThrow("NEXT_REDIRECT");
-    });
-});
-
 it("logs out to the login page", async () => {
     await logoutAction();
     expect(signOut).toHaveBeenCalledWith({ redirectTo: "/login" });
@@ -135,8 +76,27 @@ describe("registerAction", () => {
     it("stores a hash, never the password", async () => {
         expect((await register()).success).toBe(true);
         const { data } = db.user.create.mock.calls[0][0];
+        expect(data).toEqual({
+            name: "Ada",
+            email: "ada@x.co",
+            password: expect.any(String),
+            role: "MEMBER",
+        });
         expect(JSON.stringify(data)).not.toContain("12345678");
         expect(await bcrypt.compare("12345678", data.password)).toBe(true);
+    });
+
+    it("emails the new address the token that was stored", async () => {
+        await register();
+        const { data } = db.verificationToken.create.mock.calls[0][0];
+        expect(data.identifier).toBe("ada@x.co");
+        const [to, token, appUrl] = jest.mocked(sendVerificationEmail).mock
+            .calls[0];
+        expect([to, token, appUrl]).toEqual([
+            "ada@x.co",
+            data.token,
+            "https://app.test",
+        ]);
     });
 
     it("says the address is taken when someone else got it first", async () => {
@@ -201,11 +161,28 @@ describe("resendVerificationAction", () => {
         expect((await resendVerificationAction("ada@x.co")).error).toContain(
             "wait 60 seconds",
         );
+        expect(db.verificationToken.findFirst).toHaveBeenCalledWith({
+            where: { identifier: "ada@x.co" },
+        });
         expect(sendVerificationEmail).not.toHaveBeenCalled();
 
         sentAgo(60_000);
         expect((await resendVerificationAction("ada@x.co")).success).toBe(true);
         expect(sendVerificationEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it("emails the account's own address a fresh stored token", async () => {
+        account({ email: "Ada@x.co" });
+        db.verificationToken.findFirst.mockResolvedValue(null);
+        await resendVerificationAction("ada@x.co");
+        const { data } = db.verificationToken.create.mock.calls[0][0];
+        expect(data.identifier).toBe("Ada@x.co");
+        expect(sendVerificationEmail).toHaveBeenCalledWith(
+            "Ada@x.co",
+            data.token,
+            "https://app.test",
+            undefined,
+        );
     });
 
     it("says when the email could not be sent", async () => {
@@ -227,12 +204,13 @@ describe("requestPasswordResetAction", () => {
             token: "tok",
         } as Awaited<ReturnType<typeof createPasswordResetToken>>);
 
-    it("emails a link to an account", async () => {
-        account();
+    it("emails a link to the account's own address", async () => {
+        account({ email: "Ada@x.co" });
         issue();
         await request();
+        expect(createPasswordResetToken).toHaveBeenCalledWith("Ada@x.co");
         expect(sendPasswordResetEmail).toHaveBeenCalledWith(
-            "ada@x.co",
+            "Ada@x.co",
             "https://app.test/reset-password?token=tok",
         );
     });

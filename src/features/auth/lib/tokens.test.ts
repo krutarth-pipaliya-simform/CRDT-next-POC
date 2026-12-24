@@ -82,7 +82,10 @@ describe("verifyToken", () => {
         await expect(verifyToken("t")).resolves.toEqual({
             success: "Email verified successfully!",
         });
-        expect(db.user.update.mock.calls[0]?.[0].where).toEqual({ id: "u1" });
+        expect(db.user.update).toHaveBeenCalledWith({
+            where: { id: "u1" },
+            data: { emailVerified: expect.any(Date) },
+        });
         expect(db.verificationToken.delete).toHaveBeenCalledWith({
             where: { token: "t" },
         });

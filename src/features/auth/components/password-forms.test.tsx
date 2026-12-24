@@ -74,6 +74,15 @@ describe("ForgotPasswordForm", () => {
 });
 
 describe("ResetPasswordForm", () => {
+    it("offers a new link instead of the form when the link is spent", () => {
+        render(<ResetPasswordForm token="" linkError="This link expired." />);
+        expect(screen.getByText("This link expired.")).toBeVisible();
+        expect(
+            screen.getByRole("link", { name: "Request a new link" }),
+        ).toHaveAttribute("href", "/forgot-password");
+        expect(screen.queryByLabelText(/^New password/)).toBeNull();
+    });
+
     const send = async () => {
         render(<ResetPasswordForm token="tok" />);
         await userEvent.type(

@@ -28,7 +28,9 @@ jest.mock("@/features/auth/lib/password-reset-tokens", () => ({
     getPasswordResetTokenStatus: jest.fn(),
 }));
 jest.mock("@/features/auth/components/reset-password-form", () => ({
-    ResetPasswordForm: ({ token }: { token: string }) => <p>Form {token}</p>,
+    ResetPasswordForm: (props: { token: string; linkError?: string }) => (
+        <p>{props.linkError ?? `Form ${props.token}`}</p>
+    ),
 }));
 jest.mock("@/features/workspace/queries/get-invitation", () => ({
     getInvitationByToken: jest.fn(),
@@ -179,7 +181,6 @@ describe("the reset password page", () => {
         jest.mocked(getPasswordResetTokenStatus).mockResolvedValue("expired");
         await open({ token });
         expect(screen.getByText(/has expired/)).toBeInTheDocument();
-        expect(link("Request a new link")).toBe("/forgot-password");
     });
 
     it("looks nothing up for a malformed link", async () => {

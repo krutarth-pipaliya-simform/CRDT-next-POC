@@ -299,6 +299,14 @@ describe.each<[string, () => Promise<object>, string]>([
         expect(await act()).toMatchObject({ error: CONFLICT_ERROR });
     });
 
+    // Without it, two admins acting on each other could leave none.
+    it("runs in a serializable transaction", async () => {
+        await act();
+        expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+            isolationLevel: "Serializable",
+        });
+    });
+
     it("reports any other failure", async () => {
         db.$transaction.mockRejectedValue(new Error("down"));
         expect(await act()).toMatchObject({ error: failure });
@@ -310,6 +318,27 @@ describe.each<[string, () => Promise<object>, string]>([
         expect(revalidatePath).toHaveBeenCalledWith("/w1", "layout");
         expect(revalidatePath).toHaveBeenCalledWith("/dashboard", "layout");
     });
+});
+
+it.each(["GUEST", "ADMIN"])(
+    "gives the other person, not the caller, the role %s",
+    async (role) => {
+        await updateMemberRoleAction({
+            workspaceId: "w1",
+            memberId: "m2",
+            role,
+        });
+        expect(db.workspaceMember.update.mock.calls).toEqual([
+            [{ where: { id: "m2" }, data: { role } }],
+        ]);
+    },
+);
+
+it("removes the other person, not the caller", async () => {
+    await removeMemberAction("w1", "m2");
+    expect(db.workspaceMember.delete.mock.calls).toEqual([
+        [{ where: { id: "m2" } }],
+    ]);
 });
 
 it("refuses a role that does not exist", async () => {

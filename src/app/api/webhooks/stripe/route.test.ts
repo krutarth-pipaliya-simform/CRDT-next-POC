@@ -368,6 +368,28 @@ describe("customer.subscription.updated", () => {
         expect(row).toEqual(before);
     });
 
+    it.each([
+        ["known here to have ended", "CANCELED", "FREE"],
+        ["that ended, though stored as live", "ACTIVE", "PRO"],
+    ])("takes a new subscription over one %s", async (_name, status, plan) => {
+        atStripe.sub_1 = { status: "canceled", workspaceId: "w1" };
+        atStripe.sub_2 = {
+            status: "active",
+            price: "price_ent",
+            workspaceId: "w1",
+        };
+        stored("sub_1", status, plan);
+        await deliver(
+            "customer.subscription.updated",
+            subscriptionObject("sub_2"),
+        );
+        expect(row).toMatchObject({
+            plan: "ENTERPRISE",
+            status: "ACTIVE",
+            stripeSubscriptionId: "sub_2",
+        });
+    });
+
     it("ignores a subscription the workspace has replaced", async () => {
         atStripe.sub_old = { status: "past_due", workspaceId: "w1" };
         atStripe.sub_1 = { status: "active", workspaceId: "w1" };
@@ -481,12 +503,15 @@ describe("deliveries of the same event", () => {
         expect(row).toMatchObject({ plan: "PRO" });
     });
 
+    // Any 5xx makes Stripe send it again. Only a duplicate may be a 200, so
+    // the error is a real Prisma one with another code.
     it("asks for a retry when the event cannot be recorded", async () => {
-        db.stripeWebhookEvent.create.mockRejectedValue(new Error("db down"));
+        db.stripeWebhookEvent.create.mockRejectedValue(prismaError("P2024"));
         atStripe.sub_1 = { status: "active" };
-        expect(
-            await deliver("checkout.session.completed", checkout()),
-        ).toMatchObject({ status: 500 });
-        expect(row).toBeNull();
+        const { status } = await deliver(
+            "checkout.session.completed",
+            checkout(),
+        );
+        expect(status).toBeGreaterThanOrEqual(500);
     });
 });

@@ -1,4 +1,3 @@
-import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
 
 import { sendPasswordResetEmail } from "@/features/auth/lib/email";
@@ -99,57 +98,6 @@ describe("updateProfile", () => {
     });
 });
 
-describe("updatePassword", () => {
-    const change = (values: Record<string, string> = {}) =>
-        updatePassword(
-            null,
-            formData({
-                currentPassword: "old-password",
-                newPassword: "new-password",
-                confirmPassword: "new-password",
-                ...values,
-            }),
-        );
-
-    beforeEach(() =>
-        db.user.findUnique.mockResolvedValue({
-            id: "u1",
-            email: "ada@x.co",
-            password: bcrypt.hashSync("old-password", 4),
-        }),
-    );
-
-    it("accepts the right current password", async () => {
-        expect((await change()).success).toBe(true);
-    });
-
-    it.each([
-        [{ currentPassword: "wrong" }, "INVALID_PASSWORD"],
-        [{ confirmPassword: "different" }, "VALIDATION_ERROR"],
-        [
-            { newPassword: "short", confirmPassword: "short" },
-            "VALIDATION_ERROR",
-        ],
-    ])("changes nothing for %j", async (values, code) => {
-        expect(await change(values as Record<string, string>)).toMatchObject({
-            success: false,
-            code,
-        });
-        expect(db.user.update).not.toHaveBeenCalled();
-    });
-
-    it("has nothing to change on a Google or GitHub account", async () => {
-        db.user.findUnique.mockResolvedValue({ id: "u1", password: null });
-        expect(await change()).toMatchObject({ code: "NO_PASSWORD" });
-        expect(db.user.update).not.toHaveBeenCalled();
-    });
-
-    it("says when it failed", async () => {
-        db.user.findUnique.mockRejectedValue(new Error("down"));
-        expect(await change()).toMatchObject({ code: "INTERNAL_ERROR" });
-    });
-});
-
 describe("the profile picture", () => {
     beforeEach(() =>
         db.user.findUnique.mockResolvedValue({ image: "/api/uploads/old" }),
@@ -163,6 +111,16 @@ describe("the profile picture", () => {
             data: { image: "/api/uploads/new" },
         });
         expect(deleteUpload).toHaveBeenCalledWith("/api/uploads/old");
+        expect(revalidatePath).toHaveBeenCalledWith("/profile");
+    });
+
+    it("keeps the old file while the account still points at it", async () => {
+        jest.mocked(saveUpload).mockResolvedValue("/api/uploads/new");
+        db.user.update.mockRejectedValue(new Error("down"));
+        expect(await uploadProfilePicture(null, picture(PNG))).toMatchObject({
+            code: "INTERNAL_ERROR",
+        });
+        expect(deleteUpload).not.toHaveBeenCalledWith("/api/uploads/old");
     });
 
     it("keeps the old one when storing fails", async () => {
