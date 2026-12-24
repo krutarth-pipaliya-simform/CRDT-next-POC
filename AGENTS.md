@@ -116,7 +116,7 @@ All TypeScript/React source files MUST strictly follow these ordering and naming
     - Use `import type` for TypeScript-only imports.
 
 2. **Naming & Props Conventions**:
-    - Props interfaces/types MUST be named consistently as `<ComponentName>Props` (e.g., `WorkspaceCardProps`, `UserDropdownProps`).
+    - Props interfaces/types MUST be named consistently as `<ComponentName>Props` (e.g., `WorkspaceCardProps`, `AccountMenuProps`).
     - File and folder names MUST strictly use `kebab-case`.
     - Components, interfaces, and types MUST strictly use `PascalCase`.
     - Maintain naming consistency across component, file, folder, interface, type, and export names.
