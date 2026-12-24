@@ -1,21 +1,8 @@
-import { isNetworkError, settleAction } from "./action-failure";
+import { reportCallFailure } from "@/lib/report-error";
 
-describe("isNetworkError", () => {
-    it.each([
-        "Failed to fetch",
-        "NetworkError when attempting to fetch resource.",
-        "Load failed",
-    ])("recognises %s", (message) => {
-        expect(isNetworkError(new TypeError(message))).toBe(true);
-    });
+import { settleAction } from "./action-failure";
 
-    it("does not mistake bugs or server errors for it", () => {
-        expect(isNetworkError(new TypeError("x is not a function"))).toBe(
-            false,
-        );
-        expect(isNetworkError(new Error("Failed to fetch"))).toBe(false);
-    });
-});
+jest.mock("@/lib/report-error", () => ({ reportCallFailure: jest.fn() }));
 
 describe("settleAction", () => {
     it("passes the action's own result through", async () => {
@@ -31,18 +18,17 @@ describe("settleAction", () => {
             success: false,
             error: expect.stringContaining("offline"),
         });
+        expect(reportCallFailure).not.toHaveBeenCalled();
     });
 
-    it("logs and explains anything else", async () => {
-        const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    it("reports and explains anything else", async () => {
         await expect(
             settleAction(Promise.reject(new Error("500"))),
         ).resolves.toEqual({
             success: false,
             error: expect.stringContaining("server problem"),
         });
-        expect(log).toHaveBeenCalled();
-        log.mockRestore();
+        expect(reportCallFailure).toHaveBeenCalledTimes(1);
     });
 
     it("lets Next.js redirects through", async () => {

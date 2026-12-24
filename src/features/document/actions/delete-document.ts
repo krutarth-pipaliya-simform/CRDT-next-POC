@@ -6,6 +6,8 @@ import { forgetActivity } from "@/features/activity/lib/record-activity";
 import { auth } from "@/features/auth/lib/auth";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
+import { isMissingRecord } from "@/lib/prisma-errors";
+import { reportError } from "@/lib/report-error";
 import { deleteDocumentSchema } from "@/schemas/document";
 
 export type DeleteDocumentResult =
@@ -45,7 +47,14 @@ export async function deleteDocumentAction(
 
         revalidatePath(`/${workspaceId}/documents`);
         return { success: true, data: { id } };
-    } catch {
+    } catch (error) {
+        if (isMissingRecord(error)) {
+            return { success: false, error: "Document not found" };
+        }
+        reportError("[document] delete failed", error, {
+            workspaceId,
+            extra: { documentId: id },
+        });
         return { success: false, error: "Failed to delete document" };
     }
 }

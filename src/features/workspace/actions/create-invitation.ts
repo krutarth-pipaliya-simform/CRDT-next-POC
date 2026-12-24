@@ -3,6 +3,7 @@
 import { auth } from "@/features/auth/lib/auth";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
+import { reportError } from "@/lib/report-error";
 import { createInvitationSchema } from "@/schemas/workspace";
 
 /**
@@ -50,7 +51,8 @@ export async function createInvitationAction(
                 role: invitation.role,
             },
         };
-    } catch {
+    } catch (error) {
+        reportError("[workspace] invitation failed", error, { workspaceId });
         return { error: "Failed to create invitation" };
     }
 }

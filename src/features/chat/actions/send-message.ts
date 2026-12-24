@@ -9,6 +9,7 @@ import { resolveMentionedUserIds } from "@/features/notification/lib/mentions";
 import { notify } from "@/features/notification/lib/notify";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
+import { reportError } from "@/lib/report-error";
 import { deleteUpload, saveUpload } from "@/lib/upload-storage";
 import {
     chatAttachmentExtension,
@@ -71,24 +72,15 @@ async function storeAttachment(
 }
 
 /**
- * The row an earlier attempt at this message stored, when `error` is the
- * duplicate-id refusal. Only the author's own message in this workspace
- * counts; any other clash stays an error.
+ * The row an earlier attempt at this message stored, after the insert was
+ * refused as a duplicate. Only the author's own message in this workspace
+ * counts; an id that belongs to any other message is refused.
  */
 async function findDelivered(
-    error: unknown,
-    messageId: string | undefined,
+    messageId: string,
     workspaceId: string,
     authorId: string,
 ): Promise<ChatBroadcast | null> {
-    if (
-        !messageId ||
-        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
-        error.code !== "P2002"
-    ) {
-        return null;
-    }
-
     try {
         const row = await db.message.findFirst({
             where: { id: messageId, workspaceId, authorId },
@@ -96,7 +88,9 @@ async function findDelivered(
         });
         return row ? toChatBroadcast(row) : null;
     } catch (lookupError) {
-        console.error("[Chat] Failed to read a sent message:", lookupError);
+        reportError("[chat] reading a sent message failed", lookupError, {
+            workspaceId,
+        });
         return null;
     }
 }
@@ -207,7 +201,9 @@ export async function sendMessageAction(
             if (!stored.success) return stored;
             attachment = stored.data;
         } catch (error) {
-            console.error("[Chat] Failed to store attachment:", error);
+            reportError("[chat] storing an attachment failed", error, {
+                workspaceId,
+            });
             return {
                 success: false,
                 error: "The file could not be saved. Try again in a moment.",
@@ -235,15 +231,20 @@ export async function sendMessageAction(
         // No row points at the stored file, so nobody could ever fetch it
         await deleteUpload(attachment?.url ?? null);
 
-        const delivered = await findDelivered(
-            error,
-            messageId,
-            workspaceId,
-            authorId,
-        );
-        if (delivered) return { success: true, data: delivered };
-
-        console.error("[Chat] Failed to send message:", error);
+        if (
+            messageId &&
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === "P2002"
+        ) {
+            const delivered = await findDelivered(
+                messageId,
+                workspaceId,
+                authorId,
+            );
+            if (delivered) return { success: true, data: delivered };
+        } else {
+            reportError("[chat] send failed", error, { workspaceId });
+        }
         return { success: false, error: "Failed to send message" };
     }
 
@@ -257,7 +258,9 @@ export async function sendMessageAction(
             );
         } catch (error) {
             // Best-effort: the message is already persisted
-            console.error("[Chat] Failed to resolve mentions:", error);
+            reportError("[chat] notifying mentions failed", error, {
+                workspaceId,
+            });
         }
     }
 

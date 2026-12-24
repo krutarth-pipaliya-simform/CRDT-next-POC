@@ -19,6 +19,7 @@ import { profileHref } from "@/features/profile/lib/profile-href";
 import { InstallAppItem } from "@/features/pwa/components/install-app-item";
 import { useOutsideClick } from "@/hooks/use-outside-click";
 import { cn } from "@/lib/cn";
+import { reportCallFailure } from "@/lib/report-error";
 import {
     USER_STATUSES,
     USER_STATUS_LABELS,
@@ -63,7 +64,8 @@ export function AccountMenu({ user, status, sessionId }: AccountMenuProps) {
             try {
                 const result = await updateUserStatusAction({ status: next });
                 if (!result.success) toast.error(result.error);
-            } catch {
+            } catch (error) {
+                reportCallFailure("[presence] status call failed", error);
                 toast.error("Could not save your status.");
             }
         });

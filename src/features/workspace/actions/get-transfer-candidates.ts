@@ -3,6 +3,7 @@
 import { auth } from "@/features/auth/lib/auth";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
+import { reportError } from "@/lib/report-error";
 
 export interface TransferCandidate {
     id: string;
@@ -65,7 +66,10 @@ export async function getTransferCandidatesAction(
             success: true,
             data: members,
         };
-    } catch {
+    } catch (error) {
+        reportError("[workspace] transfer candidates failed", error, {
+            workspaceId,
+        });
         return {
             success: false,
             error: "Failed to load workspace members",

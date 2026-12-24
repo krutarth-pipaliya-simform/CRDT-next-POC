@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { reportError } from "@/lib/report-error";
+
 import { collectionResponseSchema, type Pagination } from "../schemas/content";
 
 import { getCmsContext } from "./cms-config";
@@ -60,6 +62,26 @@ function buildQuery(options: CmsListOptions): string {
 }
 
 /**
+ * Pages ask on every render and failures are not cached, so an outage is one
+ * event per kind of failure, not one per visit. A visitor picks the slug and
+ * the page number, so what those break is counted apart from our own requests.
+ */
+function reportCmsFailure(
+    kind: string,
+    collection: CmsCollection,
+    options: CmsListOptions,
+    error: unknown,
+    details?: string,
+): void {
+    const isVisitorInput =
+        options.equals !== undefined || (options.page ?? 1) !== 1;
+    reportError("[cms] request failed", error, {
+        extra: { kind, collection, ...(details ? { details } : {}) },
+        throttleKey: `cms:${kind}${isVisitorInput ? ":visitor" : ""}`,
+    });
+}
+
+/**
  * `GET {CMS_API_URL}/api/<collection>` with the bearer token, validated with
  * Zod. Server-only: the token never reaches the browser. Responses are cached
  * by the Next data cache for five minutes and tagged `cms` for on-demand
@@ -96,7 +118,7 @@ export async function fetchCollection<T extends z.ZodType>(
             },
         });
     } catch (error) {
-        console.error(`CMS request for ${collection} failed`, error);
+        reportCmsFailure("unreachable", collection, options, error);
         return {
             success: false,
             error: "The content service could not be reached. Try again in a moment.",
@@ -105,7 +127,12 @@ export async function fetchCollection<T extends z.ZodType>(
     }
 
     if (response.status === 401 || response.status === 403) {
-        console.error(`CMS rejected the token for ${collection}`);
+        reportCmsFailure(
+            "token",
+            collection,
+            options,
+            new Error("The CMS rejected the access token"),
+        );
         return {
             success: false,
             error: "The content service rejected our access token. Check CMS_API_TOKEN and its permissions.",
@@ -113,7 +140,12 @@ export async function fetchCollection<T extends z.ZodType>(
         };
     }
     if (!response.ok) {
-        console.error(`CMS returned ${response.status} for ${collection}`);
+        reportCmsFailure(
+            `status-${response.status}`,
+            collection,
+            options,
+            new Error(`The CMS answered ${response.status}`),
+        );
         return {
             success: false,
             error: `The content service answered with an error (${response.status}).`,
@@ -125,7 +157,7 @@ export async function fetchCollection<T extends z.ZodType>(
     try {
         json = await response.json();
     } catch (error) {
-        console.error(`CMS sent invalid JSON for ${collection}`, error);
+        reportCmsFailure("invalid-json", collection, options, error);
         return {
             success: false,
             error: "The content service sent a response we could not read.",
@@ -135,9 +167,12 @@ export async function fetchCollection<T extends z.ZodType>(
 
     const parsed = collectionResponseSchema(itemSchema).safeParse(json);
     if (!parsed.success) {
-        console.error(
-            `CMS response for ${collection} did not match the expected shape`,
-            z.prettifyError(parsed.error),
+        reportCmsFailure(
+            `shape-${collection}`,
+            collection,
+            options,
+            new Error("The CMS response did not match the expected shape"),
+            z.prettifyError(parsed.error).slice(0, 1000),
         );
         return {
             success: false,

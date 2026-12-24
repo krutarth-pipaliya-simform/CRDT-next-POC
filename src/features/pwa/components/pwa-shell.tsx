@@ -3,6 +3,8 @@
 import { useEffect } from "react";
 import { toast } from "sonner";
 
+import { reportCallFailure } from "@/lib/report-error";
+
 import {
     isWorkerEnabled,
     registerWorker,
@@ -86,8 +88,14 @@ export function PwaShell() {
                     void registration.update().catch(() => undefined);
                 }, UPDATE_CHECK_MS);
             },
-            (error: unknown) =>
-                console.error("[pwa] service worker not registered", error),
+            (error: unknown) => {
+                // The browser refuses: a private window, or storage is off.
+                const isRefused =
+                    error instanceof DOMException &&
+                    error.name === "SecurityError";
+                if (isRefused) return;
+                reportCallFailure("[pwa] service worker not registered", error);
+            },
         );
         return () => {
             unmounted = true;

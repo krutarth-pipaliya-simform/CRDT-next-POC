@@ -1,9 +1,11 @@
+import { captureException } from "@sentry/nextjs";
 import { z } from "zod";
 
 import { env } from "@/lib/env";
 import { fetchBySlug, fetchCollection } from "@/features/cms/lib/cms-client";
 
 jest.mock("@/lib/env", () => ({ env: {} }));
+jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 
 const itemSchema = z.object({ slug: z.string() });
 
@@ -43,6 +45,7 @@ describe("fetchCollection", () => {
         const result = await fetchCollection("articles", itemSchema);
 
         expect(result).toMatchObject({ success: false, notConfigured: true });
+        expect(captureException).not.toHaveBeenCalled();
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
@@ -92,6 +95,10 @@ describe("fetchCollection", () => {
         expect(result).toMatchObject({ success: false, notConfigured: false });
         if (!result.success)
             expect(result.error).toMatch(/could not be reached/);
+        // An outage is one event, not one per page view.
+        await fetchCollection("docs", itemSchema);
+        expect(captureException).toHaveBeenCalledTimes(1);
+        expect(console.error).toHaveBeenCalledTimes(2);
     });
 
     it.each([401, 403])(
@@ -109,6 +116,13 @@ describe("fetchCollection", () => {
         const result = await fetchCollection("articles", itemSchema);
         expect(result.success).toBe(false);
         if (!result.success) expect(result.error).toContain("500");
+    });
+
+    it("still reports our own request after a visitor's page number failed", async () => {
+        respond({}, { status: 502 });
+        await fetchCollection("articles", itemSchema, { page: 1e15 });
+        await fetchCollection("articles", itemSchema);
+        expect(captureException).toHaveBeenCalledTimes(2);
     });
 
     it("rejects a body that is not JSON", async () => {

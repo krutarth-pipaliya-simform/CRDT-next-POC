@@ -15,6 +15,7 @@ import { PaddockDialog } from "@/components/paddock/paddock-dialog";
 import { PaddockInput } from "@/components/paddock/paddock-field";
 import { PillTabs, pillTabIds } from "@/components/paddock/pill-tabs";
 import { cn } from "@/lib/cn";
+import { reportCallFailure } from "@/lib/report-error";
 
 import { uploadDocumentImageAction } from "../actions/upload-document-image";
 import { normalizeImageUrl } from "../lib/editor-urls";
@@ -150,7 +151,8 @@ export function ImageDialog({
                     return;
                 }
                 setError(res.error);
-            } catch {
+            } catch (error) {
+                reportCallFailure("[document] image call failed", error);
                 setError(
                     "The image could not be uploaded. Check your connection and try again.",
                 );

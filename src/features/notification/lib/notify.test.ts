@@ -1,9 +1,11 @@
 import { notify } from "@/features/notification/lib/notify";
 import { queuePush } from "@/features/push/lib/send-push";
 import { notificationBus } from "@/lib/notification-bus";
+import { reportError } from "@/lib/report-error";
 import { db, resetDb } from "@/test/mock-db";
 
 jest.mock("@/lib/db", () => jest.requireActual("@/test/mock-db"));
+jest.mock("@/lib/report-error", () => ({ reportError: jest.fn() }));
 jest.mock("@/features/push/lib/send-push", () => ({ queuePush: jest.fn() }));
 
 const BASE = {
@@ -29,10 +31,6 @@ function createdRow(recipientId: string) {
 
 beforeEach(() => {
     resetDb();
-    jest.spyOn(console, "error").mockImplementation(() => {});
-});
-afterEach(() => {
-    jest.restoreAllMocks();
 });
 
 describe("notify", () => {
@@ -120,10 +118,10 @@ describe("notify", () => {
         expect(queuePush).toHaveBeenCalledWith(rows);
     });
 
-    it("never fails the caller: errors are logged and swallowed", async () => {
+    it("never fails the caller: errors are reported and swallowed", async () => {
         db.workspaceMember.findMany.mockRejectedValue(new Error("db down"));
 
         await expect(notify(BASE)).resolves.toBeUndefined();
-        expect(console.error).toHaveBeenCalled();
+        expect(reportError).toHaveBeenCalledTimes(1);
     });
 });

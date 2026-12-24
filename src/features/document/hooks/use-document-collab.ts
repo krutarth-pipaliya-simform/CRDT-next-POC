@@ -8,6 +8,7 @@ import * as Y from "yjs";
 import { useCollabTicketRenewal } from "@/features/collab/hooks/use-collab-ticket-renewal";
 import { collabRooms, type CollabTicket } from "@/lib/collab-rooms";
 import { getUserColor } from "@/lib/presence";
+import { reportCallFailure, reportError } from "@/lib/report-error";
 import {
     DOCUMENT_STATE_MAX_BYTES,
     DOCUMENT_TOO_LARGE_ERROR,
@@ -129,10 +130,14 @@ export function useDocumentCollab({
                 );
                 Y.applyUpdate(doc, binary);
             } catch (err) {
-                console.error(
-                    "[Yjs] Failed to apply initial content update:",
-                    err,
-                );
+                // This also runs while rendering on the server.
+                if (typeof window !== "undefined") {
+                    reportError("[document] stored copy unreadable", err, {
+                        workspaceId,
+                        extra: { documentId },
+                        throttleKey: `document-unreadable:${documentId}`,
+                    });
+                }
             }
         }
         return doc;
@@ -179,10 +184,9 @@ export function useDocumentCollab({
 
             return wsProvider;
         } catch (err) {
-            console.warn(
-                "[Collab] Failed to instantiate WebsocketProvider:",
-                err,
-            );
+            reportError("[document] live room failed", err, {
+                throttleKey: "document-room",
+            });
             return null;
         }
     });
@@ -315,7 +319,10 @@ export function useDocumentCollab({
                     setSaveState("offline");
                     return;
                 }
-                console.error("[Autosave] Failed to persist document:", err);
+                reportCallFailure("[document] autosave call failed", err, {
+                    workspaceId,
+                    extra: { documentId },
+                });
                 fail({
                     code: "failed",
                     error: "Could not reach the server. Trying again every few seconds.",
