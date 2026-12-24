@@ -29,3 +29,49 @@ it.each([
     });
     expect(saveUpload).toHaveBeenCalledTimes(stored ? 1 : 0);
 });
+
+const upload = (type: string, content = "GIF89a", workspaceId = "w1") => {
+    const form = new FormData();
+    form.set("workspaceId", workspaceId);
+    form.set("userId", "u1");
+    form.set("file", new File([content], "../me.exe", { type }));
+    return uploadDocumentImageAction(form);
+};
+
+describe("an image from the page's own user", () => {
+    beforeEach(() => {
+        signInAs("u1");
+        jest.mocked(getWorkspaceRole).mockResolvedValue("MEMBER");
+        jest.mocked(saveUpload)
+            .mockReset()
+            .mockResolvedValue("/api/uploads/documents/a.gif");
+    });
+
+    it("is stored as sent, named by its type and not by the file", async () => {
+        expect(await upload("image/gif")).toEqual({
+            success: true,
+            data: { url: "/api/uploads/documents/a.gif" },
+        });
+        const [[folder, name], bytes] = jest.mocked(saveUpload).mock.calls[0];
+        expect(folder).toBe("documents");
+        expect(name).toMatch(/^doc-[a-z0-9-]+\.gif$/);
+        expect(Buffer.from(bytes).toString()).toBe("GIF89a");
+    });
+
+    it.each(["GUEST" as const, null])("refuses the role %s", async (role) => {
+        jest.mocked(getWorkspaceRole).mockResolvedValue(role);
+        expect((await upload("image/gif")).success).toBe(false);
+        expect(getWorkspaceRole).toHaveBeenCalledWith("w1");
+        expect(saveUpload).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ["another type", "text/html", "<p>"],
+        ["bytes of another type", "image/png", "GIF89a"],
+        ["an empty file", "image/gif", ""],
+        ["over 5 MB", "image/gif", "GIF89a".padEnd(5 * 1024 * 1024 + 1)],
+    ])("is refused when it is %s", async (_name, type, content) => {
+        expect((await upload(type, content)).success).toBe(false);
+        expect(saveUpload).not.toHaveBeenCalled();
+    });
+});

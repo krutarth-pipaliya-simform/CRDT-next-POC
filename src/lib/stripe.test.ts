@@ -24,6 +24,7 @@ const FULL = {
 
 afterEach(() => {
     globalThis.stripeClient = undefined;
+    jest.restoreAllMocks();
 });
 
 describe("stripe configuration", () => {
@@ -65,6 +66,39 @@ describe("stripe configuration", () => {
 
         configure({ STRIPE_ENTERPRISE_PRICE_ID: "price_ent" });
         expect(isEnterpriseConfigured()).toBe(false);
+    });
+});
+
+describe("Stripe stand-in for test runs", () => {
+    const address = () => {
+        const result = getStripeContext();
+        if (!result.success) throw new Error("expected a context");
+        const { stripe } = result.data;
+        return [
+            stripe.getApiField("protocol"),
+            stripe.getApiField("host"),
+            String(stripe.getApiField("port")),
+        ];
+    };
+    const STRIPE = ["https", "api.stripe.com", "443"];
+
+    it("talks to Stripe unless a stand-in is set", () => {
+        configure(FULL);
+        expect(address()).toEqual(STRIPE);
+    });
+
+    it("uses the stand-in outside production", () => {
+        configure({ ...FULL, STRIPE_API_BASE_URL: "http://127.0.0.1:4104" });
+        expect(address()).toEqual(["http", "127.0.0.1", "4104"]);
+    });
+
+    it("ignores the stand-in in production", () => {
+        jest.replaceProperty(process, "env", {
+            ...process.env,
+            NODE_ENV: "production",
+        });
+        configure({ ...FULL, STRIPE_API_BASE_URL: "http://127.0.0.1:4104" });
+        expect(address()).toEqual(STRIPE);
     });
 });
 

@@ -1,9 +1,13 @@
 import { defineConfig, devices } from "@playwright/test";
-import dotenv from "dotenv";
-import path from "path";
 
-// Read from default ".env" file.
-dotenv.config({ path: path.resolve(__dirname, ".env") });
+import {
+    MAIL_INBOX_PORT,
+    MAIL_SERVER_ENV,
+    SMTP_ENV,
+} from "./e2e/fixtures/mail-config";
+import { STRIPE_ENV, STRIPE_STUB_PORT } from "./e2e/fixtures/stripe-config";
+
+import "./e2e/fixtures/load-env";
 
 // Override when port 3000 is taken by something else: `E2E_PORT=3100 npm run test:e2e`.
 const PORT = process.env.E2E_PORT ?? "3000";
@@ -62,8 +66,12 @@ export default defineConfig({
             // A cold `next dev` on a CI runner compiles the first route for
             // longer than the 60 s default.
             timeout: 180_000,
-            // Point the app at the fixture CMS below (it only reads these).
+            // Point the app at the stand-ins below (CMS, Stripe, mail), over
+            // whatever `.env` says. Links in emails must open this server.
             env: {
+                APP_URL: BASE_URL,
+                ...STRIPE_ENV,
+                ...SMTP_ENV,
                 CMS_API_URL: `http://localhost:${CMS_PORT}`,
                 CMS_API_TOKEN: CMS_FIXTURE_TOKEN,
                 CMS_REVALIDATE_SECRET: CMS_FIXTURE_REVALIDATE_SECRET,
@@ -79,6 +87,23 @@ export default defineConfig({
                 CMS_FIXTURE_PORT: CMS_PORT,
                 CMS_FIXTURE_TOKEN: CMS_FIXTURE_TOKEN,
             },
+        },
+        {
+            // Stand-in for the Stripe API; see e2e/fixtures/stripe-server.mjs.
+            command: "node e2e/fixtures/stripe-server.mjs",
+            port: STRIPE_STUB_PORT,
+            reuseExistingServer: !process.env.CI,
+            env: {
+                STRIPE_FIXTURE_PORT: String(STRIPE_STUB_PORT),
+                STRIPE_FIXTURE_KEY: STRIPE_ENV.STRIPE_SECRET_KEY,
+            },
+        },
+        {
+            // Keeps the app's emails; see e2e/fixtures/mail-server.mjs.
+            command: "node e2e/fixtures/mail-server.mjs",
+            port: MAIL_INBOX_PORT,
+            reuseExistingServer: !process.env.CI,
+            env: MAIL_SERVER_ENV,
         },
     ],
 });

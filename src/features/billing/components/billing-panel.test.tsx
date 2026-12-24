@@ -5,7 +5,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { createCheckoutSessionAction } from "@/features/billing/actions/create-checkout-session";
 import { createPortalSessionAction } from "@/features/billing/actions/create-portal-session";
-import { BillingPanel } from "@/features/billing/components/billing-panel";
+import {
+    BillingPanel,
+    type BillingPanelProps,
+} from "@/features/billing/components/billing-panel";
 import type { WorkspaceSubscription } from "@/features/billing/types";
 
 jest.mock("@/features/billing/actions/change-subscription-plan", () => ({
@@ -21,7 +24,10 @@ jest.mock("@/features/billing/actions/set-cancel-at-period-end", () => ({
     setCancelAtPeriodEndAction: jest.fn(),
 }));
 
-function renderPanel(subscription: Partial<WorkspaceSubscription>) {
+function renderPanel(
+    subscription: Partial<WorkspaceSubscription>,
+    props: Partial<BillingPanelProps> = {},
+) {
     render(
         <BillingPanel
             workspaceId="ws1"
@@ -39,6 +45,7 @@ function renderPanel(subscription: Partial<WorkspaceSubscription>) {
                 hasStripeSubscription: true,
                 ...subscription,
             }}
+            {...props}
         />,
     );
 }
@@ -103,6 +110,21 @@ describe("BillingPanel", () => {
         expect(
             screen.getByRole("button", { name: "Upgrade to Enterprise" }),
         ).toBeEnabled();
+    });
+
+    it("says so and disables every action while Stripe is not configured", () => {
+        renderPanel({ effectivePlan: "PRO" }, { stripeConfigured: false });
+
+        expect(screen.getByTestId("stripe-unconfigured")).toHaveTextContent(
+            "Stripe is not configured",
+        );
+        for (const name of [
+            "Upgrade to Enterprise",
+            "Manage billing",
+            "Cancel plan",
+        ]) {
+            expect(screen.getByRole("button", { name })).toBeDisabled();
+        }
     });
 
     it("offers checkout again once the subscription has ended", () => {
