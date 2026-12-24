@@ -5,11 +5,15 @@ import Link from "next/link";
 
 import { PaddockLinkButton } from "@/components/paddock/paddock-button";
 import { PaddockInput } from "@/components/paddock/paddock-field";
-import { resetPasswordAction } from "@/features/auth/actions/reset-password";
+import {
+    resetPasswordAction,
+    type ResetPasswordResult,
+} from "@/features/auth/actions/reset-password";
 import { AuthHeading } from "@/features/auth/components/auth-heading";
 import { AuthNotice } from "@/features/auth/components/auth-notice";
 import { AUTH_TEXT_LINK } from "@/features/auth/components/auth-styles";
 import { AuthSubmitButton } from "@/features/auth/components/auth-submit-button";
+import { settleAction } from "@/features/pwa/lib/action-failure";
 
 export interface ResetPasswordFormProps {
     token: string;
@@ -21,7 +25,15 @@ export function ResetPasswordForm({
     token,
     linkError,
 }: ResetPasswordFormProps) {
-    const [state, formAction] = useActionState(resetPasswordAction, null);
+    const [state, formAction, isPending] = useActionState(
+        (previous: ResetPasswordResult | null, formData: FormData) =>
+            settleAction(resetPasswordAction(previous, formData), {
+                name: "[auth] reset password",
+                outcome: "your password was not changed",
+                check: "Try logging in with the new password first.",
+            }),
+        null,
+    );
 
     if (linkError && !state?.success) {
         return (
@@ -86,7 +98,8 @@ export function ResetPasswordForm({
                             minLength={8}
                         />
 
-                        {state?.success === false && (
+                        {/* Gone while it runs, so a repeat is announced again. */}
+                        {state?.success === false && !isPending && (
                             <AuthNotice tone="danger">{state.error}</AuthNotice>
                         )}
 

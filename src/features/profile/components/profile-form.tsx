@@ -4,7 +4,12 @@ import { useActionState, useId } from "react";
 
 import { PaddockButton } from "@/components/paddock/paddock-button";
 import { PaddockInput } from "@/components/paddock/paddock-field";
-import { updateProfile } from "@/features/profile/actions/update-profile";
+import {
+    updateProfile,
+    type UpdateProfileResult,
+} from "@/features/profile/actions/update-profile";
+import { SAFE_TO_RETRY, settleAction } from "@/features/pwa/lib/action-failure";
+import { textField } from "@/lib/text-field";
 
 import { ProfileNotice, ProfileSection } from "./profile-section";
 
@@ -13,7 +18,22 @@ export interface ProfileFormProps {
 }
 
 export function ProfileForm({ initialName }: ProfileFormProps) {
-    const [state, action, isPending] = useActionState(updateProfile, null);
+    const [state, action, isPending] = useActionState(
+        (previous: UpdateProfileResult | null, formData: FormData) =>
+            settleAction(updateProfile(previous, formData), {
+                name: "[profile] name",
+                hasText: true,
+                outcome: "your name was not saved",
+                check: SAFE_TO_RETRY,
+                extra: {
+                    code: "CALL_FAILED",
+                    name: textField(formData, "name"),
+                },
+            }),
+        null,
+    );
+    // Gone while saving, so the same message is announced again.
+    const shown = isPending ? null : state;
     const nameId = useId();
 
     return (
@@ -36,17 +56,17 @@ export function ProfileForm({ initialName }: ProfileFormProps) {
                     autoComplete="name"
                 />
 
-                {state?.success && (
+                {shown?.success && (
                     <ProfileNotice intent="success">
-                        {state.data?.message}
+                        {shown.data?.message}
                     </ProfileNotice>
                 )}
-                {!state?.success && state?.error && (
-                    <ProfileNotice intent="danger">{state.error}</ProfileNotice>
+                {!shown?.success && shown?.error && (
+                    <ProfileNotice intent="danger">{shown.error}</ProfileNotice>
                 )}
 
                 <div>
-                    <PaddockButton type="submit" disabled={isPending}>
+                    <PaddockButton type="submit" pending={isPending}>
                         {isPending ? "Saving..." : "Save name"}
                     </PaddockButton>
                 </div>

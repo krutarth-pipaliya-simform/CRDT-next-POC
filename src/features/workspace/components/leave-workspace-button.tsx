@@ -18,6 +18,7 @@ import type {
     PaddockButtonSize,
     PaddockButtonVariant,
 } from "@/components/paddock/paddock-styles";
+import { settleAction } from "@/features/pwa/lib/action-failure";
 import { getTransferCandidatesAction } from "@/features/workspace/actions/get-transfer-candidates";
 import { leaveWorkspaceAction } from "@/features/workspace/actions/leave-workspace";
 import { cn } from "@/lib/cn";
@@ -158,12 +159,20 @@ export function LeaveWorkspaceButton({
 
         startTransition(async () => {
             const targetTransferId = isTransfer ? selectedMemberId : undefined;
-            const res = await leaveWorkspaceAction(
-                workspaceId,
-                targetTransferId,
+            const res = await settleAction(
+                leaveWorkspaceAction(workspaceId, targetTransferId),
+                {
+                    name: "[workspace] leave",
+                    outcome: "you have not left",
+                    check: "Reload the page to see whether you are still a member.",
+                    extra: { callFailed: true },
+                },
             );
 
-            if (res.error) {
+            if ("callFailed" in res) {
+                // No reload: without a connection it would lose the page.
+                setError(res.error);
+            } else if (res.error) {
                 setError(res.error);
                 // The role or the member list may be stale (another admin just
                 // left): reload both so the dialog offers the right choice.
@@ -227,8 +236,8 @@ export function LeaveWorkspaceButton({
                                     variant="danger"
                                     voice="display"
                                     onClick={handleLeave}
+                                    pending={isPending}
                                     disabled={
-                                        isPending ||
                                         (isAdmin && isLoadingCandidates) ||
                                         (isTransfer && !selectedMemberId)
                                     }

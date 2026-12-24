@@ -6,6 +6,7 @@ import {
     PaddockButton,
     PaddockLinkButton,
 } from "@/components/paddock/paddock-button";
+import { SAFE_TO_RETRY, settleAction } from "@/features/pwa/lib/action-failure";
 import { joinPublicWorkspaceAction } from "@/features/workspace/actions/join-public-workspace";
 
 export interface JoinPublicButtonProps {
@@ -36,7 +37,14 @@ export function JoinPublicButton({
     const handleJoin = () => {
         setError(null);
         startTransition(async () => {
-            const res = await joinPublicWorkspaceAction(workspaceId);
+            const res = await settleAction(
+                joinPublicWorkspaceAction(workspaceId),
+                {
+                    name: "[workspace] join public",
+                    outcome: "you have not joined",
+                    check: SAFE_TO_RETRY,
+                },
+            );
             if (res.success) {
                 setIsMember(true);
             } else if (res.error) {
@@ -47,7 +55,7 @@ export function JoinPublicButton({
 
     return (
         <div className="flex flex-col items-end gap-1">
-            <PaddockButton size="sm" onClick={handleJoin} disabled={isPending}>
+            <PaddockButton size="sm" onClick={handleJoin} pending={isPending}>
                 {isPending ? "Joining..." : "Join Workspace"}
             </PaddockButton>
             {error && (
