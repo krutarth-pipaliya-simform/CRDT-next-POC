@@ -428,6 +428,16 @@ describe("when the cancellation fails", () => {
             message: "oops",
             statusCode: 500,
         }),
+        new StripeAPIError({
+            type: "idempotency_error",
+            message: "in use",
+            statusCode: 409,
+        }),
+        new StripeAPIError({
+            type: "invalid_request_error",
+            message: "lock",
+            statusCode: 429,
+        }),
     ])("says the plan may have ended if that is unknown", async (error) => {
         expect(await failsWith(error)).toMatch(/may already have ended/);
     });

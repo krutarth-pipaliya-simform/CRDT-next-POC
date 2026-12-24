@@ -3,7 +3,8 @@ import type Stripe from "stripe";
 
 /**
  * For calls someone is waiting on: the SDK's defaults can take minutes. Its
- * own retry repeats the idempotency key, so a change is not applied twice.
+ * own retry is safe: an update repeats its idempotency key, and cancelling
+ * twice does nothing more.
  */
 export const QUICK_STRIPE_CALL: Stripe.RequestOptions = {
     timeout: 10_000,
@@ -117,4 +118,20 @@ export function stripeErrorDetails(error: unknown): {
         type: typeof type === "string" ? type : undefined,
         statusCode: typeof statusCode === "number" ? statusCode : undefined,
     };
+}
+
+/**
+ * Whether Stripe answered no, so that nothing changed there. Not for 409 and
+ * 429: the SDK's retry of a call that took too long gets those while Stripe
+ * is still applying the first one.
+ */
+export function isRefusal(error: unknown): boolean {
+    const { statusCode } = stripeErrorDetails(error);
+    return (
+        statusCode !== undefined &&
+        statusCode >= 400 &&
+        statusCode < 500 &&
+        statusCode !== 409 &&
+        statusCode !== 429
+    );
 }

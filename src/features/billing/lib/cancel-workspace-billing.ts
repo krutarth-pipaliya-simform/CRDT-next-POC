@@ -9,6 +9,7 @@ import {
     QUICK_STRIPE_CALL,
     hasEnded,
     isMissingResource,
+    isRefusal,
     stripeErrorDetails,
 } from "./subscription-guards";
 
@@ -258,12 +259,6 @@ export async function cancelWorkspaceBilling(
             ].join(" "),
         };
     }
-}
-
-/** Whether Stripe answered no, so that nothing changed there. */
-function isRefusal(error: unknown): boolean {
-    const { statusCode } = stripeErrorDetails(error);
-    return statusCode !== undefined && statusCode >= 400 && statusCode < 500;
 }
 
 /**

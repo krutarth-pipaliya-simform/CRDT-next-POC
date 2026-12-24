@@ -284,6 +284,16 @@ describe("changeSubscriptionPlanAction", () => {
             "Stripe breaks down",
             Object.assign(new Error("500"), { statusCode: 500 }),
         ],
+        // The SDK's retry of a slow call is turned away like this while
+        // Stripe may still be applying the first one.
+        [
+            "a retry finds the first call still running",
+            Object.assign(new Error("in use"), { statusCode: 409 }),
+        ],
+        [
+            "a retry finds the subscription locked",
+            Object.assign(new Error("lock"), { statusCode: 429 }),
+        ],
     ])("does not claim the plan is unchanged when %s", async (_name, error) => {
         stripe.subscriptions.retrieve.mockResolvedValue(atStripe());
         stripe.subscriptions.update.mockRejectedValue(error);

@@ -11,10 +11,7 @@ import {
 
 import { getManagedSubscription } from "../lib/managed-subscription";
 import { isUpgrade } from "../lib/plans";
-import {
-    QUICK_STRIPE_CALL,
-    stripeErrorDetails,
-} from "../lib/subscription-guards";
+import { QUICK_STRIPE_CALL, isRefusal } from "../lib/subscription-guards";
 import { syncSubscriptionToWorkspace } from "../lib/sync-subscription";
 
 export type ChangeSubscriptionPlanResult =
@@ -124,10 +121,9 @@ export async function changeSubscriptionPlanAction(
         }
     } catch (error) {
         reportError("[billing] plan change failed", error);
-        // Only an answer below 500 is a refusal. Without one, or when our own
-        // write failed afterwards, Stripe may have changed the plan.
-        const { statusCode } = stripeErrorDetails(error);
-        if (!sent || (statusCode !== undefined && statusCode < 500)) {
+        // Without a refusal, or when our own write failed afterwards, Stripe
+        // may have changed the plan.
+        if (!sent || isRefusal(error)) {
             return {
                 success: false,
                 error: "Stripe could not change the plan",
