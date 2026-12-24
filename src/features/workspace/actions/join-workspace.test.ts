@@ -94,6 +94,48 @@ describe("joinWorkspaceAction", () => {
         expect(published.mock.calls).toEqual([[{ roleOf: "u1" }]]);
     });
 
+    it.each([
+        ["a first join", null],
+        ["a Guest being promoted", { id: "m1", role: "GUEST" }],
+    ])(
+        "claims the link only while unused and unexpired, for %s",
+        async (_who, membership) => {
+            db.workspaceInvitation.findUnique.mockResolvedValue(
+                outstandingLink("MEMBER"),
+            );
+            db.workspaceMember.findFirst.mockResolvedValue(membership);
+            db.workspaceInvitation.updateMany.mockResolvedValue({ count: 1 });
+            db.workspaceMember.updateMany.mockResolvedValue({ count: 1 });
+            const before = Date.now();
+            await expect(joinWorkspaceAction("t")).rejects.toThrow("REDIRECT");
+
+            const [claim] = db.workspaceInvitation.updateMany.mock.calls[0];
+            expect(claim).toEqual({
+                where: {
+                    id: "i1",
+                    usedAt: null,
+                    expiresAt: { gt: expect.any(Date) },
+                },
+                data: { usedAt: expect.any(Date) },
+            });
+            expect(claim.where.expiresAt.gt.getTime()).toBeGreaterThanOrEqual(
+                before,
+            );
+        },
+    );
+
+    it("gives a new member the role of the link", async () => {
+        db.workspaceInvitation.findUnique.mockResolvedValue(
+            outstandingLink("GUEST"),
+        );
+        db.workspaceMember.findFirst.mockResolvedValue(null);
+        db.workspaceInvitation.updateMany.mockResolvedValue({ count: 1 });
+        await expect(joinWorkspaceAction("t")).rejects.toThrow("REDIRECT:/w1");
+        expect(db.workspaceMember.create).toHaveBeenCalledWith({
+            data: { workspaceId: "w1", userId: "u1", role: "GUEST" },
+        });
+    });
+
     it("leaves a link for less access unused", async () => {
         db.workspaceInvitation.findUnique.mockResolvedValue(
             outstandingLink("GUEST"),

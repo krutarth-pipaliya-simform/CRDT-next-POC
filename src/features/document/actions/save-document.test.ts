@@ -24,6 +24,9 @@ interface Row {
 }
 
 const ids = { id: "d1", workspaceId: "w1", userId: "u1" };
+/** Every query must name the document and its workspace. */
+const isRow = (where: { id?: string; workspaceId?: string }) =>
+    where.id === ids.id && where.workspaceId === ids.workspaceId;
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 /**
@@ -34,12 +37,19 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 function installRow(row: Row | null) {
     let locked: Promise<void> = Promise.resolve();
     const table = {
-        findFirst: async () => {
+        findFirst: async ({ where }: { where: Partial<typeof ids> }) => {
             await tick();
-            return row && { ...row };
+            return row && isRow(where) ? { ...row } : null;
         },
-        update: async ({ data }: { data: Partial<Row> }) => {
+        update: async ({
+            where,
+            data,
+        }: {
+            where: Partial<typeof ids>;
+            data: Partial<Row>;
+        }) => {
             await tick();
+            if (!isRow(where)) throw new Error("no such row");
             Object.assign(row!, data);
             return { ...ids, title: row!.title, updatedAt: new Date(0) };
         },
@@ -50,8 +60,13 @@ function installRow(row: Row | null) {
         let release = () => {};
         const tx = {
             document: table,
-            $queryRaw: async (sql: TemplateStringsArray) => {
+            $queryRaw: async (
+                sql: TemplateStringsArray,
+                id?: string,
+                workspaceId?: string,
+            ) => {
                 if (!sql.join("?").includes("FOR UPDATE")) return [];
+                if (!isRow({ id, workspaceId })) return [];
                 const previous = locked;
                 locked = new Promise((resolve) => (release = resolve));
                 await previous;
@@ -104,6 +119,22 @@ describe("saveDocumentAction", () => {
         expect(await save(ben)).toMatchObject({ success: true });
         expect(await save(stale)).toMatchObject({ success: true });
         expect(textOf(row)).toBe("ADA Base BEN");
+    });
+
+    it("cannot write to another workspace's document", async () => {
+        const row = startRow();
+        installRow(row);
+        const doc = docFrom(row.content);
+        doc.getText("default").insert(0, "X");
+        const result = await saveDocumentAction({
+            ...ids,
+            workspaceId: "w2",
+            contentBase64: Buffer.from(Y.encodeStateAsUpdate(doc)).toString(
+                "base64",
+            ),
+        });
+        expect(result.success).toBe(false);
+        expect(textOf(row)).toBe("Base");
     });
 
     it("keeps both of two simultaneous saves", async () => {

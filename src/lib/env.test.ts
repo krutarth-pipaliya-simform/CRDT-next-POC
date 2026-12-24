@@ -41,6 +41,27 @@ describe("env", () => {
         expect(env.SENTRY_ORG).toBeUndefined();
     });
 
+    it.each(["http://127.0.0.1:4104", "http://localhost:4104/"])(
+        "accepts %s for the Stripe stand-in",
+        async (url) => {
+            process.env.STRIPE_API_BASE_URL = url;
+            expect((await loadEnv()).STRIPE_API_BASE_URL).toBe(url);
+        },
+    );
+
+    it.each([
+        "https://api.stripe.com",
+        "http://stripe.example",
+        "http://127.0.0.1.example:4104",
+        "http://localhost@stripe.example",
+        "http://user:pass@localhost:4104",
+        "http://localhost:4104/v1",
+        "not a url",
+    ])("refuses %s for the Stripe stand-in", async (url) => {
+        process.env.STRIPE_API_BASE_URL = url;
+        await expect(loadEnv()).rejects.toThrow(/STRIPE_API_BASE_URL/);
+    });
+
     it("rejects a malformed optional URL", async () => {
         process.env.CMS_API_URL = "nope";
         await expect(loadEnv()).rejects.toThrow();
