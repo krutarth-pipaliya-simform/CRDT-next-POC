@@ -11,6 +11,10 @@ import {
 
 import { getManagedSubscription } from "../lib/managed-subscription";
 import { isUpgrade } from "../lib/plans";
+import {
+    QUICK_STRIPE_CALL,
+    stripeErrorDetails,
+} from "../lib/subscription-guards";
 import { syncSubscriptionToWorkspace } from "../lib/sync-subscription";
 
 export type ChangeSubscriptionPlanResult =
@@ -75,9 +79,13 @@ export async function changeSubscriptionPlanAction(
         };
     }
 
+    const upgrade = isUpgrade(subscription.plan, plan);
+    let sent = false;
     try {
         const current = await stripe.subscriptions.retrieve(
             subscription.stripeSubscriptionId,
+            {},
+            QUICK_STRIPE_CALL,
         );
         const item = current.items.data[0];
         if (!item) {
@@ -87,19 +95,23 @@ export async function changeSubscriptionPlanAction(
             };
         }
 
-        const upgrade = isUpgrade(subscription.plan, plan);
-        const updated = await stripe.subscriptions.update(current.id, {
-            items: [{ id: item.id, price: priceId }],
-            proration_behavior: upgrade
-                ? "always_invoice"
-                : "create_prorations",
-            // An upgrade is charged now. If that charge fails, Stripe keeps
-            // the old plan and holds the change as pending, instead of
-            // granting the new plan on an unpaid invoice.
-            ...(upgrade
-                ? { payment_behavior: "pending_if_incomplete" as const }
-                : {}),
-        });
+        sent = true;
+        const updated = await stripe.subscriptions.update(
+            current.id,
+            {
+                items: [{ id: item.id, price: priceId }],
+                proration_behavior: upgrade
+                    ? "always_invoice"
+                    : "create_prorations",
+                // An upgrade is charged now. If that charge fails, Stripe keeps
+                // the old plan and holds the change as pending, instead of
+                // granting the new plan on an unpaid invoice.
+                ...(upgrade
+                    ? { payment_behavior: "pending_if_incomplete" as const }
+                    : {}),
+            },
+            QUICK_STRIPE_CALL,
+        );
 
         await syncSubscriptionToWorkspace(workspaceId, updated);
 
@@ -112,7 +124,21 @@ export async function changeSubscriptionPlanAction(
         }
     } catch (error) {
         reportError("[billing] plan change failed", error);
-        return { success: false, error: "Stripe could not change the plan" };
+        // Only an answer below 500 is a refusal. Without one, or when our own
+        // write failed afterwards, Stripe may have changed the plan.
+        const { statusCode } = stripeErrorDetails(error);
+        if (!sent || (statusCode !== undefined && statusCode < 500)) {
+            return {
+                success: false,
+                error: "Stripe could not change the plan",
+            };
+        }
+        return {
+            success: false,
+            error: `We cannot tell whether the plan changed.${
+                upgrade ? " You may have been charged for the upgrade." : ""
+            } Wait a minute, then reload the page and look at the current plan before you try again.`,
+        };
     }
 
     revalidatePath(`/${workspaceId}`, "layout");

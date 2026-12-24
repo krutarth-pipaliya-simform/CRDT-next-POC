@@ -176,11 +176,15 @@ describe("changeSubscriptionPlanAction", () => {
             success: true,
             data: { plan: "ENTERPRISE" },
         });
-        expect(stripe.subscriptions.update).toHaveBeenCalledWith("sub_1", {
-            items: [{ id: "si_1", price: "price_ent" }],
-            proration_behavior: "always_invoice",
-            payment_behavior: "pending_if_incomplete",
-        });
+        expect(stripe.subscriptions.update).toHaveBeenCalledWith(
+            "sub_1",
+            {
+                items: [{ id: "si_1", price: "price_ent" }],
+                proration_behavior: "always_invoice",
+                payment_behavior: "pending_if_incomplete",
+            },
+            expect.anything(),
+        );
         expect(db.subscription.upsert.mock.calls[0][0]).toMatchObject({
             where: { workspaceId: "w1" },
             update: { plan: "ENTERPRISE", stripePriceId: "price_ent" },
@@ -197,10 +201,14 @@ describe("changeSubscriptionPlanAction", () => {
         );
         stripe.subscriptions.update.mockResolvedValue(atStripe());
         expect((await change("PRO")).success).toBe(true);
-        expect(stripe.subscriptions.update).toHaveBeenCalledWith("sub_1", {
-            items: [{ id: "si_1", price: "price_pro" }],
-            proration_behavior: "create_prorations",
-        });
+        expect(stripe.subscriptions.update).toHaveBeenCalledWith(
+            "sub_1",
+            {
+                items: [{ id: "si_1", price: "price_pro" }],
+                proration_behavior: "create_prorations",
+            },
+            expect.anything(),
+        );
     });
 
     it("keeps the old plan when the upgrade's payment fails", async () => {
@@ -245,15 +253,82 @@ describe("changeSubscriptionPlanAction", () => {
         expectNothingHappened();
     });
 
-    it("writes nothing when Stripe fails", async () => {
+    it.each([
+        ["a declined request", { statusCode: 402 }],
+        ["bad keys", { statusCode: 401 }],
+    ])("says the plan did not change after %s", async (_name, fields) => {
         stripe.subscriptions.retrieve.mockResolvedValue(atStripe());
-        stripe.subscriptions.update.mockRejectedValue(new Error("down"));
+        stripe.subscriptions.update.mockRejectedValue(
+            Object.assign(new Error("refused"), fields),
+        );
         expect(await change("ENTERPRISE")).toEqual({
             success: false,
             error: "Stripe could not change the plan",
         });
         expect(db.subscription.upsert).not.toHaveBeenCalled();
         expect(revalidatePath).not.toHaveBeenCalled();
+    });
+
+    it("says the plan did not change when Stripe was never asked to", async () => {
+        stripe.subscriptions.retrieve.mockRejectedValue(new Error("down"));
+        expect(await change("ENTERPRISE")).toEqual({
+            success: false,
+            error: "Stripe could not change the plan",
+        });
+        expectNothingHappened();
+    });
+
+    it.each([
+        ["Stripe does not answer", new Error("timeout")],
+        [
+            "Stripe breaks down",
+            Object.assign(new Error("500"), { statusCode: 500 }),
+        ],
+    ])("does not claim the plan is unchanged when %s", async (_name, error) => {
+        stripe.subscriptions.retrieve.mockResolvedValue(atStripe());
+        stripe.subscriptions.update.mockRejectedValue(error);
+        const result = await change("ENTERPRISE");
+        expect(result).toEqual({
+            success: false,
+            error: expect.stringMatching(
+                /cannot tell.*may have been charged.*reload/i,
+            ),
+        });
+        expect(db.subscription.upsert).not.toHaveBeenCalled();
+    });
+
+    it("does not claim the plan is unchanged when only our write fails", async () => {
+        db.subscription.findUnique.mockResolvedValue(
+            paid({ plan: "ENTERPRISE" }),
+        );
+        stripe.subscriptions.retrieve.mockResolvedValue(
+            atStripe({}, "price_ent"),
+        );
+        stripe.subscriptions.update.mockResolvedValue(atStripe());
+        db.subscription.upsert.mockRejectedValue(new Error("db down"));
+        const result = await change("PRO");
+        expect(result).toEqual({
+            success: false,
+            error: expect.stringMatching(/cannot tell.*reload/i),
+        });
+        expect(JSON.stringify(result)).not.toContain("charged");
+    });
+
+    it("does not keep the person waiting for minutes", async () => {
+        stripe.subscriptions.retrieve.mockResolvedValue(atStripe());
+        stripe.subscriptions.update.mockResolvedValue(
+            atStripe({}, "price_ent"),
+        );
+        await change("ENTERPRISE");
+        for (const call of [
+            stripe.subscriptions.retrieve.mock.calls[0],
+            stripe.subscriptions.update.mock.calls[0],
+        ]) {
+            expect(call.at(-1)).toEqual({
+                timeout: 10_000,
+                maxNetworkRetries: 1,
+            });
+        }
     });
 });
 

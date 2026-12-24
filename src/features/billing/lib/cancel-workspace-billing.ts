@@ -6,6 +6,7 @@ import { reportError } from "@/lib/report-error";
 import { getStripeContext } from "@/lib/stripe";
 
 import {
+    QUICK_STRIPE_CALL,
     hasEnded,
     isMissingResource,
     stripeErrorDetails,
@@ -22,9 +23,6 @@ export type CancelWorkspaceBillingResult =
           planUnknown?: true;
       };
 
-/** Someone is waiting for the deletion, so do not wait minutes for Stripe. */
-const QUICK: Stripe.RequestOptions = { timeout: 10_000, maxNetworkRetries: 1 };
-
 /** Ends one subscription now, unrefunded. One that has already ended is fine. */
 export async function cancelSubscriptionNow(
     stripe: Stripe,
@@ -34,7 +32,7 @@ export async function cancelSubscriptionNow(
         await stripe.subscriptions.cancel(
             subscriptionId,
             { prorate: false, invoice_now: false },
-            QUICK,
+            QUICK_STRIPE_CALL,
         );
     } catch (error) {
         // Stripe also answers "missing" for one that is already cancelled.
@@ -61,7 +59,7 @@ async function readAll<T>(pages: AsyncIterable<T>): Promise<T[]> {
 /** Closes a checkout so it can no longer be paid. */
 async function closeCheckout(stripe: Stripe, sessionId: string) {
     try {
-        await stripe.checkout.sessions.expire(sessionId, {}, QUICK);
+        await stripe.checkout.sessions.expire(sessionId, {}, QUICK_STRIPE_CALL);
     } catch (error) {
         // Paid or expired since it was listed? Stripe has no error code for
         // that, so look.
@@ -71,7 +69,7 @@ async function closeCheckout(stripe: Stripe, sessionId: string) {
         const session = await stripe.checkout.sessions.retrieve(
             sessionId,
             {},
-            QUICK,
+            QUICK_STRIPE_CALL,
         );
         if (session.status === "open") throw error;
     }
@@ -106,7 +104,7 @@ async function closeCheckoutsAndList(
         readAll(
             stripe.checkout.sessions.list(
                 { customer, status: "open", limit: 100 },
-                QUICK,
+                QUICK_STRIPE_CALL,
             ),
         ),
     );
@@ -120,7 +118,7 @@ async function closeCheckoutsAndList(
         readAll(
             stripe.subscriptions.list(
                 { customer, status: "all", limit: 100 },
-                QUICK,
+                QUICK_STRIPE_CALL,
             ),
         ),
     );
@@ -206,7 +204,7 @@ export async function cancelWorkspaceBilling(
         // leave a subscription beside the customer of the other.
         if (storedId && !found.some(({ id }) => id === storedId)) {
             const stored = await unlessMissing(
-                stripe.subscriptions.retrieve(storedId, {}, QUICK),
+                stripe.subscriptions.retrieve(storedId, {}, QUICK_STRIPE_CALL),
             );
             if (stored) {
                 found.push(stored);

@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import { PaddockButton } from "@/components/paddock/paddock-button";
+import { settleAction } from "@/features/pwa/lib/action-failure";
 import {
     deleteWorkspaceAction,
     type DeleteWorkspaceResult,
@@ -47,8 +48,8 @@ export function DeleteWorkspaceButton({
     const questionId = useId();
     const planNoteId = useId();
 
-    // `isPending`: the buttons are disabled while deleting, which drops focus;
-    // if deleting fails it belongs back in the question.
+    // `isPending`: the focus stays on the pressed button while deleting; if
+    // that fails it goes back to the harmless choice.
     useEffect(() => {
         if (confirming && !isPending) {
             cancelRef.current?.focus();
@@ -69,9 +70,19 @@ export function DeleteWorkspaceButton({
 
     const handleDelete = () => {
         startTransition(async () => {
-            const result = await deleteWorkspaceAction(
-                workspaceId,
-                planUnknown,
+            const result = await settleAction(
+                deleteWorkspaceAction(workspaceId, planUnknown),
+                {
+                    name: "[workspace] delete",
+                    outcome: "nothing was deleted",
+                    // The server cancels the plan first, which can take a
+                    // while, and may stop between that and the deletion.
+                    check: `Wait a minute, then reload the page. If the workspace no longer opens, it was deleted.${
+                        paidPlanName
+                            ? ` If it is still there, look at its plan in Billing: the ${paidPlanName} plan may already have ended.`
+                            : ""
+                    }`,
+                },
             );
             setFailure(result?.error ? result : null);
         });
@@ -127,7 +138,7 @@ export function DeleteWorkspaceButton({
                     voice="plain"
                     size="sm"
                     onClick={handleDelete}
-                    disabled={isPending}
+                    pending={isPending}
                 >
                     {isPending
                         ? "Deleting..."
@@ -141,7 +152,7 @@ export function DeleteWorkspaceButton({
                     voice="plain"
                     size="sm"
                     onClick={handleCancel}
-                    disabled={isPending}
+                    pending={isPending}
                 >
                     Cancel
                 </PaddockButton>

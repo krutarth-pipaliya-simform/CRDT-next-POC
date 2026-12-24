@@ -1,6 +1,15 @@
 import type { Subscription } from "@prisma/client";
 import type Stripe from "stripe";
 
+/**
+ * For calls someone is waiting on: the SDK's defaults can take minutes. Its
+ * own retry repeats the idempotency key, so a change is not applied twice.
+ */
+export const QUICK_STRIPE_CALL: Stripe.RequestOptions = {
+    timeout: 10_000,
+    maxNetworkRetries: 1,
+};
+
 type StoredSubscription = Pick<
     Subscription,
     "plan" | "status" | "stripeSubscriptionId"
