@@ -10,6 +10,7 @@ import {
     resumeSavingPages,
 } from "@/features/pwa/lib/saved-pages";
 import { unsubscribeOnSignOut } from "@/features/push/lib/unsubscribe-on-sign-out";
+import { reportCallFailure } from "@/lib/report-error";
 
 export interface LogoutFormProps {
     /** The sign-in this page was rendered for (`session.sessionId`). */
@@ -29,6 +30,7 @@ async function signOutHere(sessionId: string | null): Promise<void> {
     } catch (error) {
         // The action's redirect to /login arrives as an error to pass on.
         unstable_rethrow(error);
+        reportCallFailure("[auth] logout call failed", error);
         await resumeSavingPages();
         toast.error("You are still signed in", {
             description:

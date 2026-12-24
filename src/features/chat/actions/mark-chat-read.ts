@@ -5,6 +5,7 @@ import { Prisma } from "@prisma/client";
 import { auth } from "@/features/auth/lib/auth";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
+import { reportError } from "@/lib/report-error";
 import { markChatReadSchema } from "@/schemas/chat";
 
 import { toChatAuthor } from "../lib/message-select";
@@ -123,7 +124,11 @@ export async function markChatReadAction(
             },
         };
     } catch (error) {
-        console.error("[Chat] Failed to record read cursor:", error);
+        // Every open chat retries this.
+        reportError("[chat] read cursor failed", error, {
+            workspaceId,
+            throttleKey: "chat-read-cursor",
+        });
         return { success: false, error: "Failed to record read receipt" };
     }
 }

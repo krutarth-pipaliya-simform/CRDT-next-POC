@@ -1,4 +1,5 @@
 import { takeLiveSlot } from "@/lib/live-slots";
+import { reportError } from "@/lib/report-error";
 import { readyFrameSchema, revokedFrameSchema } from "@/schemas/live";
 
 /**
@@ -181,7 +182,14 @@ export function createLiveStream() {
             }
         } catch (error) {
             // What the page shows can no longer be trusted.
-            console.error(`[Live] Unusable "${name}" frame:`, error);
+            // A JSON error quotes the frame, which can be someone's text.
+            reportError(
+                `[live] unusable "${name}" frame`,
+                error instanceof SyntaxError
+                    ? new Error("The frame is not JSON")
+                    : error,
+                { throttleKey: `live:${name}` },
+            );
             if (source === current) fail();
             return;
         }

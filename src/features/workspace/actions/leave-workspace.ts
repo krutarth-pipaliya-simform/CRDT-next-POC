@@ -14,6 +14,7 @@ import {
 } from "@/features/workspace/lib/serialization-conflict";
 import { boardBus } from "@/lib/board-bus";
 import { db } from "@/lib/db";
+import { reportError } from "@/lib/report-error";
 import { leaveWorkspaceSchema } from "@/schemas/workspace";
 
 const OUTCOME_ERRORS = {
@@ -137,7 +138,8 @@ export async function leaveWorkspaceAction(
         revalidatePath("/dashboard", "layout");
 
         return { success: true };
-    } catch {
+    } catch (error) {
+        reportError("[workspace] leave failed", error, { workspaceId });
         return { error: "Failed to leave workspace. Please try again." };
     }
 }

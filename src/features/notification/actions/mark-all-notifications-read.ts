@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
 import { db } from "@/lib/db";
+import { reportError } from "@/lib/report-error";
 import { markAllNotificationsReadSchema } from "@/schemas/notification";
 
 export type MarkAllNotificationsReadResult =
@@ -54,7 +55,8 @@ export async function markAllNotificationsReadAction(
         }
 
         return { success: true, data: { unreadCount } };
-    } catch {
+    } catch (error) {
+        reportError("[notification] mark all read failed", error);
         return {
             success: false,
             error: "Failed to mark notifications as read",

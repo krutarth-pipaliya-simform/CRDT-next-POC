@@ -1,6 +1,7 @@
 import fs from "fs/promises";
 import path from "path";
 
+import { reportError } from "@/lib/report-error";
 import {
     deleteUpload,
     deleteUploadFolder,
@@ -11,6 +12,10 @@ import {
 } from "@/lib/upload-storage";
 
 jest.mock("fs/promises");
+jest.mock("@/lib/report-error", () => ({ reportError: jest.fn() }));
+
+const missing = Object.assign(new Error("gone"), { code: "ENOENT" });
+const refused = Object.assign(new Error("refused"), { code: "EACCES" });
 
 const mockFs = jest.mocked(fs);
 const ROOT = path.join(process.cwd(), "storage", "uploads");
@@ -72,9 +77,24 @@ describe("readUpload", () => {
     });
 
     it("returns null for a missing file or unsafe path", async () => {
-        mockFs.readFile.mockRejectedValue(new Error("ENOENT"));
+        mockFs.readFile.mockRejectedValue(missing);
         await expect(readUpload(["a", "b.txt"])).resolves.toBeNull();
         await expect(readUpload(["..", "x"])).resolves.toBeNull();
+        expect(reportError).not.toHaveBeenCalled();
+    });
+
+    it("treats a name too long to exist as missing", async () => {
+        mockFs.readFile.mockRejectedValue(
+            Object.assign(new Error("long"), { code: "ENAMETOOLONG" }),
+        );
+        await expect(readUpload(["a", "b.txt"])).resolves.toBeNull();
+        expect(reportError).not.toHaveBeenCalled();
+    });
+
+    it("reports a file that exists but cannot be read", async () => {
+        mockFs.readFile.mockRejectedValue(refused);
+        await expect(readUpload(["a", "b.txt"])).resolves.toBeNull();
+        expect(reportError).toHaveBeenCalledTimes(1);
     });
 });
 
@@ -93,15 +113,19 @@ describe("deleteUpload", () => {
         expect(mockFs.unlink).not.toHaveBeenCalled();
     });
 
-    it("logs, but does not throw, when unlinking fails", async () => {
-        const spy = jest.spyOn(console, "error").mockImplementation(() => {});
-        mockFs.unlink.mockRejectedValue(new Error("EPERM"));
+    it("reports, but does not throw, when unlinking fails", async () => {
+        mockFs.unlink.mockRejectedValue(refused);
 
         await expect(
             deleteUpload(`${UPLOAD_URL_PREFIX}a/b.png`),
         ).resolves.toBeUndefined();
-        expect(spy).toHaveBeenCalled();
-        spy.mockRestore();
+        expect(reportError).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not report a file that is already gone", async () => {
+        mockFs.unlink.mockRejectedValue(missing);
+        await deleteUpload(`${UPLOAD_URL_PREFIX}a/b.png`);
+        expect(reportError).not.toHaveBeenCalled();
     });
 });
 
@@ -124,15 +148,12 @@ describe("deleteUploadFolder", () => {
         expect(mockFs.rm).not.toHaveBeenCalled();
     });
 
-    it("logs, but does not throw, when removal fails", async () => {
+    it("reports, but does not throw, when removal fails", async () => {
         mockFs.rm.mockRejectedValue(new Error("EACCES"));
-        const error = jest.spyOn(console, "error").mockImplementation(() => {});
 
         await expect(
             deleteUploadFolder(["chat", "w1"]),
         ).resolves.toBeUndefined();
-        expect(error).toHaveBeenCalled();
-
-        error.mockRestore();
+        expect(reportError).toHaveBeenCalledTimes(1);
     });
 });

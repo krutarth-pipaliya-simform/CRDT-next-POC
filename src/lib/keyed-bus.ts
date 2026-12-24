@@ -1,3 +1,5 @@
+import { reportError } from "@/lib/report-error";
+
 import "server-only";
 
 export type KeyedListener<T> = (payload: T) => void;
@@ -12,7 +14,7 @@ export type KeyedListener<T> = (payload: T) => void;
 export class KeyedBus<T> {
     private readonly listeners = new Map<string, Set<KeyedListener<T>>>();
 
-    /** @param label Prefixes the log line when a listener throws. */
+    /** @param label Names the bus in the report when a listener throws. */
     constructor(private readonly label: string) {}
 
     subscribe(key: string, listener: KeyedListener<T>): () => void {
@@ -45,10 +47,10 @@ export class KeyedBus<T> {
             try {
                 listener(payload);
             } catch (error) {
-                console.error(
-                    `[${this.label}] Listener threw while dispatching:`,
-                    error,
-                );
+                // One event per bus: a broken listener throws on every message.
+                reportError(`[${this.label}] listener threw`, error, {
+                    throttleKey: `bus:${this.label}`,
+                });
             }
         });
     }

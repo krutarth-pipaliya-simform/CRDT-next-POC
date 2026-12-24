@@ -7,6 +7,7 @@ import * as Y from "yjs";
 
 import { startTicketRenewal } from "@/features/collab/lib/ticket-renewal";
 import { collabRooms, type CollabTicket } from "@/lib/collab-rooms";
+import { reportError } from "@/lib/report-error";
 import type { PresenceState, UserStatusValue } from "@/schemas/presence";
 
 import {
@@ -117,7 +118,9 @@ export function useWorkspacePresence({
                 { connect: false, params: { token: firstTicket.token } },
             );
         } catch (error) {
-            console.warn("[Presence] Failed to open the presence room:", error);
+            reportError("[presence] live room failed", error, {
+                throttleKey: "presence-room",
+            });
             doc.destroy();
             return;
         }

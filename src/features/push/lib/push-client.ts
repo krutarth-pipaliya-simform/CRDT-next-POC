@@ -1,3 +1,5 @@
+import { reportCallFailure } from "@/lib/report-error";
+
 import {
     checkPushSubscriptionAction,
     subscribeToPushAction,
@@ -11,6 +13,21 @@ const LOCK_NAME = "push-subscription";
 const ROTATION_CACHE = "push-state";
 const ROTATION_KEY = "/push-rotation";
 const ROTATION_TIMEOUT_MS = 10_000;
+
+/** The server or the browser's push service could not be used right now. */
+class PushUnavailableError extends Error {}
+
+/** How browsers name a refusal, an unreachable push service and a timeout. */
+const EXPECTED_FAILURES = ["NotAllowedError", "AbortError", "TimeoutError"];
+
+/** Reports a failure of the calls below, unless it is one users run into. */
+export function reportPushFailure(label: string, error: unknown): void {
+    const isExpected =
+        error instanceof PushUnavailableError ||
+        (error instanceof DOMException &&
+            EXPECTED_FAILURES.includes(error.name));
+    if (!isExpected) reportCallFailure(label, error);
+}
 
 let chain: Promise<unknown> = Promise.resolve();
 
@@ -93,7 +110,8 @@ async function finishRotation(
         signal: AbortSignal.timeout(ROTATION_TIMEOUT_MS),
     });
     // Kept for next time: the server has not decided.
-    if (response.status >= 500) throw new Error("Push rotation failed");
+    if (response.status >= 500)
+        throw new PushUnavailableError("Push rotation failed");
     await cache.delete(ROTATION_KEY);
     return response.status === 204;
 }
@@ -112,7 +130,8 @@ async function reconcile(): Promise<boolean> {
     const result = await checkPushSubscriptionAction({
         endpoint: subscription.endpoint,
     });
-    if (!result.success) throw new Error("Push subscription check failed");
+    if (!result.success)
+        throw new PushUnavailableError("Push subscription check failed");
     if (result.data.owned) return true;
     if (await finishRotation(subscription)) return true;
 
@@ -185,7 +204,7 @@ async function readyRegistration(): Promise<ServiceWorkerRegistration> {
         // `ready` never settles when no worker was registered.
         WORKER_TIMEOUT_MS,
     );
-    if (!registration) throw new Error("No service worker");
+    if (!registration) throw new PushUnavailableError("No service worker");
     return registration;
 }
 
@@ -226,10 +245,13 @@ async function subscribe(
         // toJSON() also has expirationTime; the plain copy is what an action
         // can receive.
         JSON.parse(JSON.stringify(subscription)),
-    ).catch(() => ({
-        success: false as const,
-        error: "Notifications could not be turned on. Check your connection and try again.",
-    }));
+    ).catch((error: unknown) => {
+        reportCallFailure("[push] subscribe call failed", error);
+        return {
+            success: false as const,
+            error: "Notifications could not be turned on. Check your connection and try again.",
+        };
+    });
     // Never leave the browser subscribed while the server does not know it.
     if (!saved.success) await subscription.unsubscribe();
     return saved;

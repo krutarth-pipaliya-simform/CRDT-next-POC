@@ -3,9 +3,11 @@ import { Prisma } from "@prisma/client";
 import { sendMessageAction } from "@/features/chat/actions/send-message";
 import { notify } from "@/features/notification/lib/notify";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
+import { reportError } from "@/lib/report-error";
 import { signInAs } from "@/test/mock-auth";
 import { db, resetDb } from "@/test/mock-db";
 
+jest.mock("@/lib/report-error", () => ({ reportError: jest.fn() }));
 jest.mock("@/lib/db", () => jest.requireActual("@/test/mock-db"));
 jest.mock("@/features/auth/lib/auth", () =>
     jest.requireActual("@/test/mock-auth"),
@@ -44,9 +46,7 @@ beforeEach(() => {
     db.workspaceMember.findMany.mockResolvedValue([
         { userId: "u2", user: { name: "Ben", email: null } },
     ]);
-    jest.spyOn(console, "error").mockImplementation();
 });
-afterEach(() => jest.restoreAllMocks());
 
 it("posts nothing for a page someone else opened", async () => {
     signInAs("ben");
@@ -83,6 +83,7 @@ describe("sendMessageAction with a repeated messageId", () => {
             authorId: "u1",
         });
         expect(notify).not.toHaveBeenCalled();
+        expect(reportError).not.toHaveBeenCalled();
     });
 
     it("fails when the id belongs to someone else's message", async () => {
@@ -91,6 +92,16 @@ describe("sendMessageAction with a repeated messageId", () => {
         await expect(sendMessageAction(input)).resolves.toMatchObject({
             success: false,
         });
+        expect(reportError).not.toHaveBeenCalled();
+    });
+
+    it("reports once when the stored message cannot be read back", async () => {
+        db.message.create.mockRejectedValue(duplicate);
+        db.message.findFirst.mockRejectedValue(new Error("db down"));
+        await expect(sendMessageAction(input)).resolves.toMatchObject({
+            success: false,
+        });
+        expect(reportError).toHaveBeenCalledTimes(1);
     });
 
     it("fails on any other database error without looking for a duplicate", async () => {
@@ -99,5 +110,6 @@ describe("sendMessageAction with a repeated messageId", () => {
             success: false,
         });
         expect(db.message.findFirst).not.toHaveBeenCalled();
+        expect(reportError).toHaveBeenCalledTimes(1);
     });
 });

@@ -7,6 +7,7 @@ import { recordActivity } from "@/features/activity/lib/record-activity";
 import { notify } from "@/features/notification/lib/notify";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
+import { reportError } from "@/lib/report-error";
 import { createDocumentSchema } from "@/schemas/document";
 import type { DocumentItem } from "../types";
 
@@ -78,7 +79,8 @@ export async function createDocumentAction(
 
         revalidatePath(`/${workspaceId}/documents`);
         return { success: true, data: document };
-    } catch {
+    } catch (error) {
+        reportError("[document] create failed", error, { workspaceId });
         return { success: false, error: "Failed to create document" };
     }
 }

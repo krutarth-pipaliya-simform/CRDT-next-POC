@@ -270,10 +270,17 @@ export async function POST(request: Request): Promise<Response> {
         }
     } catch (error) {
         reportError(`[stripe-webhook] ${event.type} failed`, error);
-        // Release the claim so Stripe's retry can reprocess this event.
+        // Release the claim so Stripe's retry can reprocess this event. If that
+        // fails too, the retry counts as a duplicate and the event is lost.
         await db.stripeWebhookEvent
             .delete({ where: { id: event.id } })
-            .catch(() => undefined);
+            .catch((releaseError: unknown) =>
+                reportError(
+                    "[stripe-webhook] could not release event",
+                    releaseError,
+                    { extra: { eventId: event.id } },
+                ),
+            );
         return new Response("Webhook handler failed", { status: 500 });
     }
 

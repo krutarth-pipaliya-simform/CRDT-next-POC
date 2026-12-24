@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 
 import { PaddockSelect } from "@/components/paddock/paddock-field";
 import { updateMemberRoleAction } from "@/features/workspace/actions/update-member-role";
+import { reportCallFailure } from "@/lib/report-error";
 import { WORKSPACE_ROLE_LABELS, type WorkspaceRole } from "@/schemas/workspace";
 
 const ROLE_OPTIONS = (["ADMIN", "MEMBER", "GUEST"] as const).map((role) => ({
@@ -48,7 +49,8 @@ export function MemberRoleSelect({
                     setValue(previous);
                     setError(result.error);
                 }
-            } catch {
+            } catch (error) {
+                reportCallFailure("[workspace] role call failed", error);
                 setValue(previous);
                 setError("Could not reach the server. Try again.");
             }

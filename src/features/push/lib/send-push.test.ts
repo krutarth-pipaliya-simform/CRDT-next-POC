@@ -1,6 +1,6 @@
 import { createECDH, createPublicKey, randomBytes, verify } from "node:crypto";
 
-import { suppressTracing } from "@sentry/nextjs";
+import { captureException, suppressTracing } from "@sentry/nextjs";
 import { after } from "next/server";
 import { sendNotification } from "web-push";
 
@@ -15,6 +15,7 @@ import { db, resetDb } from "@/test/mock-db";
 jest.mock("@/lib/db", () => jest.requireActual("@/test/mock-db"));
 jest.mock("next/server", () => ({ after: jest.fn() }));
 jest.mock("@sentry/nextjs", () => ({
+    captureException: jest.fn(),
     suppressTracing: jest.fn((run: () => unknown) => run()),
 }));
 // No network here; the last test checks the arguments with the real library.
@@ -174,6 +175,11 @@ describe("deliverPush", () => {
         expect(
             JSON.stringify(jest.mocked(console.error).mock.calls),
         ).not.toContain("googleapis");
+        // The 503 and the timeout; a browser that is gone is expected.
+        expect(captureException).toHaveBeenCalledTimes(2);
+        expect(
+            String(jest.mocked(captureException).mock.calls[0]?.[0]),
+        ).toContain("503");
     });
 
     it("gives up on a send that never settles, and finishes the batch", async () => {

@@ -14,6 +14,7 @@ import {
     getPushSupport,
     hasOutdatedKey,
     reconcilePushSubscription,
+    reportPushFailure,
 } from "../lib/push-client";
 
 type PushState =
@@ -70,7 +71,8 @@ export function PushSettings({ publicKey }: PushSettingsProps) {
             .then((next) => {
                 if (active) setState(next);
             })
-            .catch(() => {
+            .catch((error: unknown) => {
+                reportPushFailure("[push] checking this device failed", error);
                 if (!active) return;
                 setState("off");
                 setError(
@@ -99,7 +101,8 @@ export function PushSettings({ publicKey }: PushSettingsProps) {
             const result = await enablePush(key);
             if (result.success) setState("on");
             else setError(result.error);
-        } catch {
+        } catch (error) {
+            reportPushFailure("[push] turning on failed", error);
             setError(
                 "Notifications could not be turned on. Reload the page and try again.",
             );
@@ -114,7 +117,8 @@ export function PushSettings({ publicKey }: PushSettingsProps) {
         try {
             await disablePush();
             setState("off");
-        } catch {
+        } catch (error) {
+            reportPushFailure("[push] turning off failed", error);
             setError("Notifications could not be turned off. Try again.");
         } finally {
             setBusy(false);

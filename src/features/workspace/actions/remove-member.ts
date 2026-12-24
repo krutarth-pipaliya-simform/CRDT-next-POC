@@ -15,6 +15,7 @@ import {
     isSerializationConflict,
 } from "@/features/workspace/lib/serialization-conflict";
 import { db } from "@/lib/db";
+import { reportError } from "@/lib/report-error";
 
 export async function removeMemberAction(
     workspaceId: string,
@@ -86,6 +87,9 @@ export async function removeMemberAction(
         if (isSerializationConflict(error)) {
             return { error: CONFLICT_ERROR };
         }
+        reportError("[workspace] remove member failed", error, {
+            workspaceId,
+        });
         return { error: "Failed to remove member" };
     }
 }
