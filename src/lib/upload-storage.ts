@@ -1,6 +1,8 @@
 import fs from "fs/promises";
 import path from "path";
 
+import { reportError } from "@/lib/report-error";
+
 import "server-only";
 
 /**
@@ -29,6 +31,20 @@ export function resolveUploadPath(segments: string[]): string | null {
     return resolved.startsWith(UPLOAD_ROOT + path.sep) ? resolved : null;
 }
 
+/**
+ * Whether there is simply nothing at that path. Nothing can be stored under a
+ * name that is too long, and anyone can ask for one.
+ */
+function isMissingFile(error: unknown): boolean {
+    return (
+        error instanceof Error &&
+        "code" in error &&
+        (error.code === "ENOENT" ||
+            error.code === "ENOTDIR" ||
+            error.code === "ENAMETOOLONG")
+    );
+}
+
 /** Writes a file and returns the URL it is served from. */
 export async function saveUpload(
     segments: string[],
@@ -45,7 +61,7 @@ export async function saveUpload(
     return `${UPLOAD_URL_PREFIX}${segments.join("/")}`;
 }
 
-/** Reads a stored file, or `null` when it does not exist. */
+/** Reads a stored file, or `null` when it does not exist or cannot be read. */
 export async function readUpload(segments: string[]): Promise<Buffer | null> {
     const filePath = resolveUploadPath(segments);
     if (!filePath) return null;
@@ -54,14 +70,20 @@ export async function readUpload(segments: string[]): Promise<Buffer | null> {
         // The path is only known at runtime. Without the comment Turbopack
         // traces the whole project into the standalone output.
         return await fs.readFile(/* turbopackIgnore: true */ filePath);
-    } catch {
+    } catch (error) {
+        if (!isMissingFile(error)) {
+            // One event for a broken disk, not one per image on a page.
+            reportError("[uploads] read failed", error, {
+                throttleKey: "uploads-read",
+            });
+        }
         return null;
     }
 }
 
 /**
  * Deletes a stored file by its URL. External URLs (OAuth avatars) and missing
- * files are ignored; a failure is logged, never thrown.
+ * files are ignored; a failure is reported, never thrown.
  */
 export async function deleteUpload(url: string | null): Promise<void> {
     if (!url || !url.startsWith(UPLOAD_URL_PREFIX)) return;
@@ -74,13 +96,14 @@ export async function deleteUpload(url: string | null): Promise<void> {
     try {
         await fs.unlink(filePath);
     } catch (error) {
-        console.error("[Upload storage] Failed to delete", url, error);
+        if (isMissingFile(error)) return;
+        reportError("[uploads] delete failed", error);
     }
 }
 
 /**
  * Deletes a whole upload folder, such as one workspace's chat files. Unsafe
- * or missing folders are ignored; a failure is logged, never thrown.
+ * or missing folders are ignored; a failure is reported, never thrown.
  */
 export async function deleteUploadFolder(segments: string[]): Promise<void> {
     const folderPath = resolveUploadPath(segments);
@@ -89,10 +112,6 @@ export async function deleteUploadFolder(segments: string[]): Promise<void> {
     try {
         await fs.rm(folderPath, { recursive: true, force: true });
     } catch (error) {
-        console.error(
-            "[Upload storage] Failed to delete folder",
-            segments.join("/"),
-            error,
-        );
+        reportError("[uploads] folder delete failed", error);
     }
 }

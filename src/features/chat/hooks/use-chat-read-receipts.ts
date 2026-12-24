@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type * as Y from "yjs";
 
 import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
+import { reportCallFailure } from "@/lib/report-error";
 import { chatReadReceiptSchema } from "@/schemas/chat";
 
 import { markChatReadAction } from "../actions/mark-chat-read";
@@ -122,10 +123,14 @@ export function useChatReadReceipts({
                 workspaceId,
                 userId: currentUserId,
                 messageId,
-            }).catch((error: unknown) => ({
-                success: false as const,
-                error: error instanceof Error ? error.message : String(error),
-            }));
+            }).catch((error: unknown) => {
+                reportCallFailure("[chat] read receipt call failed", error);
+                return {
+                    success: false as const,
+                    error:
+                        error instanceof Error ? error.message : String(error),
+                };
+            });
             if (!result.success) {
                 console.warn("[Chat] Read receipt not recorded:", result.error);
                 // Let the request effect ask again for this message.

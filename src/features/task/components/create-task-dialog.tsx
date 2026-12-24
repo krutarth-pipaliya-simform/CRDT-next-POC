@@ -13,7 +13,8 @@ import {
     PaddockSelect,
     PaddockTextarea,
 } from "@/components/paddock/paddock-field";
-import { isNetworkError } from "@/features/pwa/lib/action-failure";
+import { isNetworkError } from "@/lib/network-error";
+import { reportCallFailure } from "@/lib/report-error";
 import { queueTask } from "@/features/pwa/lib/outbox";
 import {
     canQueueOffline,
@@ -71,7 +72,7 @@ async function submitTask(
         } catch (error) {
             unstable_rethrow(error);
             if (!isNetworkError(error)) {
-                console.error("[task] create failed", error);
+                reportCallFailure("[task] create call failed", error);
                 return {
                     status: "error",
                     error: "The task could not be created because of a server problem. Try again in a moment.",

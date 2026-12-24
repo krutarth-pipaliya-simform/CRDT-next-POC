@@ -13,6 +13,11 @@ export interface PublicScreenProps {
     align?: "center" | "start";
     /** Decorative layer drawn behind the content, e.g. the outlined 403. */
     decoration?: ReactNode;
+    /**
+     * Makes the wordmark a full page load. For an error screen: a client
+     * navigation to the page that failed is no navigation, and keeps it up.
+     */
+    reloadsHome?: boolean;
 }
 
 /**
@@ -25,7 +30,10 @@ export function PublicScreen({
     surface = "paper",
     align = "center",
     decoration,
+    reloadsHome = false,
 }: PublicScreenProps) {
+    const HomeLink = reloadsHome ? "a" : Link;
+
     return (
         <div
             className={cn(
@@ -37,13 +45,13 @@ export function PublicScreen({
             {decoration}
 
             <header className="relative px-4 py-7 sm:px-8">
-                <Link
+                <HomeLink
                     href="/"
                     aria-label="Converge home"
                     className="block w-fit no-underline"
                 >
                     <Wordmark surface={surface} />
-                </Link>
+                </HomeLink>
             </header>
 
             <main

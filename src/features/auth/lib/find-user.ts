@@ -13,6 +13,7 @@ const ACCOUNT_FIELDS = {
     email: true,
     emailVerified: true,
     image: true,
+    sessionVersion: true,
 } satisfies Prisma.UserSelect;
 
 export type AccountByEmail = Prisma.UserGetPayload<{

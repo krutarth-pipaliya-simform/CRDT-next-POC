@@ -71,7 +71,11 @@ export async function saveDocumentAction(
                         reportError(
                             "Document save error:",
                             new Error("Stored document state is unreadable"),
-                            { workspaceId, extra: { documentId: id } },
+                            {
+                                workspaceId,
+                                extra: { documentId: id },
+                                throttleKey: `document-unreadable:${id}`,
+                            },
                         );
                     }
                     return {
@@ -105,7 +109,11 @@ export async function saveDocumentAction(
             }
         );
     } catch (error) {
-        reportError("Document save error:", error, { workspaceId });
+        // The editor tries again every few seconds.
+        reportError("Document save error:", error, {
+            workspaceId,
+            throttleKey: `document-save:${id}`,
+        });
         return {
             success: false,
             code: "failed",

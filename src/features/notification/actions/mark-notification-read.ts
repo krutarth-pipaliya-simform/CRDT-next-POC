@@ -2,6 +2,7 @@
 
 import { auth } from "@/features/auth/lib/auth";
 import { db } from "@/lib/db";
+import { reportError } from "@/lib/report-error";
 import { markNotificationReadSchema } from "@/schemas/notification";
 
 export type MarkNotificationReadResult =
@@ -48,7 +49,8 @@ export async function markNotificationReadAction(
         });
 
         return { success: true, data: { unreadCount } };
-    } catch {
+    } catch (error) {
+        reportError("[notification] mark read failed", error);
         return { success: false, error: "Failed to mark notification as read" };
     }
 }

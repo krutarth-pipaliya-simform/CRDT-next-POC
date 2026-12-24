@@ -11,6 +11,7 @@ import { hasInvitedAccess } from "@/features/workspace/lib/invited-access";
 import { boardBus } from "@/lib/board-bus";
 import { db } from "@/lib/db";
 import { personLabel } from "@/lib/person-label";
+import { reportError } from "@/lib/report-error";
 import {
     grantsMoreAccess,
     INVITABLE_ROLES,
@@ -245,7 +246,8 @@ export async function joinWorkspaceAction(token: string) {
 
         revalidatePath(`/${workspaceId}`, "layout");
         revalidatePath("/dashboard", "layout");
-    } catch {
+    } catch (error) {
+        reportError("[workspace] join failed", error);
         return { error: "Failed to join workspace" };
     }
 

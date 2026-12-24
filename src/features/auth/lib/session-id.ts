@@ -5,10 +5,15 @@ import type { JWT } from "next-auth/jwt";
  * for the same person, because the service worker ties the pages it saves to
  * it: two sign-ins sharing an id would share those pages (FR-22).
  */
-export function startSession(token: JWT, userId: string): JWT {
+export function startSession(
+    token: JWT,
+    userId: string,
+    sessionVersion = 0,
+): JWT {
     return {
         ...token,
         id: userId,
+        sessionVersion,
         userCheckedAt: Date.now(),
         sessionId: crypto.randomUUID(),
     };

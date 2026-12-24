@@ -1,8 +1,9 @@
 # CI/CD, Docker and Sonar
 
-Covers PRD section 13 (FR-24, SonarQube) and section 15 (CI/CD). Status: the
-workflows and images were written and statically checked, but **never executed
-on GitHub or in Docker** (see "What has and has not been verified").
+Covers PRD section 13 (FR-24, SonarQube) and section 15 (CI/CD). Status: **CI
+runs on GitHub** for every pull request and push to `develop` and `main`. **CD
+has not run yet**, because `cd.yml` is not on `main` (see "What has and has not
+been verified").
 
 ## Pipeline
 
@@ -16,7 +17,8 @@ feature/* ──PR──▶ develop ──PR──▶ main
    │ type-check    │ type-check   │ (cached)   │ migrate deploy+diff │
    │ unit tests +  │ tsc build    │            │ playwright (CI=true)│
    │ coverage ─────┼──────────────┼────────────┼─ report on failure  │
-   └──────┬────────┘              │            │                     │
+   └──────┬────────┴──────────────┴────────────┴─────────────────────┘
+          │        docker: app, tools, collab images in parallel (not pushed)
           ▼ coverage artifact
         sonar  (skipped cleanly without SONAR_TOKEN / on fork PRs)
           scan + quality gate wait
@@ -55,6 +57,20 @@ Workflow `GITHUB_TOKEN` pushes to GHCR; no PAT is needed for that.
 
 CI-only values (`DATABASE_URL`, `DIRECT_URL`, `AUTH_SECRET`, `CI`,
 `AUTH_TRUST_HOST`) are non-secret placeholders in `ci.yml`.
+
+## Docker images in CI
+
+The `docker` job builds the three images `cd.yml` ships (`app`, `tools`,
+`collab`) in parallel, with the same contexts, targets and build-arg names, and
+pushes nothing. It uses no secrets: the build args are placeholders, and without
+a `SENTRY_AUTH_TOKEN` the source-map upload is skipped. When you change how
+`cd.yml` builds an image, change this job too.
+
+Layers are cached in the GitHub Actions cache, under the scopes CD uses. Only
+pushes to `develop` and `main` write it; pull requests read what their base
+branch or `main` saved, so the first run after `package-lock.json` changes
+installs everything again. `next build` runs every time, because any source
+change invalidates its layer.
 
 ## E2E in CI
 
@@ -100,6 +116,9 @@ It covers code smells, security hotspots/vulnerabilities and coverage.
   `prisma migrate deploy`. A database created earlier with `prisma db push`
   already has the tables, so `migrate deploy` stops with P3005 until it is
   baselined once (see below).
+- **First deploy with `User.sessionVersion`**: while the old and new app
+  versions run together, a password changed on the old one does not end other
+  sessions, and someone who logs in there may be asked to log in again.
 - **Migrations connect through `DIRECT_URL`** when it is set, else
   `DATABASE_URL` (`prisma.config.ts`). Set it when `DATABASE_URL` is a
   transaction pooler such as PgBouncer. Compose only sets `DATABASE_URL`.
@@ -195,7 +214,9 @@ docker compose up --build   # app :3000, collab :1234, postgres internal
 ```
 
 Optional compose variables: `APP_PORT`, `COLLAB_PORT`, `POSTGRES_*`,
-`NEXT_PUBLIC_COLLAB_WS_URL`, `COLLAB_CORS_ORIGIN` (restrict it in production).
+`NEXT_PUBLIC_COLLAB_WS_URL`, `COLLAB_CORS_ORIGIN` (restrict it in production),
+`COLLAB_SENTRY_DSN` (error monitoring of the collab server, read at runtime from
+the host's `.env`, so CD needs no variable for it).
 
 ### Deploy host prerequisites
 
@@ -208,22 +229,26 @@ of ports 3000 and 1234 (the browser needs `wss://`). The deploy job copies
 ## Recommended branch protection
 
 For `develop` and `main`: require PRs, require status checks `Lint, type-check,
-unit tests`, `Collab server build`, `Next.js build`, `Playwright e2e` (and
+unit tests`, `Collab server build`, `Next.js build`, `Docker image (app)`,
+`Docker image (tools)`, `Docker image (collab)`, `Playwright e2e` (and
 `Sonar analysis` once configured), require branches up to date, block force
 pushes. `main`: also require a review and restrict who can push.
 
 ## What has and has not been verified
 
-Verified locally: `next build` with `output: "standalone"`; the standalone
-`server.js` serves pages on a custom port with `.next/static` copied; the collab
-server builds and starts from `dist/`; workflow YAML parses and passes
-`action-validator` schema checks; type-check and eslint pass.
+Verified on GitHub: CI runs on pull requests and on pushes to `develop`; lint,
+type-check, unit tests with coverage, both builds and the e2e run pass there.
+The `sonar` job finishes in seconds because no `SONAR_TOKEN` is set, so nothing
+is analysed yet.
 
-Not verified: any Docker build or run (no Docker available), any workflow
-execution on GitHub (including expression evaluation, caches, GHCR push, SSH
-deploy), a real Sonar scan, and `npm run test:coverage` (provided by a parallel
-Jest change). Action versions were chosen without checking each release tag;
-confirm them (Dependabot for `github-actions` is a good idea).
+Verified locally: all three images build with Docker; `ci.yml` and `cd.yml`
+pass `actionlint`; `next build` with `output: "standalone"`, whose `server.js`
+serves pages on a custom port with `.next/static` copied.
+
+Not verified: the `docker` job and its layer cache until the first pull request
+that has it; anything in `cd.yml` (GHCR push, SSH deploy), because GitHub starts
+a `workflow_run` workflow only from the default branch and `cd.yml` is not on
+`main` yet; a running container stack (`docker compose up`); a real Sonar scan.
 
 ## How CD is gated
 

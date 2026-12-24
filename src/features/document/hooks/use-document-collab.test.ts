@@ -1,6 +1,7 @@
 /**
  * @jest-environment jsdom
  */
+import { captureException } from "@sentry/nextjs";
 import { act, renderHook } from "@testing-library/react";
 import {
     Awareness,
@@ -15,6 +16,7 @@ import { saveDocumentAction } from "../actions/save-document";
 import { readDocumentTitle, writeDocumentTitle } from "../lib/document-title";
 import { useDocumentCollab } from "./use-document-collab";
 
+jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("../actions/save-document", () => ({
     saveDocumentAction: jest.fn(),
 }));
@@ -199,6 +201,7 @@ describe("useDocumentCollab saving", () => {
         await wait(11_000);
         expect(mockSave).toHaveBeenCalled();
         expect(hook.current.saveState).toBe("offline");
+        expect(captureException).not.toHaveBeenCalled();
 
         mockSave.mockReset().mockResolvedValue(SAVED);
         act(() => FakeProvider.last.open());
@@ -224,9 +227,14 @@ describe("useDocumentCollab saving", () => {
         jest.spyOn(console, "error").mockImplementation(() => {});
         const hook = render();
         await connect();
-        mockSave.mockRejectedValueOnce(new Error("boom"));
+        mockSave
+            .mockRejectedValueOnce(new Error("boom"))
+            .mockRejectedValueOnce(new Error("boom"));
         type(hook, "x");
         await wait(5000);
+        await wait(5000);
+        expect(mockSave).toHaveBeenCalledTimes(2);
+        expect(captureException).toHaveBeenCalledTimes(1);
         expect(hook.current.saveState).toBe("failed");
         expect(hook.current.saveError).toMatch(/could not reach/i);
         await wait(5000);

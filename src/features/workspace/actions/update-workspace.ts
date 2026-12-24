@@ -5,6 +5,8 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/features/auth/lib/auth";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
+import { isMissingRecord } from "@/lib/prisma-errors";
+import { reportError } from "@/lib/report-error";
 import {
     updateWorkspaceSchema,
     type WorkspaceVisibility,
@@ -77,7 +79,11 @@ export async function updateWorkspaceAction(
         revalidatePath("/dashboard", "layout");
 
         return { success: true };
-    } catch {
+    } catch (error) {
+        if (isMissingRecord(error)) {
+            return fail("This workspace no longer exists");
+        }
+        reportError("[workspace] update failed", error, { workspaceId });
         return fail("Failed to update workspace");
     }
 }

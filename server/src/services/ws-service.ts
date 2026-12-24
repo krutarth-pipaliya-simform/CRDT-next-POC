@@ -5,6 +5,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { docs, setupWSConnection } from "y-websocket/bin/utils";
 
 import { envConfig } from "../config/env.js";
+import { reportError } from "../config/sentry.js";
 import type { CollabRoomSummary, CollabStatsResponse } from "../types/index.js";
 import {
     createAwarenessGuard,
@@ -69,6 +70,9 @@ function claimClientId(
 
 function rejectUpgrade(socket: Duplex, status: number, reason: string): void {
     // `end` flushes the response before closing; `destroy` could cut it off.
+    // Destroyed after that, because a client that never closes its side would
+    // otherwise keep the socket, and a stopping server, waiting.
+    socket.once("finish", () => socket.destroy());
     socket.end(
         `HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
     );
@@ -178,6 +182,10 @@ export function initWebSocketService(server: HttpServer): WebSocketServer {
     const wss = new WebSocketServer({ noServer: true });
 
     server.on("upgrade", (req: IncomingMessage, socket: Duplex, head) => {
+        // Node leaves this socket without an error listener, so a client that
+        // resets the connection while it is refused would end the process.
+        socket.on("error", () => socket.destroy());
+
         const request = readUpgradeRequest(req);
         if (!request) {
             rejectUpgrade(socket, 400, "Bad Request");
@@ -207,20 +215,23 @@ export function initWebSocketService(server: HttpServer): WebSocketServer {
             room: string,
             grant: CollabGrant,
         ) => {
+            // A malformed frame. `ws` closes the socket itself, but without a
+            // listener the error would end the process.
+            conn.on("error", (err) => {
+                console.warn("[Collab WS] Connection error:", err.message);
+            });
+
             try {
                 joinRoom(conn, req, room, grant);
             } catch (err) {
-                console.error("[Collab WS] Connection setup error:", err);
+                reportError("[Collab WS] Connection setup error:", err);
                 conn.close(1011, "Internal server error during session setup");
             }
         },
     );
 
     wss.on("error", (err: Error) => {
-        console.error(
-            "[Collab WS] WebSocket server encountered an error:",
-            err,
-        );
+        reportError("[Collab WS] WebSocket server encountered an error:", err);
     });
 
     wssInstance = wss;

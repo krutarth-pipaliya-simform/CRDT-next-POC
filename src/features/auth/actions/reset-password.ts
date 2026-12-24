@@ -2,6 +2,7 @@
 
 import bcrypt from "bcryptjs";
 
+import { auth, signOut } from "@/features/auth/lib/auth";
 import { consumePasswordResetToken } from "@/features/auth/lib/password-reset-tokens";
 import { reportError } from "@/lib/report-error";
 import { resetPasswordSchema } from "@/schemas/auth";
@@ -26,11 +27,23 @@ export async function resetPasswordAction(
     const { token, password } = parsed.data;
 
     try {
+        // Read first: the reset ends this session too.
+        const session = await auth();
         const passwordHash = await bcrypt.hash(password, 10);
         const result = await consumePasswordResetToken(token, passwordHash);
 
         if (!result.success) {
             return result;
+        }
+
+        // Sign this browser out now, not at its next check, so that "Log in"
+        // opens the login page.
+        try {
+            if (session?.user?.id === result.userId) {
+                await signOut({ redirect: false });
+            }
+        } catch (error) {
+            reportError("Sign out after password reset error:", error);
         }
 
         return {
