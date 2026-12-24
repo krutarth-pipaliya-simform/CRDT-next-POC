@@ -91,9 +91,9 @@ beforeEach(() => {
         if (ledger.has(data.id)) throw prismaError("P2002");
         ledger.add(data.id);
     });
-    db.stripeWebhookEvent.delete.mockImplementation(async ({ where }) => {
-        ledger.delete(where.id);
-    });
+    db.stripeWebhookEvent.findUnique.mockImplementation(async ({ where }) =>
+        ledger.has(where.id) ? { id: where.id } : null,
+    );
     db.subscription.findUnique.mockImplementation(async ({ where }) =>
         matches(where) ? row : null,
     );
@@ -505,13 +505,17 @@ describe("deliveries of the same event", () => {
 
     // Any 5xx makes Stripe send it again. Only a duplicate may be a 200, so
     // the error is a real Prisma one with another code.
-    it("asks for a retry when the event cannot be recorded", async () => {
-        db.stripeWebhookEvent.create.mockRejectedValue(prismaError("P2024"));
+    it("asks for a retry when it cannot tell whether this is a repeat", async () => {
+        db.stripeWebhookEvent.findUnique.mockRejectedValue(
+            prismaError("P2024"),
+        );
         atStripe.sub_1 = { status: "active" };
         const { status } = await deliver(
             "checkout.session.completed",
             checkout(),
         );
         expect(status).toBeGreaterThanOrEqual(500);
+        expect(row).toBeNull();
+        expect(ledger.size).toBe(0);
     });
 });

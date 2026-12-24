@@ -24,6 +24,22 @@ describe("isSerializationConflict", () => {
         expect(isSerializationConflict(raw("23505"))).toBe(false);
     });
 
+    it.each(["P2039", "P2010"])("recognises a deadlock in %s", (code) => {
+        const around = (originalCode: string) =>
+            new Prisma.PrismaClientKnownRequestError("Database error", {
+                code,
+                clientVersion: "test",
+                meta: {
+                    driverAdapterError: Object.assign(new Error("postgres"), {
+                        name: "DriverAdapterError",
+                        cause: { originalCode, kind: "postgres" },
+                    }),
+                },
+            });
+        expect(isSerializationConflict(around("40P01"))).toBe(true);
+        expect(isSerializationConflict(around("22012"))).toBe(false);
+    });
+
     it("ignores other errors", () => {
         expect(
             isSerializationConflict(

@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import type Stripe from "stripe";
 
+import { cancelSubscriptionNow } from "@/features/billing/lib/cancel-workspace-billing";
 import {
     hasEnded,
     isCurrentSubscription,
@@ -9,11 +10,14 @@ import {
 import {
     downgradeWorkspaceToFree,
     markSubscriptionGone,
+    subscriptionFingerprint,
     syncSubscriptionIfCurrent,
 } from "@/features/billing/lib/sync-subscription";
 import { db } from "@/lib/db";
+import { isMissingParent } from "@/lib/prisma-errors";
 import { reportError } from "@/lib/report-error";
 import { getStripeContext } from "@/lib/stripe";
+import { getAppUrl } from "@/lib/url";
 import { stripeMetadataSchema } from "@/schemas/billing";
 
 export const dynamic = "force-dynamic";
@@ -88,12 +92,13 @@ async function handleCheckoutCompleted(
         return;
     }
 
-    // A second checkout can only complete if two were opened before either
-    // finished. Keep the subscription the workspace already has and flag the
-    // duplicate for a refund rather than silently replacing the live one.
-    // Fetch the subscription rather than trusting the session snapshot: it
-    // carries the authoritative status, price and billing period.
-    const subscription = await retrieveSubscription(stripe, subscriptionId);
+    // Read from Stripe rather than from the session snapshot: it carries the
+    // authoritative status, price and billing period.
+    const { subscription, outcome } = await syncFromStripe(
+        stripe,
+        workspaceId,
+        subscriptionId,
+    );
     if (!subscription) {
         console.warn(
             "[stripe-webhook] checkout for a subscription Stripe no longer has",
@@ -101,16 +106,56 @@ async function handleCheckoutCompleted(
         return;
     }
 
-    const accepted =
-        (await settleStoredSubscription(stripe, workspaceId, subscriptionId)) &&
-        (await syncSubscriptionIfCurrent(workspaceId, subscription));
+    if (outcome === "no-workspace") {
+        await endOrphanedCheckout(stripe, session, workspaceId, subscription);
+        return;
+    }
 
-    if (!accepted) {
+    // A second checkout can only complete if two were opened before either
+    // finished. Keep the subscription the workspace already has and flag the
+    // duplicate for a refund rather than silently replacing the live one.
+    if (outcome === "replaced") {
         reportError(
             "[stripe-webhook] duplicate subscription from checkout; cancel and refund it in Stripe",
             new Error(`${subscriptionId} for workspace ${workspaceId}`),
         );
     }
+}
+
+/**
+ * The workspace was deleted while its checkout was being paid, so nobody could
+ * cancel the new subscription in the app: end it now.
+ *
+ * "Not in this database" alone does not prove that. Another deployment, or
+ * another product, may share the Stripe account and send its events here. The
+ * checkout's return address says whether this app opened it; anything else is
+ * only reported, including a checkout opened before `APP_URL` was changed.
+ */
+async function endOrphanedCheckout(
+    stripe: Stripe,
+    session: Stripe.Checkout.Session,
+    workspaceId: string,
+    subscription: Stripe.Subscription,
+): Promise<void> {
+    const ownAddress = `${await getAppUrl()}/${workspaceId}/`;
+    if (!session.success_url?.startsWith(ownAddress)) {
+        reportUnknownWorkspace(workspaceId, subscription.id);
+        return;
+    }
+
+    // Reported first: a retry after an interruption finds it already ended.
+    reportError(
+        "[stripe-webhook] checkout paid for a deleted workspace; cancelling its subscription, refund the payment in Stripe",
+        new Error(`${subscription.id} for workspace ${workspaceId}`),
+    );
+    await cancelSubscriptionNow(stripe, subscription.id);
+}
+
+function reportUnknownWorkspace(workspaceId: string, subscriptionId: string) {
+    reportError(
+        "[stripe-webhook] live subscription for a workspace that does not exist here; if it was deleted, cancel it in Stripe",
+        new Error(`${subscriptionId} for workspace ${workspaceId}`),
+    );
 }
 
 /** The subscription as Stripe has it now, or `null` if Stripe has no such object. */
@@ -156,11 +201,80 @@ async function settleStoredSubscription(
     return true;
 }
 
+/** `replaced`: another live one is stored. `no-workspace`: it does not exist. */
+type SyncOutcome = "applied" | "replaced" | "no-workspace";
+
+/** Write a subscription, as Stripe has it, onto its workspace. */
+async function applySubscription(
+    stripe: Stripe,
+    workspaceId: string,
+    subscription: Stripe.Subscription,
+): Promise<SyncOutcome> {
+    if (hasEnded(subscription.status)) {
+        // Downgrades only if this is the stored subscription.
+        await downgradeWorkspaceToFree(workspaceId, subscription);
+        return "applied";
+    }
+    try {
+        const applied =
+            (await settleStoredSubscription(
+                stripe,
+                workspaceId,
+                subscription.id,
+            )) && (await syncSubscriptionIfCurrent(workspaceId, subscription));
+        return applied ? "applied" : "replaced";
+    } catch (error) {
+        if (isMissingParent(error)) return "no-workspace";
+        throw error;
+    }
+}
+
+/** Writes per delivery; a subscription that still changes is left to a retry. */
+const MAX_SYNC_WRITES = 3;
+
+/**
+ * Write the subscription's current state, then read it again, until what was
+ * written is what Stripe says. A delivery can stall between reading and
+ * writing while a later one writes a newer state; the last to write notices
+ * here that its reading was old. This needs no lock across a call to Stripe.
+ */
+async function syncFromStripe(
+    stripe: Stripe,
+    workspaceId: string,
+    subscriptionId: string,
+): Promise<{ subscription: Stripe.Subscription | null; outcome: SyncOutcome }> {
+    let subscription = await retrieveSubscription(stripe, subscriptionId);
+    for (let writes = 0; writes < MAX_SYNC_WRITES; writes++) {
+        // One Stripe no longer has (deleted test data) has ended, whatever
+        // the event's snapshot says.
+        if (!subscription) {
+            await markSubscriptionGone(workspaceId, subscriptionId);
+            return { subscription, outcome: "applied" };
+        }
+        const outcome = await applySubscription(
+            stripe,
+            workspaceId,
+            subscription,
+        );
+        // Nothing was written, or an end, which is final.
+        if (outcome !== "applied" || hasEnded(subscription.status)) {
+            return { subscription, outcome };
+        }
+
+        const written = subscriptionFingerprint(subscription);
+        subscription = await retrieveSubscription(stripe, subscriptionId);
+        if (subscription && subscriptionFingerprint(subscription) === written) {
+            return { subscription, outcome };
+        }
+    }
+    throw new Error(`${subscriptionId} kept changing while it was written`);
+}
+
 /**
  * `customer.subscription.updated` and `.deleted`. Stripe does not deliver
  * events in order, so the event's snapshot may be older than one already
- * applied: the handler re-reads the subscription and writes its current
- * state, which makes the order irrelevant. Events about a subscription the
+ * applied: `syncFromStripe` writes the current state instead, which makes the
+ * order irrelevant. Events about a subscription the
  * workspace has replaced are ignored.
  */
 async function handleSubscriptionChanged(
@@ -179,24 +293,14 @@ async function handleSubscriptionChanged(
         return;
     }
 
-    // A subscription Stripe no longer has (deleted test data) has ended,
-    // whatever the event's snapshot says.
-    const current = await retrieveSubscription(stripe, subscription.id);
-    if (!current) {
-        await markSubscriptionGone(workspaceId, subscription.id);
-        return;
-    }
-
-    if (hasEnded(current.status)) {
-        // Downgrades only if this is the stored subscription.
-        await downgradeWorkspaceToFree(workspaceId, current);
-        return;
-    }
-
-    const accepted =
-        (await settleStoredSubscription(stripe, workspaceId, current.id)) &&
-        (await syncSubscriptionIfCurrent(workspaceId, current));
-    if (!accepted) {
+    const { outcome } = await syncFromStripe(
+        stripe,
+        workspaceId,
+        subscription.id,
+    );
+    if (outcome === "no-workspace") {
+        reportUnknownWorkspace(workspaceId, subscription.id);
+    } else if (outcome === "replaced") {
         console.warn(
             "[stripe-webhook] ignoring an event for a replaced subscription",
         );
@@ -239,20 +343,20 @@ export async function POST(request: Request): Promise<Response> {
         return Response.json({ received: true, handled: false });
     }
 
-    // Claim the event before doing any work. Stripe retries deliveries, and the
-    // unique primary key turns a replay into a no-op instead of a double write.
+    // The event is recorded only once it has been applied, so one interrupted
+    // half-way is applied by Stripe's next retry. So one event may be applied
+    // twice, even at the same time: `syncFromStripe` ends on Stripe's current
+    // state either way, and cancelling twice is a no-op.
     try {
-        await db.stripeWebhookEvent.create({
-            data: { id: event.id, type: event.type },
+        const applied = await db.stripeWebhookEvent.findUnique({
+            where: { id: event.id },
+            select: { id: true },
         });
-    } catch (error) {
-        if (
-            error instanceof Prisma.PrismaClientKnownRequestError &&
-            error.code === "P2002"
-        ) {
+        if (applied) {
             return Response.json({ received: true, duplicate: true });
         }
-        reportError("[stripe-webhook] could not record event", error);
+    } catch (error) {
+        reportError("[stripe-webhook] could not look up event", error);
         return new Response("Webhook ledger unavailable", { status: 500 });
     }
 
@@ -270,18 +374,22 @@ export async function POST(request: Request): Promise<Response> {
         }
     } catch (error) {
         reportError(`[stripe-webhook] ${event.type} failed`, error);
-        // Release the claim so Stripe's retry can reprocess this event. If that
-        // fails too, the retry counts as a duplicate and the event is lost.
-        await db.stripeWebhookEvent
-            .delete({ where: { id: event.id } })
-            .catch((releaseError: unknown) =>
-                reportError(
-                    "[stripe-webhook] could not release event",
-                    releaseError,
-                    { extra: { eventId: event.id } },
-                ),
-            );
         return new Response("Webhook handler failed", { status: 500 });
+    }
+
+    try {
+        await db.stripeWebhookEvent.create({
+            data: { id: event.id, type: event.type },
+        });
+    } catch (error) {
+        // P2002: the same event, delivered twice at once, was recorded first.
+        const alreadyRecorded =
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === "P2002";
+        // The work is done either way; a repeat would only do it again.
+        if (!alreadyRecorded) {
+            reportError("[stripe-webhook] could not record event", error);
+        }
     }
 
     return Response.json({ received: true, handled: true });
