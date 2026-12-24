@@ -1,9 +1,10 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import bcrypt from "bcryptjs";
 
 import { db } from "@/lib/db";
 
 import { emailedLink } from "./fixtures/mail";
+import { expectStandIns } from "./fixtures/stripe-webhook";
 
 test.describe("Password reset (FR-3)", () => {
     let email: string;
@@ -11,7 +12,8 @@ test.describe("Password reset (FR-3)", () => {
     const oldPassword = "password123";
     const newPassword = "brand-new-pass-456";
 
-    test.beforeEach(async () => {
+    test.beforeEach(async ({ request }) => {
+        await expectStandIns(request);
         email = `reset_${Date.now()}_${Math.random().toString(36).slice(2, 8)}@example.com`;
         const user = await db.user.create({
             data: {
@@ -145,5 +147,53 @@ test.describe("Password reset (FR-3)", () => {
         await expect(
             page.getByRole("link", { name: "Request a new link" }),
         ).toBeVisible();
+    });
+
+    test.describe("without JavaScript", () => {
+        // The browser posts the form itself, as it also does when someone is
+        // faster than hydration.
+        test.use({ javaScriptEnabled: false });
+
+        test("resets the password, and no Referer shows the token", async ({
+            page,
+            baseURL,
+        }) => {
+            await requestResetLink(page, email);
+            const resetUrl = await emailedLink(
+                page.request,
+                email,
+                "Reset your password",
+            );
+            const token = resetUrl.split("token=")[1];
+
+            const requests: Request[] = [];
+            page.on("request", (request) => requests.push(request));
+            await page.goto(resetUrl);
+            await page
+                .getByLabel("New password", { exact: true })
+                .fill(newPassword);
+            await page
+                .getByLabel("Confirm new password", { exact: true })
+                .fill(newPassword);
+            await page
+                .getByRole("button", { name: "Set new password" })
+                .click();
+            await expect(
+                page.getByText("Your password has been changed"),
+            ).toBeVisible({ timeout: 15000 });
+
+            // Next.js refuses an action whose Origin is "null".
+            const post = requests.find((r) => r.method() === "POST");
+            expect(await post?.headerValue("origin")).toBe(baseURL);
+            for (const request of requests) {
+                const referer = await request.headerValue("referer");
+                expect(referer ?? "", request.url()).not.toContain(token);
+            }
+
+            await logIn(page, newPassword);
+            await expect(
+                page.getByRole("heading", { name: "Your workspaces" }),
+            ).toBeVisible({ timeout: 15000 });
+        });
     });
 });

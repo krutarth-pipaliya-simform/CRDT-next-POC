@@ -7,8 +7,11 @@ import { getPasswordResetTokenStatus } from "@/features/auth/lib/password-reset-
 
 export const metadata: Metadata = {
     title: "Choose a new password",
-    // The token is in the address; keep it out of any Referer header.
-    referrer: "no-referrer",
+    // The token is in the address, and a Referer must not repeat it, not even
+    // to our own server and its logs, as "same-origin" would. "no-referrer"
+    // hides the origin too: a form sent before hydration then posts
+    // "Origin: null", which Next.js refuses with a 500.
+    referrer: "strict-origin",
 };
 
 const searchParamsSchema = z.object({
