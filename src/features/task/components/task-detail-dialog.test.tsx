@@ -195,7 +195,7 @@ it("says in the dialog why a delete failed", async () => {
     render(<Harness />);
     await userEvent.click(screen.getByText("Delete"));
     await userEvent.click(screen.getByText("Delete task"));
-    expect(await screen.findByText(/You are offline/)).toBeInTheDocument();
+    expect(await screen.findByText(/safe to try again/)).toBeInTheDocument();
     expect(onOpenChange).not.toHaveBeenCalled();
 });
 

@@ -77,6 +77,11 @@ export function PriorityBadge({
                     userId: currentUserId,
                     priority: target,
                 }),
+                {
+                    name: "[task] priority",
+                    outcome: "the priority was not saved",
+                    check: "Reload the page to see it.",
+                },
             );
             if (result.success) {
                 stored = result.data.priority;

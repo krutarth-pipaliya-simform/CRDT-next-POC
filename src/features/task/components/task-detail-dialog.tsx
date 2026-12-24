@@ -12,7 +12,7 @@ import {
     PaddockTextarea,
 } from "@/components/paddock/paddock-field";
 import { PriorityLabel, StatusPill } from "@/components/paddock/paddock-pills";
-import { settleAction } from "@/features/pwa/lib/action-failure";
+import { SAFE_TO_RETRY, settleAction } from "@/features/pwa/lib/action-failure";
 import { DUE_DATE_MAX, DUE_DATE_MIN, formatDueDate } from "@/lib/due-date";
 import { taskPrioritySchema, taskStatusSchema } from "@/schemas/task";
 
@@ -176,6 +176,12 @@ function TaskDetailForm({
                 ...pick(drafts),
                 base: pick(bases),
             }),
+            {
+                name: "[task] update",
+                outcome: "your changes were not saved",
+                check: SAFE_TO_RETRY,
+                hasText: true,
+            },
         );
         setIsSaving(false);
         onBusyChange(false);
@@ -203,6 +209,11 @@ function TaskDetailForm({
 
         const result = await settleAction(
             deleteTaskAction({ taskId: task.id, userId: currentUserId }),
+            {
+                name: "[task] delete",
+                outcome: "the task was not deleted",
+                check: SAFE_TO_RETRY,
+            },
         );
         setIsDeleting(false);
         onBusyChange(false);

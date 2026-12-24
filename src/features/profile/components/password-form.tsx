@@ -5,8 +5,15 @@ import { useActionState, useEffect, useId, useRef } from "react";
 import { PaddockButton } from "@/components/paddock/paddock-button";
 import { paddockFieldClasses } from "@/components/paddock/paddock-styles";
 import { DevVerifyQuickLink } from "@/features/auth/components/dev-verify-quick-link";
-import { sendSetPasswordLinkAction } from "@/features/profile/actions/send-set-password-link";
-import { updatePassword } from "@/features/profile/actions/update-password";
+import {
+    sendSetPasswordLinkAction,
+    type SendSetPasswordLinkResult,
+} from "@/features/profile/actions/send-set-password-link";
+import {
+    updatePassword,
+    type UpdatePasswordResult,
+} from "@/features/profile/actions/update-password";
+import { settleAction } from "@/features/pwa/lib/action-failure";
 import { cn } from "@/lib/cn";
 
 import { ProfileNotice, ProfileSection } from "./profile-section";
@@ -85,10 +92,18 @@ interface SetPasswordSectionProps {
 }
 
 function SetPasswordSection({ providers }: SetPasswordSectionProps) {
-    const [state, action, isPending] = useActionState(
-        sendSetPasswordLinkAction,
-        null,
-    );
+    const [state, action, isPending] =
+        useActionState<SendSetPasswordLinkResult | null>(
+            () =>
+                settleAction(sendSetPasswordLinkAction(), {
+                    name: "[profile] set password link",
+                    outcome: "no email was sent",
+                    check: "Check your inbox before trying again.",
+                }),
+            null,
+        );
+    // Gone while it runs, so the same message is announced again.
+    const shown = isPending ? null : state;
     const via =
         providers.length > 0 ? joinNames(providers) : "a linked account";
 
@@ -104,25 +119,25 @@ function SetPasswordSection({ providers }: SetPasswordSectionProps) {
                 className="flex flex-col gap-4"
                 data-testid="set-password-section"
             >
-                {state?.success && (
+                {shown?.success && (
                     <ProfileNotice intent="success">
-                        {state.message}
+                        {shown.message}
                     </ProfileNotice>
                 )}
-                {state?.success && state.resetUrl ? (
+                {shown?.success && shown.resetUrl ? (
                     <DevVerifyQuickLink
-                        verifyUrl={state.resetUrl}
+                        verifyUrl={shown.resetUrl}
                         label="Set password now"
                     />
                 ) : null}
-                {state?.success === false && (
-                    <ProfileNotice intent="danger">{state.error}</ProfileNotice>
+                {shown?.success === false && (
+                    <ProfileNotice intent="danger">{shown.error}</ProfileNotice>
                 )}
                 <div>
                     <PaddockButton
                         type="submit"
                         surface="night"
-                        disabled={isPending}
+                        pending={isPending}
                     >
                         {isPending ? "Sending..." : "Email me a link"}
                     </PaddockButton>
@@ -133,7 +148,18 @@ function SetPasswordSection({ providers }: SetPasswordSectionProps) {
 }
 
 function ChangePasswordForm() {
-    const [state, action, isPending] = useActionState(updatePassword, null);
+    const [state, action, isPending] = useActionState(
+        (previous: UpdatePasswordResult | null, formData: FormData) =>
+            settleAction(updatePassword(previous, formData), {
+                name: "[profile] change password",
+                outcome: "your password was not changed",
+                check: "If your old password no longer works, use the new one.",
+                extra: { code: "CALL_FAILED" },
+            }),
+        null,
+    );
+    // Gone while it runs, so the same message is announced again.
+    const shown = isPending ? null : state;
     const formRef = useRef<HTMLFormElement>(null);
     const idBase = useId();
 
@@ -151,13 +177,13 @@ function ChangePasswordForm() {
             description="Update your password to keep your account secure."
         >
             <form action={action} ref={formRef} className="flex flex-col gap-4">
-                {state?.success && (
+                {shown?.success && (
                     <ProfileNotice intent="success">
-                        {state.data?.message}
+                        {shown.data?.message}
                     </ProfileNotice>
                 )}
-                {!state?.success && state?.error && (
-                    <ProfileNotice intent="danger">{state.error}</ProfileNotice>
+                {!shown?.success && shown?.error && (
+                    <ProfileNotice intent="danger">{shown.error}</ProfileNotice>
                 )}
 
                 <NightPasswordField
@@ -183,7 +209,7 @@ function ChangePasswordForm() {
                     <PaddockButton
                         type="submit"
                         surface="night"
-                        disabled={isPending}
+                        pending={isPending}
                     >
                         {isPending ? "Updating..." : "Update Password"}
                     </PaddockButton>

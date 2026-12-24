@@ -15,6 +15,7 @@ import {
 } from "@/components/paddock/paddock-field";
 import { isNetworkError } from "@/lib/network-error";
 import { reportCallFailure } from "@/lib/report-error";
+import { describeCallFailure } from "@/features/pwa/lib/action-failure";
 import { queueTask } from "@/features/pwa/lib/outbox";
 import {
     canQueueOffline,
@@ -22,6 +23,7 @@ import {
 } from "@/features/pwa/lib/worker-client";
 import { createUuid } from "@/lib/create-uuid";
 import { DUE_DATE_MAX, DUE_DATE_MIN } from "@/lib/due-date";
+import { textField } from "@/lib/text-field";
 import {
     taskPrioritySchema,
     taskStatusSchema,
@@ -75,7 +77,12 @@ async function submitTask(
                 reportCallFailure("[task] create call failed", error);
                 return {
                     status: "error",
-                    error: "The task could not be created because of a server problem. Try again in a moment.",
+                    // Sent again unchanged, it is the same task: see `clientKey`.
+                    error: describeCallFailure(error, false, {
+                        outcome: "the task was not created",
+                        check: "It is safe to try again without changing it.",
+                        hasText: true,
+                    }),
                 };
             }
         }
@@ -92,11 +99,6 @@ async function submitTask(
 
     void requestReplay(userId).catch(() => undefined);
     return { status: "queued" };
-}
-
-function textField(formData: FormData, name: string): string {
-    const value = formData.get(name);
-    return typeof value === "string" ? value : "";
 }
 
 interface CreateTaskFormProps extends Omit<

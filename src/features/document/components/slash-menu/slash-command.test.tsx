@@ -4,7 +4,10 @@
 import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 
-import { createSlashCommandExtension } from "@/features/document/components/slash-menu/slash-command";
+import {
+    createSlashCommandExtension,
+    getSuggestionItems,
+} from "@/features/document/components/slash-menu/slash-command";
 
 let editor: Editor;
 
@@ -65,4 +68,16 @@ it("closes when the slash is deleted", async () => {
     editor.commands.clearContent();
     await type("a");
     expect(menu()).toBeNull();
+});
+
+it("filters Image like every other item", () => {
+    const titles = (query: string, onOpenImageDialog?: () => void) =>
+        getSuggestionItems({ query, onOpenImageDialog }).map(
+            (item) => item.title,
+        );
+    expect(titles("", jest.fn())).toContain("Image");
+    expect(titles("ima", jest.fn())).toEqual(["Image"]);
+    expect(titles("quote", jest.fn())).toEqual(["Quote"]);
+    // Only with a dialog to open.
+    expect(titles("")).not.toContain("Image");
 });

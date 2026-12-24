@@ -132,6 +132,24 @@ describe.each(WRITES)("%s", (_name, write) => {
     });
 });
 
+// Open boards ignore a task that is not newer than the one they show.
+it.each([
+    ["move", 0, { status: "DONE", position: 1 }],
+    ["update", 1, { title: "New" }],
+    ["priority", 2, { priority: "HIGH" }],
+])(
+    "%s saves the change, later than a write from a faster clock",
+    async (_name, index, change) => {
+        const ahead = new Date(Date.now() + 60_000);
+        db.task.findUnique.mockResolvedValue(makeTask({ updatedAt: ahead }));
+        await WRITES[index][1]();
+        const [{ where, data }] = db.task.update.mock.calls[0];
+        expect(where).toEqual({ id: "t1" });
+        expect(data).toMatchObject(change);
+        expect(data.updatedAt.getTime()).toBeGreaterThan(ahead.getTime());
+    },
+);
+
 it("deletes the task and its activity in the locked transaction", async () => {
     // Its own client, so a query outside the transaction is seen.
     const tx = { $executeRaw: jest.fn(), task: { delete: jest.fn() } };

@@ -29,6 +29,11 @@ export interface PaddockButtonProps
         Omit<PaddockButtonClassOptions, "className"> {
     /** For moving focus to the button. */
     ref?: Ref<HTMLButtonElement>;
+    /**
+     * While its own action runs: ignores presses like `disabled`, but keeps
+     * the keyboard focus, which a disabled button loses.
+     */
+    pending?: boolean;
 }
 
 export function PaddockButton({
@@ -38,6 +43,7 @@ export function PaddockButton({
     voice,
     className,
     type = "button",
+    pending = false,
     ...props
 }: PaddockButtonProps) {
     return (
@@ -51,6 +57,12 @@ export function PaddockButton({
                 className,
             })}
             {...props}
+            {...(pending
+                ? {
+                      "aria-disabled": true,
+                      onClick: (event) => event.preventDefault(),
+                  }
+                : {})}
         />
     );
 }

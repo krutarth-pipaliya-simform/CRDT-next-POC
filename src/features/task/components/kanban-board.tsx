@@ -364,6 +364,11 @@ function BoardView({
                     status: column,
                     position,
                 }),
+                {
+                    name: "[task] move",
+                    outcome: "the task was not moved",
+                    check: "Reload the page to see where it is.",
+                },
             );
             // On a failure the card goes back to where the server has it,
             // rather than leave the board lying.
