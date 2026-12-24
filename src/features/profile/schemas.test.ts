@@ -12,8 +12,8 @@ describe("updateProfileSchema", () => {
         );
     });
 
-    it("allows omitting the name and bounds it otherwise", () => {
-        expect(updateProfileSchema.safeParse({}).success).toBe(true);
+    it("requires a name and bounds it", () => {
+        expect(updateProfileSchema.safeParse({}).success).toBe(false);
         expect(updateProfileSchema.safeParse({ name: "A" }).success).toBe(
             false,
         );

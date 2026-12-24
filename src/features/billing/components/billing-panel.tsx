@@ -7,6 +7,11 @@ import { PaddockButton } from "@/components/paddock/paddock-button";
 import { PaddockDialog } from "@/components/paddock/paddock-dialog";
 import { PlanCard } from "@/components/paddock/plan-card";
 import { Tag } from "@/components/paddock/tag";
+import {
+    SAFE_TO_RETRY,
+    settleAction,
+    type SettleActionOptions,
+} from "@/features/pwa/lib/action-failure";
 import { cn } from "@/lib/cn";
 import { formatCalendarDate } from "@/lib/format-time";
 import type {
@@ -64,6 +69,14 @@ function isPaidPlan(plan: SubscriptionPlanValue): plan is PaidPlanValue {
     return plan !== "FREE";
 }
 
+/**
+ * The plan cards are a screen below the message, which may say that a plan was
+ * charged for: unseen, it invites a second press. (jsdom cannot scroll.)
+ */
+function bringIntoView(element: HTMLElement | null) {
+    element?.scrollIntoView?.({ block: "center" });
+}
+
 export function BillingPanel({
     workspaceId,
     subscription,
@@ -97,12 +110,13 @@ export function BillingPanel({
 
     const run = <T,>(
         action: () => Promise<ActionResult<T>>,
+        failure: SettleActionOptions<object>,
         onSuccess: (data: T) => void,
     ) => {
         setError(null);
         setNotice(null);
         startTransition(async () => {
-            const result = await action();
+            const result = await settleAction(action(), failure);
             if (!result.success) {
                 setError(result.error);
                 return;
@@ -118,14 +132,41 @@ export function BillingPanel({
     };
 
     const handleCheckout = (plan: PaidPlanValue) =>
-        run(() => createCheckoutSessionAction({ workspaceId, plan }), leaveFor);
+        run(
+            () => createCheckoutSessionAction({ workspaceId, plan }),
+            {
+                name: "[billing] checkout",
+                outcome: "checkout was not opened",
+                check: `Nothing is charged until you pay on Stripe's page. ${SAFE_TO_RETRY}`,
+            },
+            leaveFor,
+        );
 
     const handleManage = () =>
-        run(() => createPortalSessionAction({ workspaceId }), leaveFor);
+        run(
+            () => createPortalSessionAction({ workspaceId }),
+            {
+                name: "[billing] portal",
+                outcome: "Manage billing was not opened",
+                check: `Opening it changes nothing by itself. ${SAFE_TO_RETRY}`,
+            },
+            leaveFor,
+        );
 
     const handleSwitch = (plan: PaidPlanValue) =>
         run(
             () => changeSubscriptionPlanAction({ workspaceId, plan }),
+            {
+                name: "[billing] change plan",
+                outcome: "the plan was not changed",
+                // Not safe to repeat blindly: the first request may still be
+                // running, and an upgrade is charged at once.
+                check: `${
+                    isUpgrade(currentPlan, plan)
+                        ? "The plan may have changed, and you may have been charged for it."
+                        : "The plan may have changed."
+                } Wait a minute, then reload the page and look at the current plan before you try again.`,
+            },
             () =>
                 setNotice(
                     isUpgrade(currentPlan, plan)
@@ -137,6 +178,18 @@ export function BillingPanel({
     const handleCancellation = (cancel: boolean) =>
         run(
             () => setCancelAtPeriodEndAction({ workspaceId, cancel }),
+            // Both only set or clear the end date, so a repeat changes nothing.
+            cancel
+                ? {
+                      name: "[billing] cancel plan",
+                      outcome: "the plan was not cancelled",
+                      check: `Reload the page to see whether the plan has an end date. ${SAFE_TO_RETRY}`,
+                  }
+                : {
+                      name: "[billing] resume plan",
+                      outcome: "the plan is still set to end",
+                      check: `Reload the page to see whether the plan renews. ${SAFE_TO_RETRY}`,
+                  },
             () => {
                 setConfirmingCancel(false);
                 setNotice(
@@ -152,7 +205,6 @@ export function BillingPanel({
         : outstanding.kind === "renewal"
           ? "Pay in Manage billing"
           : "Finish in Manage billing";
-    const upgradeDisabled = isPending || !stripeConfigured;
 
     /** The action under a plan card: buy it, switch to it, or nothing. */
     const planAction = (planId: SubscriptionPlanValue) => {
@@ -179,7 +231,8 @@ export function BillingPanel({
                         ? handleSwitch(planId)
                         : handleCheckout(planId)
                 }
-                disabled={upgradeDisabled || unavailable}
+                disabled={!stripeConfigured || unavailable}
+                pending={isPending}
                 title={
                     unavailable
                         ? "Set STRIPE_ENTERPRISE_PRICE_ID to sell this plan"
@@ -221,9 +274,11 @@ export function BillingPanel({
             ) : null}
             {/* While the cancel dialog is open it shows the error itself. */}
             {error && !confirmingCancel ? (
-                <BillingNotice tone="danger" data-testid="billing-error">
-                    {error}
-                </BillingNotice>
+                <div ref={bringIntoView}>
+                    <BillingNotice tone="danger" data-testid="billing-error">
+                        {error}
+                    </BillingNotice>
+                </div>
             ) : null}
             {notice ? (
                 <BillingNotice tone="success" data-testid="billing-notice">
@@ -291,7 +346,8 @@ export function BillingPanel({
                                 <PaddockButton
                                     surface="night"
                                     onClick={() => handleCheckout("PRO")}
-                                    disabled={upgradeDisabled}
+                                    disabled={!stripeConfigured}
+                                    pending={isPending}
                                 >
                                     {isPending
                                         ? "Redirecting..."
@@ -305,7 +361,8 @@ export function BillingPanel({
                                 voice={outstanding ? undefined : "plain"}
                                 surface="night"
                                 onClick={handleManage}
-                                disabled={isPending || !stripeConfigured}
+                                disabled={!stripeConfigured}
+                                pending={isPending}
                                 data-testid="manage-billing-button"
                             >
                                 {isPending ? "Opening..." : manageLabel}
@@ -318,7 +375,8 @@ export function BillingPanel({
                                     voice="plain"
                                     surface="night"
                                     onClick={() => handleCancellation(false)}
-                                    disabled={isPending || !stripeConfigured}
+                                    disabled={!stripeConfigured}
+                                    pending={isPending}
                                     data-testid="resume-plan-button"
                                 >
                                     Keep {PLANS[currentPlan].name}
@@ -329,7 +387,8 @@ export function BillingPanel({
                                     voice="plain"
                                     surface="night"
                                     onClick={() => setConfirmingCancel(true)}
-                                    disabled={isPending || !stripeConfigured}
+                                    disabled={!stripeConfigured}
+                                    pending={isPending}
                                     data-testid="cancel-plan-button"
                                 >
                                     Cancel plan
@@ -386,7 +445,7 @@ export function BillingPanel({
                             variant="danger"
                             voice="plain"
                             onClick={() => handleCancellation(true)}
-                            disabled={isPending}
+                            pending={isPending}
                             data-testid="confirm-cancel-plan"
                         >
                             {isPending

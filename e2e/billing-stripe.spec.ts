@@ -383,4 +383,86 @@ test.describe("Buying, changing and cancelling a plan", () => {
         await expect(plan).toContainText("Cancelled");
         await expect(page.getByTestId("upgrade-button")).toBeEnabled();
     });
+
+    /** Opens the deletion question of a paying workspace. */
+    async function askToDelete(page: Page) {
+        await signIn(page, admin.email);
+        await page.goto(`/${workspaceId}/settings`);
+        await page.getByRole("button", { name: "Delete workspace" }).click();
+        const question = page.getByRole("group", { name: /Are you sure/ });
+        await expect(question).toContainText("The Pro plan ends at once.");
+        await expect(question).toContainText("is not refunded");
+        return question;
+    }
+
+    async function statusAtStripe(request: APIRequestContext, id: string) {
+        const response = await request.get(
+            `${STRIPE_STUB_URL}/v1/subscriptions/${id}`,
+            {
+                headers: {
+                    authorization: `Bearer ${STRIPE_ENV.STRIPE_SECRET_KEY}`,
+                },
+            },
+        );
+        return (await response.json()).status;
+    }
+
+    test("deleting a paying workspace cancels its plan at Stripe", async ({
+        page,
+        request,
+    }) => {
+        const subscription = await startPaid(request, PRO);
+        const question = await askToDelete(page);
+        expect(await statusAtStripe(request, subscription.id)).toBe("active");
+
+        await question.getByRole("button", { name: /^Yes/ }).click();
+        await expect(page).toHaveURL(/\/dashboard$/, { timeout: 15000 });
+        await expect(
+            page.getByRole("heading", { name: "Your workspaces" }),
+        ).toBeVisible();
+        await expect(page.getByText("Stripe Workspace")).toHaveCount(0);
+
+        // At once, and with no credit for the time left.
+        expect(
+            await sentTo(
+                request,
+                "DELETE",
+                `/v1/subscriptions/${subscription.id}`,
+            ),
+        ).toEqual([{ prorate: "false", invoice_now: "false" }]);
+        expect(await statusAtStripe(request, subscription.id)).toBe("canceled");
+        expect(await db.workspace.count({ where: { id: workspaceId } })).toBe(
+            0,
+        );
+
+        // Stripe's news of it finds no workspace, and must not be retried.
+        await expectHandled(
+            await sendEvent(
+                request,
+                "customer.subscription.deleted",
+                subscription,
+            ),
+        );
+    });
+
+    test("deletes nothing when Stripe will not cancel the plan", async ({
+        page,
+        request,
+    }) => {
+        const subscription = await startPaid(request, PRO);
+        const locked = await request.post(
+            `${STRIPE_STUB_URL}/stub/subscriptions/${subscription.id}/lock`,
+        );
+        expect(locked.ok()).toBe(true);
+        const question = await askToDelete(page);
+        await question.getByRole("button", { name: /^Yes/ }).click();
+
+        await expect(question.getByRole("alert")).toHaveText(
+            /^Stripe did not let us stop this workspace's billing\. Nothing was deleted\./,
+            { timeout: 15000 },
+        );
+        expect(await statusAtStripe(request, subscription.id)).toBe("active");
+        await page.goto(`/${workspaceId}/settings/billing`);
+        await expectPlan(page, "PRO");
+    });
 });

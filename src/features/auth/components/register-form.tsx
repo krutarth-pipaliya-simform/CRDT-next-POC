@@ -8,6 +8,7 @@ import { PaddockInput } from "@/components/paddock/paddock-field";
 import {
     registerAction,
     type RegisterField,
+    type RegisterResult,
 } from "@/features/auth/actions/register";
 import { AuthHeading } from "@/features/auth/components/auth-heading";
 import { AuthNotice } from "@/features/auth/components/auth-notice";
@@ -15,13 +16,32 @@ import { AUTH_TEXT_LINK } from "@/features/auth/components/auth-styles";
 import { AuthSubmitButton } from "@/features/auth/components/auth-submit-button";
 import { DevVerifyQuickLink } from "@/features/auth/components/dev-verify-quick-link";
 import { SocialAuthButtons } from "@/features/auth/components/social-auth-buttons";
+import { settleAction } from "@/features/pwa/lib/action-failure";
 import { safeReturnPath, withReturnPath } from "@/lib/return-path";
+import { textField } from "@/lib/text-field";
 
 export function RegisterForm() {
-    const [state, formAction] = useActionState(registerAction, null);
+    const [state, formAction, isPending] = useActionState(
+        (previous: RegisterResult | null, formData: FormData) =>
+            settleAction(registerAction(previous, formData), {
+                name: "[auth] register",
+                outcome: "the account was not created",
+                check: "Try logging in before you register again.",
+                extra: {
+                    field: null,
+                    values: {
+                        name: textField(formData, "name"),
+                        email: textField(formData, "email"),
+                    },
+                },
+            }),
+        null,
+    );
     const failure = state?.success === false ? state : null;
+    // Gone while registering, so the same message is announced again.
+    const shown = isPending ? null : failure;
     const errorFor = (field: RegisterField) =>
-        failure?.field === field ? failure.error : undefined;
+        shown?.field === field ? shown.error : undefined;
     const returnTo = safeReturnPath(useSearchParams().get("callbackUrl"));
     const loginHref = withReturnPath("/login", returnTo);
 
@@ -93,10 +113,8 @@ export function RegisterForm() {
                             minLength={8}
                         />
 
-                        {failure?.field === null && (
-                            <AuthNotice tone="danger">
-                                {failure.error}
-                            </AuthNotice>
+                        {shown?.field === null && (
+                            <AuthNotice tone="danger">{shown.error}</AuthNotice>
                         )}
 
                         <AuthSubmitButton className="mt-1.5 w-full">

@@ -7,7 +7,10 @@ import { Check } from "lucide-react";
 
 import { PaddockButton } from "@/components/paddock/paddock-button";
 import { PaddockInput } from "@/components/paddock/paddock-field";
-import { loginAction } from "@/features/auth/actions/login";
+import {
+    loginAction,
+    type LoginActionResult,
+} from "@/features/auth/actions/login";
 import { resendVerificationAction } from "@/features/auth/actions/resend-verification";
 import { AuthHeading } from "@/features/auth/components/auth-heading";
 import { AuthNotice } from "@/features/auth/components/auth-notice";
@@ -15,14 +18,30 @@ import { AUTH_TEXT_LINK } from "@/features/auth/components/auth-styles";
 import { AuthSubmitButton } from "@/features/auth/components/auth-submit-button";
 import { DevVerifyQuickLink } from "@/features/auth/components/dev-verify-quick-link";
 import { SocialAuthButtons } from "@/features/auth/components/social-auth-buttons";
+import { SAFE_TO_RETRY, settleAction } from "@/features/pwa/lib/action-failure";
 import { safeReturnPath, withReturnPath } from "@/lib/return-path";
 import { DEFAULT_LOGIN_REDIRECT } from "@/lib/routes";
+import { textField } from "@/lib/text-field";
 
 export function LoginForm() {
     const searchParams = useSearchParams();
     const returnTo = safeReturnPath(searchParams.get("callbackUrl"));
     const callbackUrl = returnTo ?? DEFAULT_LOGIN_REDIRECT;
-    const [state, formAction] = useActionState(loginAction, null);
+    const [state, formAction, isSigningIn] = useActionState(
+        (
+            previous: LoginActionResult | null,
+            formData: FormData,
+        ): Promise<LoginActionResult> =>
+            settleAction(loginAction(previous, formData), {
+                name: "[auth] login",
+                outcome: "you are not signed in",
+                check: SAFE_TO_RETRY,
+                extra: { email: textField(formData, "email") },
+            }),
+        null,
+    );
+    // Gone while signing in, so the same message is announced again.
+    const shown = isSigningIn ? null : state;
     const [isPending, startTransition] = useTransition();
     const [resendStatus, setResendStatus] = useState<{
         type: "success" | "error";
@@ -33,10 +52,15 @@ export function LoginForm() {
     const handleResend = () => {
         if (state?.unverifiedEmail) {
             const emailToResend = state.unverifiedEmail;
+            setResendStatus(null);
             startTransition(async () => {
-                const result = await resendVerificationAction(
-                    emailToResend,
-                    callbackUrl,
+                const result = await settleAction(
+                    resendVerificationAction(emailToResend, callbackUrl),
+                    {
+                        name: "[auth] resend verification",
+                        outcome: "no email was sent",
+                        check: "Check your inbox before trying again.",
+                    },
                 );
                 if (result.success) {
                     setResendStatus({
@@ -102,7 +126,7 @@ export function LoginForm() {
                         size="sm"
                         voice="plain"
                         onClick={handleResend}
-                        disabled={isPending}
+                        pending={isPending}
                         className="self-start"
                     >
                         {isPending ? "Sending..." : "Resend verification email"}
@@ -140,8 +164,8 @@ export function LoginForm() {
                     Forgot password?
                 </Link>
 
-                {state?.error && state.error !== "unverified" && (
-                    <AuthNotice tone="danger">{state.error}</AuthNotice>
+                {shown?.error && shown.error !== "unverified" && (
+                    <AuthNotice tone="danger">{shown.error}</AuthNotice>
                 )}
 
                 <AuthSubmitButton

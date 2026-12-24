@@ -1,6 +1,16 @@
 import type { Subscription } from "@prisma/client";
 import type Stripe from "stripe";
 
+/**
+ * For calls someone is waiting on: the SDK's defaults can take minutes. Its
+ * own retry is safe: an update repeats its idempotency key, and cancelling
+ * twice does nothing more.
+ */
+export const QUICK_STRIPE_CALL: Stripe.RequestOptions = {
+    timeout: 10_000,
+    maxNetworkRetries: 1,
+};
+
 type StoredSubscription = Pick<
     Subscription,
     "plan" | "status" | "stripeSubscriptionId"
@@ -82,5 +92,46 @@ export function isMissingResource(error: unknown): boolean {
         error !== null &&
         "code" in error &&
         error.code === "resource_missing"
+    );
+}
+
+/** Whether it says so about the customer, not about a price, for example. */
+export function isMissingCustomer(error: unknown): boolean {
+    return (
+        isMissingResource(error) &&
+        (error as { param?: unknown }).param === "customer"
+    );
+}
+
+/**
+ * What kind of Stripe error this is, by its fields. `instanceof` is not
+ * reliable: the client is shared across the server, and Next gives routes and
+ * Server Actions separate copies of the SDK, each with its own classes.
+ */
+export function stripeErrorDetails(error: unknown): {
+    type?: string;
+    statusCode?: number;
+} {
+    if (typeof error !== "object" || error === null) return {};
+    const { type, statusCode } = error as Record<string, unknown>;
+    return {
+        type: typeof type === "string" ? type : undefined,
+        statusCode: typeof statusCode === "number" ? statusCode : undefined,
+    };
+}
+
+/**
+ * Whether Stripe answered no, so that nothing changed there. Not for 409 and
+ * 429: the SDK's retry of a call that took too long gets those while Stripe
+ * is still applying the first one.
+ */
+export function isRefusal(error: unknown): boolean {
+    const { statusCode } = stripeErrorDetails(error);
+    return (
+        statusCode !== undefined &&
+        statusCode >= 400 &&
+        statusCode < 500 &&
+        statusCode !== 409 &&
+        statusCode !== 429
     );
 }

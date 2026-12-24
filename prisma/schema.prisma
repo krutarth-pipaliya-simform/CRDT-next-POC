@@ -341,8 +341,9 @@ model Subscription {
   @@index([stripeCustomerId])
 }
 
-/// Idempotency ledger for Stripe webhooks. Stripe retries deliveries, so every
-/// event id is recorded before it is applied and replays are dropped on sight.
+/// Idempotency ledger for Stripe webhooks. An event id is recorded once the
+/// event has been applied, so a repeat of it is dropped and one that was
+/// interrupted is applied by Stripe's next retry.
 model StripeWebhookEvent {
   id          String   @id
   type        String

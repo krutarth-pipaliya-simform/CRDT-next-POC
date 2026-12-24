@@ -20,3 +20,8 @@ export function isCutOffResponse(error: unknown): boolean {
         /^(?:connection closed\.?|network error)$/i.test(error.message)
     );
 }
+
+/** True when the page is from an earlier deployment, whose action is gone. */
+export function isOutdatedPageError(error: unknown): boolean {
+    return error instanceof Error && error.name === "UnrecognizedActionError";
+}
