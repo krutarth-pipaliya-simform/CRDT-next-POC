@@ -1,9 +1,8 @@
-import { Prisma } from "@prisma/client";
-
 import { reportError } from "@/lib/report-error";
 import { getStripeContext } from "@/lib/stripe";
 import { signInAs } from "@/test/mock-auth";
 import { db, resetDb } from "@/test/mock-db";
+import { prismaError } from "@/test/prisma-error";
 
 import { createCheckoutSessionAction } from "./create-checkout-session";
 
@@ -142,12 +141,7 @@ describe("a workspace deleted meanwhile", () => {
     const NOT_FOUND = { success: false, error: "Workspace not found" };
 
     it("gets no checkout when its row cannot be created", async () => {
-        db.subscription.createMany.mockRejectedValue(
-            new Prisma.PrismaClientKnownRequestError("no parent", {
-                code: "P2003",
-                clientVersion: "test",
-            }),
-        );
+        db.subscription.createMany.mockRejectedValue(prismaError("P2003"));
         expect(await start()).toEqual(NOT_FOUND);
     });
 

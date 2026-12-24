@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import Stripe from "stripe";
+import type StripeSdk from "stripe";
 
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { reportError } from "@/lib/report-error";
@@ -26,6 +26,12 @@ jest.mock("next/navigation", () => ({
     }),
 }));
 
+// Another copy of the SDK than the action imports: Next gives routes and actions
+// their own, and whichever runs first makes the client both use.
+let Stripe!: typeof StripeSdk;
+jest.isolateModules(() => {
+    Stripe = jest.requireActual<typeof StripeSdk>("stripe");
+});
 const { StripeConnectionError, StripeInvalidRequestError, StripeAPIError } =
     Stripe.errors;
 const missing = () =>
@@ -363,11 +369,25 @@ it.each([
     expect(db.workspace.delete).not.toHaveBeenCalled();
 });
 
-it("deletes when only the customer of an ended plan is unknown", async () => {
-    knownCustomers = [];
-    stored({ plan: "FREE", status: "CANCELED" });
-    await expectDeleted();
-});
+it.each([
+    ["never paid", { plan: "FREE", stripeSubscriptionId: null }],
+    ["whose plan ended", { plan: "FREE", status: "CANCELED" }],
+])(
+    "deletes a Free workspace %s with a customer Stripe does not know, and reports it",
+    async (_name, row) => {
+        knownCustomers = [];
+        stored(row);
+        await expectDeleted();
+        expect(reportError).toHaveBeenCalledTimes(1);
+        expect(reportError).toHaveBeenCalledWith(
+            expect.stringContaining("Free workspace"),
+            expect.objectContaining({
+                message: expect.stringContaining("cus_1"),
+            }),
+            expect.anything(),
+        );
+    },
+);
 
 it.each([
     ["checkouts cannot be listed", listCheckouts],

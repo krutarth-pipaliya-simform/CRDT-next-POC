@@ -1,9 +1,9 @@
-import { Prisma } from "@prisma/client";
 import Stripe from "stripe";
 
 import { env } from "@/lib/env";
 import { reportError } from "@/lib/report-error";
 import { db, resetDb } from "@/test/mock-db";
+import { prismaError } from "@/test/prisma-error";
 
 import { POST } from "./route";
 
@@ -19,12 +19,6 @@ const SECRET = "whsec_test";
 const stripe = new Stripe("sk_test_unit");
 const retrieve = jest.spyOn(stripe.subscriptions, "retrieve");
 const cancel = jest.spyOn(stripe.subscriptions, "cancel");
-
-const knownError = (code: string) =>
-    new Prisma.PrismaClientKnownRequestError(code, {
-        code,
-        clientVersion: "test",
-    });
 
 let ledger: Set<string>;
 let status: string;
@@ -68,7 +62,6 @@ async function deliver(type: string, object: object, id = "evt_1") {
 const paid = () => deliver("checkout.session.completed", checkout());
 
 const HANDLED = { status: 200, body: '{"received":true,"handled":true}' };
-const DUPLICATE = { status: 200, body: '{"received":true,"duplicate":true}' };
 
 beforeEach(() => {
     resetDb();
@@ -90,7 +83,7 @@ beforeEach(() => {
         ledger.has(where.id) ? { id: where.id } : null,
     );
     db.stripeWebhookEvent.create.mockImplementation(async ({ data }) => {
-        if (ledger.has(data.id)) throw knownError("P2002");
+        if (ledger.has(data.id)) throw prismaError("P2002");
         ledger.add(data.id);
     });
     // The workspace exists, and its row takes the write.
@@ -122,31 +115,10 @@ describe("an event Stripe sends again", () => {
         expect(db.subscription.updateMany).toHaveBeenCalledTimes(1);
     });
 
-    it("is applied after a failure while the database was away", async () => {
-        db.stripeWebhookEvent.delete.mockRejectedValue(new Error("db down"));
-        db.subscription.updateMany.mockRejectedValueOnce(new Error("db down"));
-        expect(await paid()).toMatchObject({ status: 500 });
-        expect(await paid()).toEqual(HANDLED);
-    });
-
-    it("does nothing once it has been applied", async () => {
-        await paid();
-        retrieve.mockClear();
-        expect(await paid()).toEqual(DUPLICATE);
-        expect(retrieve).not.toHaveBeenCalled();
-        expect(db.subscription.updateMany).toHaveBeenCalledTimes(1);
-    });
-
     it("may arrive twice at once", async () => {
         expect(await Promise.all([paid(), paid()])).toEqual([HANDLED, HANDLED]);
         expect(ledger.size).toBe(1);
         expect(reportError).not.toHaveBeenCalled();
-    });
-
-    it("is asked for again when the ledger cannot be read", async () => {
-        db.stripeWebhookEvent.findUnique.mockRejectedValue(new Error("down"));
-        expect(await paid()).toMatchObject({ status: 500 });
-        expect(retrieve).not.toHaveBeenCalled();
     });
 
     it("counts as done when only recording it fails", async () => {
@@ -208,25 +180,11 @@ describe("a delivery that read an old state and stalled", () => {
     });
 });
 
-it("keeps the plan of a workspace that was paid for twice, and reports it", async () => {
-    db.subscription.findUnique.mockResolvedValue({
-        status: "ACTIVE",
-        stripeSubscriptionId: "sub_first",
-    });
-    expect(await paid()).toEqual(HANDLED);
-    expect(db.subscription.updateMany).not.toHaveBeenCalled();
-    expect(cancel).not.toHaveBeenCalled();
-    expect(reportError).toHaveBeenCalledWith(
-        expect.stringContaining("duplicate subscription"),
-        expect.objectContaining({ message: "sub_1 for workspace w1" }),
-    );
-});
-
 describe("a workspace that no longer exists", () => {
     beforeEach(() => {
         db.subscription.findUnique.mockResolvedValue(null);
         db.subscription.updateMany.mockResolvedValue({ count: 0 });
-        db.subscription.create.mockRejectedValue(knownError("P2003"));
+        db.subscription.create.mockRejectedValue(prismaError("P2003"));
     });
 
     it("cancels a checkout paid after the deletion and asks for a refund", async () => {

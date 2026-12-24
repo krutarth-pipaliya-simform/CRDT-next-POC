@@ -1,11 +1,15 @@
 import type { Subscription } from "@prisma/client";
-import Stripe from "stripe";
+import type Stripe from "stripe";
 
 import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
 import { getStripeContext } from "@/lib/stripe";
 
-import { hasEnded, isMissingResource } from "./subscription-guards";
+import {
+    hasEnded,
+    isMissingResource,
+    stripeErrorDetails,
+} from "./subscription-guards";
 
 import "server-only";
 
@@ -61,7 +65,7 @@ async function closeCheckout(stripe: Stripe, sessionId: string) {
     } catch (error) {
         // Paid or expired since it was listed? Stripe has no error code for
         // that, so look.
-        if (!(error instanceof Stripe.errors.StripeInvalidRequestError)) {
+        if (stripeErrorDetails(error).type !== "StripeInvalidRequestError") {
             throw error;
         }
         const session = await stripe.checkout.sessions.retrieve(
@@ -189,6 +193,14 @@ export async function cancelWorkspaceBilling(
             ? await closeCheckoutsAndList(stripe, workspaceId, customer)
             : null;
         const found = ofCustomer ?? [];
+        if (customer && !ofCustomer && !storedId) {
+            // No plan is stored, so this does not stop the deletion.
+            reportError(
+                "[billing] deleting a Free workspace whose Stripe customer Stripe does not know; check that nothing is being charged",
+                new Error(`${customer} of workspace ${workspaceId}`),
+                { workspaceId },
+            );
+        }
 
         // Not of the stored customer: two first checkouts at once could once
         // leave a subscription beside the customer of the other.
@@ -232,7 +244,7 @@ export async function cancelWorkspaceBilling(
         });
         const mayHaveEnded = cancelledPlan || (cancelling && !isRefusal(error));
         const unreachable =
-            error instanceof Stripe.errors.StripeConnectionError;
+            stripeErrorDetails(error).type === "StripeConnectionError";
         return {
             success: false,
             error: [
@@ -252,12 +264,8 @@ export async function cancelWorkspaceBilling(
 
 /** Whether Stripe answered no, so that nothing changed there. */
 function isRefusal(error: unknown): boolean {
-    return (
-        error instanceof Stripe.errors.StripeError &&
-        error.statusCode !== undefined &&
-        error.statusCode >= 400 &&
-        error.statusCode < 500
-    );
+    const { statusCode } = stripeErrorDetails(error);
+    return statusCode !== undefined && statusCode >= 400 && statusCode < 500;
 }
 
 /**

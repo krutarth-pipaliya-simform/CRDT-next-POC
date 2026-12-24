@@ -92,3 +92,20 @@ export function isMissingCustomer(error: unknown): boolean {
         (error as { param?: unknown }).param === "customer"
     );
 }
+
+/**
+ * What kind of Stripe error this is, by its fields. `instanceof` is not
+ * reliable: the client is shared across the server, and Next gives routes and
+ * Server Actions separate copies of the SDK, each with its own classes.
+ */
+export function stripeErrorDetails(error: unknown): {
+    type?: string;
+    statusCode?: number;
+} {
+    if (typeof error !== "object" || error === null) return {};
+    const { type, statusCode } = error as Record<string, unknown>;
+    return {
+        type: typeof type === "string" ? type : undefined,
+        statusCode: typeof statusCode === "number" ? statusCode : undefined,
+    };
+}

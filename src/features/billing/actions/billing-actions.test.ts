@@ -102,6 +102,8 @@ function expectNothingHappened() {
         stripe.checkout.sessions.create,
         stripe.customers.create,
         stripe.billingPortal.sessions.create,
+        db.subscription.createMany,
+        db.subscription.updateMany,
         db.subscription.upsert,
         revalidatePath,
     ]) {
@@ -321,7 +323,11 @@ describe("createCheckoutSessionAction", () => {
         createCheckoutSessionAction({ workspaceId: "w1", plan });
 
     beforeEach(() => {
+        // No row until the action stores the new customer.
         db.subscription.findUnique.mockResolvedValue(null);
+        db.subscription.createMany.mockImplementation(async ({ data }) => {
+            db.subscription.findUnique.mockResolvedValue(data[0]);
+        });
         stripe.customers.create.mockResolvedValue({ id: "cus_new" });
         stripe.subscriptions.list.mockResolvedValue({ data: [] });
         stripe.checkout.sessions.list.mockResolvedValue({ data: [] });
@@ -362,11 +368,16 @@ describe("createCheckoutSessionAction", () => {
 
     it("remembers a new customer without granting a plan", async () => {
         await start();
-        expect(db.subscription.upsert).toHaveBeenCalledWith({
-            where: { workspaceId: "w1" },
-            create: { workspaceId: "w1", stripeCustomerId: "cus_new" },
-            update: { stripeCustomerId: "cus_new" },
+        expect(db.subscription.createMany).toHaveBeenCalledWith({
+            data: [{ workspaceId: "w1", stripeCustomerId: "cus_new" }],
+            skipDuplicates: true,
         });
+        // A row that was already there gets the customer, and only that.
+        expect(db.subscription.updateMany).toHaveBeenCalledWith({
+            where: { workspaceId: "w1", stripeCustomerId: null },
+            data: { stripeCustomerId: "cus_new" },
+        });
+        expect(db.subscription.upsert).not.toHaveBeenCalled();
     });
 
     describe("for a workspace that has a Stripe customer", () => {
@@ -465,6 +476,7 @@ describe("createCheckoutSessionAction", () => {
     ])("reports it when Stripe %s", async (_name, answer) => {
         stripe.checkout.sessions.create.mockImplementation(answer);
         expect((await start()).success).toBe(false);
+        expect(stripe.checkout.sessions.create).toHaveBeenCalledTimes(1);
     });
 });
 
