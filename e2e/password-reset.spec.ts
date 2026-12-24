@@ -149,51 +149,72 @@ test.describe("Password reset (FR-3)", () => {
         ).toBeVisible();
     });
 
-    test.describe("without JavaScript", () => {
-        // The browser posts the form itself, as it also does when someone is
-        // faster than hydration.
-        test.use({ javaScriptEnabled: false });
-
-        test("resets the password, and no Referer shows the token", async ({
-            page,
-            baseURL,
-        }) => {
-            await requestResetLink(page, email);
-            const resetUrl = await emailedLink(
-                page.request,
-                email,
-                "Reset your password",
-            );
-            const token = resetUrl.split("token=")[1];
-
-            const requests: Request[] = [];
-            page.on("request", (request) => requests.push(request));
-            await page.goto(resetUrl);
-            await page
-                .getByLabel("New password", { exact: true })
-                .fill(newPassword);
-            await page
-                .getByLabel("Confirm new password", { exact: true })
-                .fill(newPassword);
-            await page
-                .getByRole("button", { name: "Set new password" })
-                .click();
-            await expect(
-                page.getByText("Your password has been changed"),
-            ).toBeVisible({ timeout: 15000 });
-
-            // Next.js refuses an action whose Origin is "null".
-            const post = requests.find((r) => r.method() === "POST");
-            expect(await post?.headerValue("origin")).toBe(baseURL);
-            for (const request of requests) {
-                const referer = await request.headerValue("referer");
-                expect(referer ?? "", request.url()).not.toContain(token);
-            }
-
-            await logIn(page, newPassword);
-            await expect(
-                page.getByRole("heading", { name: "Your workspaces" }),
-            ).toBeVisible({ timeout: 15000 });
+    /** Keeps the scripts of the page's next load waiting until released. */
+    async function holdScripts(page: Page) {
+        const pattern = "**/_next/static/**/*.js*";
+        let release = () => {};
+        const released = new Promise<void>((resolve) => {
+            release = resolve;
         });
+        await page.route(pattern, async (route) => {
+            await released;
+            await route.continue();
+        });
+        return release;
+    }
+
+    test("sends forms submitted before the page has loaded, and no Referer shows the token", async ({
+        page,
+        baseURL,
+    }) => {
+        const requests: Request[] = [];
+        page.on("request", (request) => requests.push(request));
+        const posts = () => requests.filter((r) => r.method() === "POST");
+
+        let releaseScripts = await holdScripts(page);
+        await page.goto("/forgot-password", { waitUntil: "commit" });
+        await page.getByLabel("Email").fill(email);
+        await page.getByRole("button", { name: "Send reset link" }).click();
+        expect(posts()).toHaveLength(0);
+        releaseScripts();
+        await expect(
+            page.getByText("If an account exists for that email"),
+        ).toBeVisible({ timeout: 15000 });
+
+        const resetUrl = await emailedLink(
+            page.request,
+            email,
+            "Reset your password",
+        );
+        const token = resetUrl.split("token=")[1];
+
+        await page.unrouteAll();
+        requests.length = 0;
+        releaseScripts = await holdScripts(page);
+        await page.goto(resetUrl, { waitUntil: "commit" });
+        await page
+            .getByLabel("New password", { exact: true })
+            .fill(newPassword);
+        await page
+            .getByLabel("Confirm new password", { exact: true })
+            .fill(newPassword);
+        await page.getByRole("button", { name: "Set new password" }).click();
+        expect(posts()).toHaveLength(0);
+        releaseScripts();
+        await expect(
+            page.getByText("Your password has been changed"),
+        ).toBeVisible({ timeout: 15000 });
+
+        // Next.js refuses an action whose Origin is "null".
+        expect(await posts()[0].headerValue("origin")).toBe(baseURL);
+        for (const request of requests) {
+            const referer = await request.headerValue("referer");
+            expect(referer ?? "", request.url()).not.toContain(token);
+        }
+
+        await logIn(page, newPassword);
+        await expect(
+            page.getByRole("heading", { name: "Your workspaces" }),
+        ).toBeVisible({ timeout: 15000 });
     });
 });
