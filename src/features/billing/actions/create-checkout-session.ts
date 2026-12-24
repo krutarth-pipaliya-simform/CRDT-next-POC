@@ -4,9 +4,11 @@ import { auth } from "@/features/auth/lib/auth";
 import {
     checkoutBlockReason,
     isLiveStripeStatus,
+    isMissingCustomer,
 } from "@/features/billing/lib/subscription-guards";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
+import { isMissingParent } from "@/lib/prisma-errors";
 import { reportError } from "@/lib/report-error";
 import { getStripeContext, priceIdForPlan } from "@/lib/stripe";
 import { getAppUrl } from "@/lib/url";
@@ -83,62 +85,50 @@ export async function createCheckoutSessionAction(
         return { success: false, error: blocked };
     }
 
-    try {
-        const baseUrl = await getAppUrl();
-
-        // Reuse the workspace's Stripe customer so repeat upgrades keep one
-        // billing history instead of spawning a customer per checkout.
-        let customerId = existing?.stripeCustomerId ?? null;
-        if (customerId) {
-            // The row lags Stripe until the webhook lands (right after a
-            // payment, or while a failed delivery waits for its retry), so
-            // ask Stripe too before opening a second subscription.
-            const [subscriptions, openCheckouts] = await Promise.all([
-                stripe.subscriptions.list({
-                    customer: customerId,
-                    status: "all",
-                    limit: 100,
-                }),
-                stripe.checkout.sessions.list({
-                    customer: customerId,
-                    status: "open",
-                    limit: 100,
-                }),
-            ]);
-            if (subscriptions.data.some((s) => isLiveStripeStatus(s.status))) {
-                return {
-                    success: false,
-                    error: "This workspace already has a subscription that is still being set up. Refresh the page in a minute, or open Manage Billing.",
-                };
-            }
-            // Only the newest checkout may be paid: one left open in another
-            // tab would start a second subscription. Two clicks at the same
-            // moment can still both stay open (each lists before the other
-            // exists); if both are paid, the webhook keeps the first and
-            // reports the second for a refund.
-            await Promise.all(
-                openCheckouts.data.map((open) =>
-                    stripe.checkout.sessions.expire(open.id),
-                ),
-            );
-        } else {
-            const customer = await stripe.customers.create({
-                name: workspace.name,
-                email: session.user.email ?? undefined,
-                metadata: { workspaceId },
-            });
-            customerId = customer.id;
-
-            await db.subscription.upsert({
-                where: { workspaceId },
-                create: { workspaceId, stripeCustomerId: customerId },
-                update: { stripeCustomerId: customerId },
-            });
+    /** Opens a checkout for this customer, unless it already pays. */
+    const openCheckout = async (
+        customer: string,
+    ): Promise<CreateCheckoutSessionResult> => {
+        // The row lags Stripe until the webhook lands (right after a
+        // payment, or while a failed delivery waits for its retry), so
+        // ask Stripe too before opening a second subscription.
+        const [subscriptions, openCheckouts] = await Promise.all([
+            stripe.subscriptions.list({ customer, status: "all", limit: 100 }),
+            stripe.checkout.sessions.list({
+                customer,
+                status: "open",
+                limit: 100,
+            }),
+        ]);
+        if (subscriptions.data.some((s) => isLiveStripeStatus(s.status))) {
+            return {
+                success: false,
+                error: "This workspace already has a subscription that is still being set up. Refresh the page in a minute, or open Manage Billing.",
+            };
         }
+        // Only the newest checkout may be paid: one left open in another
+        // tab would start a second subscription. Two clicks at the same
+        // moment can still both stay open (each lists before the other
+        // exists); if both are paid, the webhook keeps the first and
+        // reports the second for a refund.
+        await Promise.all(
+            openCheckouts.data.map((open) =>
+                stripe.checkout.sessions.expire(open.id),
+            ),
+        );
 
+        // Stripe took a while: do not sell a plan for a deleted workspace.
+        const stillThere = await db.workspace.findUnique({
+            where: { id: workspaceId },
+            select: { id: true },
+        });
+        if (!stillThere)
+            return { success: false, error: "Workspace not found" };
+
+        const baseUrl = await getAppUrl();
         const checkout = await stripe.checkout.sessions.create({
             mode: "subscription",
-            customer: customerId,
+            customer,
             line_items: [{ price: priceId, quantity: 1 }],
             client_reference_id: workspaceId,
             metadata: { workspaceId },
@@ -147,16 +137,80 @@ export async function createCheckoutSessionAction(
             cancel_url: `${baseUrl}/${workspaceId}/settings/billing?checkout=cancelled`,
         });
 
-        if (!checkout.url) {
-            return {
-                success: false,
-                error: "Stripe did not return a checkout URL",
-            };
+        return checkout.url
+            ? { success: true, data: { url: checkout.url } }
+            : { success: false, error: "Stripe did not return a checkout URL" };
+    };
+
+    /** A new Stripe customer, stored in place of `replaced`. */
+    const newCustomer = async (replaced: string | null) => {
+        const customer = await stripe.customers.create({
+            name: workspace.name,
+            email: session.user?.email ?? undefined,
+            metadata: { workspaceId },
+        });
+        return storeCustomer(workspaceId, customer.id, replaced);
+    };
+
+    // Reuse the workspace's Stripe customer so repeat upgrades keep one
+    // billing history instead of spawning a customer per checkout.
+    const storedCustomer = existing?.stripeCustomerId ?? null;
+    try {
+        if (storedCustomer) {
+            try {
+                return await openCheckout(storedCustomer);
+            } catch (error) {
+                // Deleted at Stripe, or from before the keys changed. Not with
+                // a plan on the row: that may be live in the right account.
+                if (!isMissingCustomer(error) || existing?.plan !== "FREE") {
+                    throw error;
+                }
+            }
         }
 
-        return { success: true, data: { url: checkout.url } };
+        const customer = await newCustomer(storedCustomer);
+        if (!customer) return { success: false, error: "Workspace not found" };
+        return await openCheckout(customer);
     } catch (error) {
+        // The workspace was deleted meanwhile: open nothing that can be paid.
+        if (isMissingParent(error)) {
+            return { success: false, error: "Workspace not found" };
+        }
         reportError("[billing] checkout session failed", error);
         return { success: false, error: "Failed to start checkout" };
     }
+}
+
+/**
+ * Stores a new customer unless another checkout stored one first, and returns
+ * the one to use, or `null` if the workspace's row is gone. All of a
+ * workspace's checkouts must share a customer: a payment under another would
+ * be missed when the workspace is deleted.
+ */
+async function storeCustomer(
+    workspaceId: string,
+    stripeCustomerId: string,
+    replaced: string | null,
+): Promise<string | null> {
+    // Not an upsert: with nothing to update, two at once end in an error.
+    if (!replaced) {
+        await db.subscription.createMany({
+            data: [{ workspaceId, stripeCustomerId }],
+            skipDuplicates: true,
+        });
+    }
+    await db.subscription.updateMany({
+        where: {
+            workspaceId,
+            stripeCustomerId: replaced,
+            // A plan paid for meanwhile keeps the customer that pays for it.
+            ...(replaced ? { plan: "FREE" } : {}),
+        },
+        data: { stripeCustomerId },
+    });
+    const row = await db.subscription.findUnique({
+        where: { workspaceId },
+        select: { stripeCustomerId: true },
+    });
+    return row?.stripeCustomerId ?? null;
 }

@@ -84,3 +84,11 @@ export function isMissingResource(error: unknown): boolean {
         error.code === "resource_missing"
     );
 }
+
+/** Whether it says so about the customer, not about a price, for example. */
+export function isMissingCustomer(error: unknown): boolean {
+    return (
+        isMissingResource(error) &&
+        (error as { param?: unknown }).param === "customer"
+    );
+}
