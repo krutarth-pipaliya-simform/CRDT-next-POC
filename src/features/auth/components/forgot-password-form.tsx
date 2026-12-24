@@ -4,16 +4,27 @@ import { useActionState } from "react";
 import Link from "next/link";
 
 import { PaddockInput } from "@/components/paddock/paddock-field";
-import { requestPasswordResetAction } from "@/features/auth/actions/request-password-reset";
+import {
+    requestPasswordResetAction,
+    type RequestPasswordResetResult,
+} from "@/features/auth/actions/request-password-reset";
 import { AuthHeading } from "@/features/auth/components/auth-heading";
 import { AuthNotice } from "@/features/auth/components/auth-notice";
 import { AUTH_TEXT_LINK } from "@/features/auth/components/auth-styles";
 import { AuthSubmitButton } from "@/features/auth/components/auth-submit-button";
 import { DevVerifyQuickLink } from "@/features/auth/components/dev-verify-quick-link";
+import { settleAction } from "@/features/pwa/lib/action-failure";
+import { textField } from "@/lib/text-field";
 
 export function ForgotPasswordForm() {
-    const [state, formAction] = useActionState(
-        requestPasswordResetAction,
+    const [state, formAction, isPending] = useActionState(
+        (previous: RequestPasswordResetResult | null, formData: FormData) =>
+            settleAction(requestPasswordResetAction(previous, formData), {
+                name: "[auth] forgot password",
+                outcome: "no email was sent",
+                check: "Check your inbox before trying again.",
+                extra: { email: textField(formData, "email") },
+            }),
         null,
     );
 
@@ -48,10 +59,15 @@ export function ForgotPasswordForm() {
                         label="Email"
                         placeholder="name@example.com"
                         autoComplete="email"
+                        // Survives React resetting the form after a failure.
+                        defaultValue={
+                            state && "email" in state ? state.email : undefined
+                        }
                         required
                     />
 
-                    {state?.success === false && (
+                    {/* Gone while it runs, so a repeat is announced again. */}
+                    {state?.success === false && !isPending && (
                         <AuthNotice tone="danger">{state.error}</AuthNotice>
                     )}
 

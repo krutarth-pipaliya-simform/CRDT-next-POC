@@ -11,6 +11,7 @@ import {
     PaddockIconButton,
 } from "@/components/paddock/paddock-button";
 import { PaddockDialog } from "@/components/paddock/paddock-dialog";
+import { settleAction } from "@/features/pwa/lib/action-failure";
 import { formatRelativeTime } from "@/lib/format-time";
 
 import { deleteDocumentAction } from "../actions/delete-document";
@@ -44,10 +45,14 @@ export function DocumentCard({
     const handleDelete = () => {
         setDeleteError(null);
         startTransition(async () => {
-            const result = await deleteDocumentAction({
-                id: document.id,
-                workspaceId,
-            });
+            const result = await settleAction(
+                deleteDocumentAction({ id: document.id, workspaceId }),
+                {
+                    name: "[document] delete",
+                    outcome: "the document was not deleted",
+                    check: "Reload the page to see whether it is still there.",
+                },
+            );
 
             if (result.success) {
                 setIsDeleteDialogOpen(false);
@@ -138,7 +143,7 @@ export function DocumentCard({
                             variant="danger"
                             voice="display"
                             onClick={handleDelete}
-                            disabled={isPending}
+                            pending={isPending}
                         >
                             {isPending ? "Deleting…" : "Delete document"}
                         </PaddockButton>

@@ -1,6 +1,10 @@
 import { captureException } from "@sentry/nextjs";
 
-import { isCutOffResponse, isNetworkError } from "@/lib/network-error";
+import {
+    isCutOffResponse,
+    isNetworkError,
+    isOutdatedPageError,
+} from "@/lib/network-error";
 import { removeQueryValues } from "@/lib/query-values";
 
 export interface ReportErrorContext {
@@ -101,7 +105,7 @@ function isNewInBrowser(error: unknown): boolean {
         hasDigest ||
         isNetworkError(error) ||
         isCutOffResponse(error) ||
-        (error instanceof Error && error.name === "UnrecognizedActionError")
+        isOutdatedPageError(error)
     );
 }
 

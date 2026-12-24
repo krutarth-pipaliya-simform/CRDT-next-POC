@@ -24,6 +24,7 @@ import {
     findPictureProblem,
     PICTURE_NOT_AN_IMAGE,
 } from "@/features/profile/lib/picture-rules";
+import { SAFE_TO_RETRY, settleAction } from "@/features/pwa/lib/action-failure";
 import { cn } from "@/lib/cn";
 
 import { ProfileNotice, ProfileSection } from "./profile-section";
@@ -52,7 +53,15 @@ export function ProfilePicture({
             previous: UploadProfilePictureResult | null,
             formData: FormData,
         ) => {
-            const result = await uploadProfilePicture(previous, formData);
+            const result = await settleAction(
+                uploadProfilePicture(previous, formData),
+                {
+                    name: "[profile] upload picture",
+                    outcome: "the picture was not uploaded",
+                    check: SAFE_TO_RETRY,
+                    extra: { code: "CALL_FAILED" },
+                },
+            );
             // React has emptied the file input either way, so the preview goes
             // too: the saved picture shows, new after a success.
             setPreviewUrl(null);
@@ -100,7 +109,12 @@ export function ProfilePicture({
     const handleRemove = () => {
         setRemoveState(null);
         startRemoving(async () => {
-            const result = await removeProfilePicture();
+            const result = await settleAction(removeProfilePicture(), {
+                name: "[profile] remove picture",
+                outcome: "the picture was not removed",
+                check: SAFE_TO_RETRY,
+                extra: { code: "CALL_FAILED" },
+            });
             setRemoveState(result);
             if (!result.success) return;
             setFileError(null);
@@ -166,7 +180,9 @@ export function ProfilePicture({
                             {fileError}
                         </ProfileNotice>
                     )}
+                    {/* Gone while uploading, so a repeat is announced again. */}
                     {!fileError &&
+                        !isUploading &&
                         uploadState?.error &&
                         !removeState?.success && (
                             <ProfileNotice intent="danger">
@@ -174,6 +190,7 @@ export function ProfilePicture({
                             </ProfileNotice>
                         )}
                     {!fileError &&
+                        !isUploading &&
                         uploadState?.success &&
                         !removeState?.success && (
                             <ProfileNotice intent="success">
@@ -215,7 +232,7 @@ export function ProfilePicture({
                                 <PaddockButton
                                     type="submit"
                                     size="sm"
-                                    disabled={isUploading}
+                                    pending={isUploading}
                                 >
                                     {isUploading ? "Uploading..." : "Upload"}
                                 </PaddockButton>
@@ -267,7 +284,7 @@ export function ProfilePicture({
                             variant="danger"
                             voice="plain"
                             onClick={handleRemove}
-                            disabled={isRemoving}
+                            pending={isRemoving}
                         >
                             {isRemoving ? "Removing..." : "Remove picture"}
                         </PaddockButton>

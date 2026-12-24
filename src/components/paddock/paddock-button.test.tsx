@@ -1,6 +1,7 @@
 /**
  * @jest-environment jsdom
  */
+import type { FormEvent } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -33,6 +34,32 @@ describe("PaddockButton", () => {
         expect(button).toHaveAttribute("type", "submit");
         await userEvent.click(button);
         expect(onClick).not.toHaveBeenCalled();
+    });
+
+    it("ignores presses while pending, but keeps the focus", async () => {
+        const onClick = jest.fn();
+        const onSubmit = jest.fn((event: FormEvent) => event.preventDefault());
+        const form = (pending: boolean) => (
+            <form onSubmit={onSubmit}>
+                <PaddockButton
+                    type="submit"
+                    pending={pending}
+                    onClick={onClick}
+                >
+                    Go
+                </PaddockButton>
+            </form>
+        );
+        const { rerender } = render(form(false));
+        const button = screen.getByRole("button", { name: "Go" });
+        button.focus();
+
+        rerender(form(true));
+        expect(button).toHaveFocus();
+        expect(button).toHaveAttribute("aria-disabled", "true");
+        await userEvent.click(button);
+        expect(onClick).not.toHaveBeenCalled();
+        expect(onSubmit).not.toHaveBeenCalled();
     });
 
     it("applies variant classes", () => {

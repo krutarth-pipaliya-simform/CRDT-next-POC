@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { PaddockButton } from "@/components/paddock/paddock-button";
 import { PaddockDialog } from "@/components/paddock/paddock-dialog";
 import { PaddockInput } from "@/components/paddock/paddock-field";
+import { settleAction } from "@/features/pwa/lib/action-failure";
 
 import { createDocumentAction } from "../actions/create-document";
 
@@ -33,10 +34,18 @@ export function CreateDocumentDialog({
         setError(null);
 
         startTransition(async () => {
-            const result = await createDocumentAction({
-                workspaceId,
-                title: title.trim() || "Untitled Document",
-            });
+            const result = await settleAction(
+                createDocumentAction({
+                    workspaceId,
+                    title: title.trim() || "Untitled Document",
+                }),
+                {
+                    name: "[document] create",
+                    hasText: true,
+                    outcome: "the document was not created",
+                    check: "Reload the page and look for it before trying again.",
+                },
+            );
 
             if (result.success) {
                 setTitle("");
@@ -67,7 +76,7 @@ export function CreateDocumentDialog({
                     <PaddockButton
                         type="submit"
                         form={formId}
-                        disabled={isPending}
+                        pending={isPending}
                     >
                         {isPending ? "Creating…" : "Create document"}
                     </PaddockButton>

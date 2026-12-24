@@ -9,8 +9,16 @@ import {
     RadioCardGroup,
     type RadioCardOption,
 } from "@/components/paddock/radio-card-group";
-import { updateWorkspaceAction } from "@/features/workspace/actions/update-workspace";
-import { WorkspaceVisibility } from "@/schemas/workspace";
+import { SAFE_TO_RETRY, settleAction } from "@/features/pwa/lib/action-failure";
+import {
+    updateWorkspaceAction,
+    type UpdateWorkspaceResult,
+} from "@/features/workspace/actions/update-workspace";
+import { textField } from "@/lib/text-field";
+import {
+    updateWorkspaceSchema,
+    WorkspaceVisibility,
+} from "@/schemas/workspace";
 
 export interface UpdateWorkspaceFormProps {
     workspaceId: string;
@@ -42,13 +50,34 @@ export function UpdateWorkspaceForm({
     initialName,
     initialVisibility = WorkspaceVisibility.PRIVATE,
 }: UpdateWorkspaceFormProps) {
-    const boundUpdateAction = updateWorkspaceAction.bind(null, workspaceId);
     const [state, formAction, isPending] = useActionState(
-        boundUpdateAction,
+        (previous: UpdateWorkspaceResult | null, formData: FormData) =>
+            settleAction(
+                updateWorkspaceAction(workspaceId, previous, formData),
+                {
+                    name: "[workspace] update",
+                    hasText: true,
+                    outcome: "the settings were not saved",
+                    check: SAFE_TO_RETRY,
+                    extra: {
+                        field: null,
+                        values: {
+                            name: textField(formData, "name"),
+                            visibility:
+                                updateWorkspaceSchema.shape.visibility.safeParse(
+                                    formData.get("visibility"),
+                                ).data ?? null,
+                        },
+                    },
+                },
+            ),
         null,
     );
 
     const failure = state?.success === false ? state : null;
+
+    // Gone while saving, so the same message is announced again.
+    const shown = isPending ? null : failure;
 
     // React resets the form after the action, so after a failure what was
     // chosen comes back as each field's default.
@@ -60,7 +89,7 @@ export function UpdateWorkspaceForm({
                 label="Workspace name"
                 hint="2 to 50 characters. Everyone in the workspace sees this name."
                 defaultValue={failure?.values.name ?? initialName}
-                error={failure?.field === "name" ? failure.error : undefined}
+                error={shown?.field === "name" ? shown.error : undefined}
                 required
             />
 
@@ -71,17 +100,17 @@ export function UpdateWorkspaceForm({
                 defaultValue={failure?.values.visibility ?? initialVisibility}
             />
 
-            {failure?.field === null ? (
+            {shown?.field === null ? (
                 <p
                     role="alert"
                     className="m-0 text-sm font-semibold text-paddock-danger"
                 >
-                    {failure.error}
+                    {shown.error}
                 </p>
             ) : null}
 
             <div className="flex flex-wrap items-center gap-4">
-                <PaddockButton type="submit" disabled={isPending}>
+                <PaddockButton type="submit" pending={isPending}>
                     {isPending ? "Saving..." : "Save changes"}
                 </PaddockButton>
                 {state?.success && !isPending ? (

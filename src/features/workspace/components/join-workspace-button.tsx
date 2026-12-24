@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 
 import { PaddockButton } from "@/components/paddock/paddock-button";
+import { SAFE_TO_RETRY, settleAction } from "@/features/pwa/lib/action-failure";
 import { joinWorkspaceAction } from "@/features/workspace/actions/join-workspace";
 
 export interface JoinWorkspaceButtonProps {
@@ -16,7 +17,11 @@ export function JoinWorkspaceButton({ token }: JoinWorkspaceButtonProps) {
     const handleJoin = () => {
         setError(null);
         startTransition(async () => {
-            const result = await joinWorkspaceAction(token);
+            const result = await settleAction(joinWorkspaceAction(token), {
+                name: "[workspace] join",
+                outcome: "you have not joined",
+                check: SAFE_TO_RETRY,
+            });
             if (result?.error) {
                 setError(result.error);
             }
@@ -35,7 +40,7 @@ export function JoinWorkspaceButton({ token }: JoinWorkspaceButtonProps) {
             )}
             <PaddockButton
                 onClick={handleJoin}
-                disabled={isPending}
+                pending={isPending}
                 className="w-full"
             >
                 {isPending ? "Joining Workspace..." : "Accept Invitation"}

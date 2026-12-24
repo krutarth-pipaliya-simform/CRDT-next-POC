@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 
 import { PaddockButton } from "@/components/paddock/paddock-button";
 import { PaddockDialog } from "@/components/paddock/paddock-dialog";
+import { settleAction } from "@/features/pwa/lib/action-failure";
 import { removeMemberAction } from "@/features/workspace/actions/remove-member";
 
 export interface RemoveMemberButtonProps {
@@ -30,7 +31,14 @@ export function RemoveMemberButton({
     const handleRemove = () => {
         setError(null);
         startTransition(async () => {
-            const result = await removeMemberAction(workspaceId, memberId);
+            const result = await settleAction(
+                removeMemberAction(workspaceId, memberId),
+                {
+                    name: "[workspace] remove member",
+                    outcome: "nobody was removed",
+                    check: "Reload the page to see whether they are still a member.",
+                },
+            );
             if (result.error) {
                 setError(result.error);
             } else {
@@ -75,7 +83,7 @@ export function RemoveMemberButton({
                             variant="danger"
                             voice="plain"
                             onClick={handleRemove}
-                            disabled={isPending}
+                            pending={isPending}
                         >
                             {isPending ? "Removing..." : "Remove member"}
                         </PaddockButton>
