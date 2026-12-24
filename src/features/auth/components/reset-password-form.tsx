@@ -13,10 +13,33 @@ import { AuthSubmitButton } from "@/features/auth/components/auth-submit-button"
 
 export interface ResetPasswordFormProps {
     token: string;
+    /** Why the link cannot be used, instead of the form. */
+    linkError?: string;
 }
 
-export function ResetPasswordForm({ token }: ResetPasswordFormProps) {
+export function ResetPasswordForm({
+    token,
+    linkError,
+}: ResetPasswordFormProps) {
     const [state, formAction] = useActionState(resetPasswordAction, null);
+
+    if (linkError && !state?.success) {
+        return (
+            <div className="flex flex-col">
+                <AuthHeading
+                    serif="Link no longer"
+                    heavy="works"
+                    className="mb-6"
+                />
+                <AuthNotice tone="danger">{linkError}</AuthNotice>
+                <p className="mt-7 mb-0 text-sm">
+                    <Link href="/forgot-password" className={AUTH_TEXT_LINK}>
+                        Request a new link
+                    </Link>
+                </p>
+            </div>
+        );
+    }
 
     return (
         <div className="flex flex-col">
@@ -36,8 +59,8 @@ export function ResetPasswordForm({ token }: ResetPasswordFormProps) {
             ) : (
                 <>
                     <p className="m-0 mb-7.5 text-paddock-subtle">
-                        The link works once. Other devices that are already
-                        signed in stay signed in.
+                        The link works once. Every device that is signed in to
+                        your account is signed out within about a minute.
                     </p>
                     <form action={formAction} className="flex flex-col gap-4">
                         <input type="hidden" name="token" value={token} />

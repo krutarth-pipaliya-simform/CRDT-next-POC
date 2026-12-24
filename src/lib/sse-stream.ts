@@ -60,6 +60,8 @@ export interface SseStreamOptions {
      * Defaults to the access limit or `SSE_MAX_AGE_MS`, whichever is shorter.
      */
     maxAgeMs?: number;
+    /** `Session.checkedAt` of the reader's session; shortens the default. */
+    sessionCheckedAt?: number;
 }
 
 /**
@@ -79,7 +81,11 @@ export function createSseResponse({
     catchUp,
     onHeartbeat,
     heartbeatMs = SSE_HEARTBEAT_INTERVAL_MS,
-    maxAgeMs = Math.min(liveAccessTtlSeconds() * 1000, SSE_MAX_AGE_MS),
+    sessionCheckedAt,
+    maxAgeMs = Math.min(
+        liveAccessTtlSeconds(sessionCheckedAt) * 1000,
+        SSE_MAX_AGE_MS,
+    ),
 }: SseStreamOptions): Response {
     const encoder = new TextEncoder();
     let teardown = () => {};

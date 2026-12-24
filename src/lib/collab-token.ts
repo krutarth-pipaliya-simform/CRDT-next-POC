@@ -18,6 +18,8 @@ export interface CollabGrant {
     room: string;
     userId: string;
     access: CollabAccess;
+    /** `Session.checkedAt` of the session that asks. */
+    sessionCheckedAt?: number;
 }
 
 export function collabSecret(): string {
@@ -43,7 +45,7 @@ export function signCollabTicket(
     grant: CollabGrant,
     { now = Date.now(), secret = collabSecret() } = {},
 ): CollabTicket {
-    const lifetimeSeconds = liveAccessTtlSeconds();
+    const lifetimeSeconds = liveAccessTtlSeconds(grant.sessionCheckedAt, now);
     const payload = Buffer.from(
         JSON.stringify({
             r: grant.room,
