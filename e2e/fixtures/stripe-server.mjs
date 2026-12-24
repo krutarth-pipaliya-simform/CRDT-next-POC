@@ -10,6 +10,7 @@
 //   POST /stub/subscriptions     creates a subscription (JSON: customer, price,
 //                                workspaceId), as if it was bought earlier
 //   POST /stub/subscriptions/<id>/end   ends it now, as at the period's end
+//   POST /stub/subscriptions/<id>/lock  makes Stripe refuse to cancel it
 //
 //   node e2e/fixtures/stripe-server.mjs    (port via STRIPE_FIXTURE_PORT)
 
@@ -24,6 +25,7 @@ const MONTH = 30 * 24 * 60 * 60;
 const customers = new Map();
 const sessions = new Map();
 const subscriptions = new Map();
+const lockedSubscriptions = new Set();
 const invoices = [];
 const requests = [];
 
@@ -241,6 +243,9 @@ function handleApi(method, path, params) {
         return updateSubscription(first, params);
     }
     if (route === "DELETE subscriptions" && first) {
+        if (lockedSubscriptions.has(first)) {
+            throw new StripeError(403, "forbidden", "This key may not cancel");
+        }
         return endSubscription(first);
     }
     if (resource === "checkout" && first === "sessions") {
@@ -344,6 +349,11 @@ function handleStub(method, path, body, response) {
     const end = /^\/stub\/subscriptions\/([^/]+)\/end$/.exec(path);
     if (method === "POST" && end) {
         return sendJson(response, 200, endSubscription(end[1]));
+    }
+    const lock = /^\/stub\/subscriptions\/([^/]+)\/lock$/.exec(path);
+    if (method === "POST" && lock) {
+        lockedSubscriptions.add(lock[1]);
+        return sendJson(response, 200, {});
     }
     throw new StripeError(404, "url_invalid", `No ${method} ${path}`);
 }

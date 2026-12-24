@@ -84,6 +84,16 @@ function subscriptionData(subscription: SyncableSubscription) {
     };
 }
 
+/** Equal for two readings of a subscription that would be written alike. */
+export function subscriptionFingerprint(
+    subscription: SyncableSubscription,
+): string {
+    return JSON.stringify([
+        subscription.status,
+        subscriptionData(subscription),
+    ]);
+}
+
 /**
  * Write a Stripe subscription onto the workspace it belongs to. Used by every
  * webhook branch so checkout, renewal and cancellation all converge on one shape.

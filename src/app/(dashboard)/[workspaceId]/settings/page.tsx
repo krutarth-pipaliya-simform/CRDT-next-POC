@@ -2,6 +2,8 @@ import { notFound } from "next/navigation";
 
 import { DisplayHeading } from "@/components/paddock/display-heading";
 import { auth } from "@/features/auth/lib/auth";
+import { PLANS } from "@/features/billing/lib/plans";
+import { getWorkspaceSubscription } from "@/features/billing/queries/get-workspace-subscription";
 import { DeleteWorkspaceButton } from "@/features/workspace/components/delete-workspace-button";
 import { LeaveWorkspaceButton } from "@/features/workspace/components/leave-workspace-button";
 import { UpdateWorkspaceForm } from "@/features/workspace/components/update-workspace-form";
@@ -22,14 +24,18 @@ const SECTION_BODY = "min-w-0 flex-[999_1_32.5rem]";
 export default async function SettingsPage({ params }: SettingsPageProps) {
     const { workspaceId } = await params;
     await verifyWorkspaceRole(workspaceId, ["ADMIN"]);
-    const [workspace, session] = await Promise.all([
+    const [workspace, session, subscription] = await Promise.all([
         getWorkspace(workspaceId),
         auth(),
+        getWorkspaceSubscription(workspaceId),
     ]);
 
     if (!workspace) {
         notFound();
     }
+
+    // The plan being billed, not the effective one: an unpaid plan ends too.
+    const plan = subscription?.plan ?? "FREE";
 
     return (
         <div className="flex flex-col gap-14 pt-2">
@@ -112,7 +118,12 @@ export default async function SettingsPage({ params }: SettingsPageProps) {
                                 document, task and message in it.
                             </p>
                         </div>
-                        <DeleteWorkspaceButton workspaceId={workspaceId} />
+                        <DeleteWorkspaceButton
+                            workspaceId={workspaceId}
+                            paidPlanName={
+                                plan === "FREE" ? null : PLANS[plan].name
+                            }
+                        />
                     </div>
                 </div>
             </section>
