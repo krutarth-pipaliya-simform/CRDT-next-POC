@@ -107,3 +107,15 @@ it.each([
     const names = [...text.matchAll(/^event: (.+)$/gm)].map(([, name]) => name);
     expect(names).toEqual(all);
 });
+
+it("ends within five minutes of the session's last check", async () => {
+    jest.useFakeTimers();
+    auth.mockResolvedValue({
+        user: { id: "u1" },
+        checkedAt: Date.now() - 50_000,
+    });
+    const { response } = await open();
+    await jest.advanceTimersByTimeAsync(250_000);
+    jest.useRealTimers();
+    expect(await response.text()).toContain("event: renew");
+});

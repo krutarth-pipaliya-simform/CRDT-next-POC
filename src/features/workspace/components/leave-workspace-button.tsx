@@ -22,6 +22,7 @@ import { getTransferCandidatesAction } from "@/features/workspace/actions/get-tr
 import { leaveWorkspaceAction } from "@/features/workspace/actions/leave-workspace";
 import { cn } from "@/lib/cn";
 import { personLabel } from "@/lib/person-label";
+import { reportCallFailure } from "@/lib/report-error";
 import { toWorkspaceRole } from "@/schemas/workspace";
 
 export interface WorkspaceMemberInfo {
@@ -122,7 +123,8 @@ export function LeaveWorkspaceButton({
                 if (res.success) setFetched(res.data);
                 else setLoadError(res.error);
             })
-            .catch(() => {
+            .catch((error: unknown) => {
+                reportCallFailure("[workspace] candidates call failed", error);
                 if (!ignore) setLoadError("Failed to load workspace members");
             });
         return () => {

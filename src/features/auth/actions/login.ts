@@ -5,6 +5,7 @@ import { isRedirectError } from "next/dist/client/components/redirect-error";
 
 import { signIn } from "@/features/auth/lib/auth";
 import { afterSignInPath } from "@/lib/return-path";
+import { reportError } from "@/lib/report-error";
 import { loginSchema } from "@/schemas/auth";
 
 export type LoginActionResult =
@@ -28,20 +29,9 @@ export type LoginActionResult =
           email: string;
       };
 
-function getCauseErrorMessage(error: AuthError): string | undefined {
-    const cause = error.cause;
-    if (
-        typeof cause === "object" &&
-        cause !== null &&
-        "err" in cause &&
-        typeof cause.err === "object" &&
-        cause.err !== null &&
-        "message" in cause.err &&
-        typeof cause.err.message === "string"
-    ) {
-        return cause.err.message;
-    }
-    return undefined;
+/** The error Auth.js wrapped, such as a failed query in `authorize`. */
+function getCause(error: AuthError): Error | undefined {
+    return error.cause?.err;
 }
 
 export async function loginAction(
@@ -78,7 +68,7 @@ export async function loginAction(
         }
 
         if (error instanceof AuthError) {
-            const cause = getCauseErrorMessage(error);
+            const cause = getCause(error)?.message;
             if (
                 cause === "email_not_verified" ||
                 error.message.includes("email_not_verified")
@@ -90,10 +80,15 @@ export async function loginAction(
                 case "CredentialsSignin":
                     return { error: "Invalid email or password", email };
                 default:
+                    reportError(
+                        "[auth] login failed",
+                        getCause(error) ?? error,
+                    );
                     return { error: "Something went wrong", email };
             }
         }
 
+        reportError("[auth] login failed", error);
         return { error: "An unexpected error occurred", email };
     }
 }

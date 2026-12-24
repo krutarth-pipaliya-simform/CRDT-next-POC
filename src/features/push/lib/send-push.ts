@@ -3,7 +3,9 @@ import { after } from "next/server";
 import { sendNotification } from "web-push";
 
 import { db } from "@/lib/db";
+import { reportError } from "@/lib/report-error";
 
+import { PUSH_SERVICE_HOSTS } from "../schemas";
 import { getVapidDetails, type VapidDetails } from "./vapid";
 
 import "server-only";
@@ -83,6 +85,14 @@ async function withDeadline<T>(work: Promise<T>): Promise<T> {
     }
 }
 
+function pushServiceOf(endpoint: string): string {
+    return (
+        PUSH_SERVICE_HOSTS.find((host) =>
+            new URL(endpoint).hostname.endsWith(host),
+        ) ?? "other"
+    );
+}
+
 /** Sends one push; true when the push service says the browser is gone. */
 async function sendOne(
     subscription: StoredSubscription,
@@ -114,8 +124,17 @@ async function sendOne(
                 : undefined;
         if (status === 404 || status === 410) return true;
         // Not the error itself: it carries the endpoint, which is a secret.
-        console.error(
-            `[push] Delivery failed (${status ?? (error instanceof Error ? error.message : "unknown error")})`,
+        const reason =
+            status ??
+            (error instanceof Error ? error.message : "unknown error");
+        // One event for an outage, not one per device; per service, because one
+        // of them refusing must not hide another.
+        reportError(
+            "[push] delivery failed",
+            new Error(`Push delivery failed (${reason})`),
+            {
+                throttleKey: `push:${pushServiceOf(subscription.endpoint)}:${reason}`,
+            },
         );
         return false;
     }
@@ -192,7 +211,7 @@ export async function deliverPush(
             });
         }
     } catch (error) {
-        console.error("[push] Could not deliver notifications:", error);
+        reportError("[push] could not deliver notifications", error);
     }
 }
 

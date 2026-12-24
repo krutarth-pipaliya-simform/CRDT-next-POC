@@ -79,6 +79,7 @@ export async function getCollabTicketAction(
                 room,
                 userId: session.user.id,
                 access: canWrite ? "read-write" : "read-only",
+                sessionCheckedAt: session.checkedAt,
             }),
         };
     } catch (error) {

@@ -1,3 +1,5 @@
+import { reportError } from "@/lib/report-error";
+
 import { PAGES_CACHE_PREFIX } from "./constants";
 import { askWorker, tellWorker } from "./worker-client";
 
@@ -26,7 +28,7 @@ export async function forgetSavedPages(
         const done = await askWorker({ type: "SIGN_OUT", sessionId });
         if (!done) await deletePageCaches();
     } catch (error) {
-        console.error("[pwa] could not clear saved pages", error);
+        reportError("[pwa] could not clear saved pages", error);
     }
 }
 

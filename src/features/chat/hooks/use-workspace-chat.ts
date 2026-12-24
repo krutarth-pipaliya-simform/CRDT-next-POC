@@ -8,6 +8,7 @@ import { useCollabTicketRenewal } from "@/features/collab/hooks/use-collab-ticke
 import { useRetrier } from "@/hooks/use-retrier";
 import { collabRooms, type CollabTicket } from "@/lib/collab-rooms";
 import { getUserColor } from "@/lib/presence";
+import { reportCallFailure, reportError } from "@/lib/report-error";
 import { chatAttachmentKind, chatBroadcastSchema } from "@/schemas/chat";
 
 import { sendMessageAction } from "../actions/send-message";
@@ -152,10 +153,9 @@ export function useWorkspaceChat({
                 },
             );
         } catch (error) {
-            console.warn(
-                "[Chat] Failed to instantiate WebsocketProvider:",
-                error,
-            );
+            reportError("[chat] live room failed", error, {
+                throttleKey: "chat-room",
+            });
             return null;
         }
     });
@@ -476,7 +476,9 @@ export function useWorkspaceChat({
                 broadcast(result.data);
                 return null;
             } catch (error) {
-                console.error("[Chat] Failed to deliver message:", error);
+                reportCallFailure("[chat] send call failed", error, {
+                    workspaceId,
+                });
                 markFailed(localId);
                 if (file) {
                     return `"${file.name}" could not be sent. Check your connection and try again.`;

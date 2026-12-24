@@ -85,6 +85,10 @@ services:
       # Comma-separated origins allowed to connect; "*" is for local use only.
       CORS_ORIGIN: ${COLLAB_CORS_ORIGIN:-*}
       COLLAB_SECRET: ${COLLAB_SECRET:?set COLLAB_SECRET in .env (shared with the app)}
+      # Empty = error monitoring off.
+      COLLAB_SENTRY_DSN: ${COLLAB_SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-${NEXT_PUBLIC_SENTRY_ENVIRONMENT:-}}
+      SENTRY_RELEASE: ${SENTRY_RELEASE:-${NEXT_PUBLIC_SENTRY_RELEASE:-}}
 
 volumes:
   pgdata:

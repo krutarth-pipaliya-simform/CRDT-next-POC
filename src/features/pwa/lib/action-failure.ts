@@ -1,18 +1,7 @@
 import { unstable_rethrow } from "next/navigation";
 
-/**
- * True when a Server Action or fetch failed because the request never got an
- * answer. Browsers throw a TypeError for that; an answer the client could
- * not use (a 500, a failed render) is a different kind of error.
- */
-export function isNetworkError(error: unknown): boolean {
-    return (
-        error instanceof TypeError &&
-        /failed to fetch|networkerror|load failed|network request failed|network connection was lost/i.test(
-            error.message,
-        )
-    );
-}
+import { isNetworkError } from "@/lib/network-error";
+import { reportCallFailure } from "@/lib/report-error";
 
 /**
  * Turns a Server Action call that threw into its own failure result, so a
@@ -32,7 +21,7 @@ export async function settleAction<T>(
                 error: "You are offline, so this was not saved. Try again when you are connected.",
             };
         }
-        console.error("[action] failed", error);
+        reportCallFailure("[action] failed", error);
         return {
             success: false,
             error: "This was not saved because of a server problem. Try again in a moment.",

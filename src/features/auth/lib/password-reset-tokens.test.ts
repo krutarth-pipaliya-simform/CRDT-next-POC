@@ -193,7 +193,7 @@ describe("consumePasswordResetToken", () => {
 
         await expect(
             consumePasswordResetToken("raw", "new-hash"),
-        ).resolves.toEqual({ success: true });
+        ).resolves.toEqual({ success: true, userId: "u1" });
 
         expect(db.user.findUnique).toHaveBeenCalledWith(
             expect.objectContaining({ where: { email: "a@b.co" } }),
@@ -201,6 +201,8 @@ describe("consumePasswordResetToken", () => {
         const update = db.user.update.mock.calls[0]?.[0];
         expect(update.where).toEqual({ id: "u1" });
         expect(update.data.password).toBe("new-hash");
+        // Ends every session signed in under the old password.
+        expect(update.data.sessionVersion).toEqual({ increment: 1 });
         expect(update.data.emailVerified).toBeInstanceOf(Date);
         expect(db.verificationToken.deleteMany).toHaveBeenLastCalledWith({
             where: { identifier: "password-reset:a@b.co" },

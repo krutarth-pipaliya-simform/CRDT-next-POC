@@ -24,7 +24,7 @@ import type { init } from "@sentry/nextjs";
  * through `scrubText` before it leaves the process.
  */
 
-type InitOptions = Parameters<typeof init>[0];
+type InitOptions = NonNullable<Parameters<typeof init>[0]>;
 type Integration = Extract<
     NonNullable<InitOptions["integrations"]>,
     unknown[]

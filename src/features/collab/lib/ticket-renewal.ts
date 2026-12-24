@@ -1,5 +1,6 @@
 import { COLLAB_CLOSE_TICKET_EXPIRED } from "@/lib/collab-rooms";
 import type { CollabTicket } from "@/lib/collab-rooms";
+import { reportCallFailure } from "@/lib/report-error";
 
 import {
     getCollabTicketAction,
@@ -111,7 +112,12 @@ export function startTicketRenewal(
         if (stopped || inFlight) return;
         inFlight = true;
         lastRequestAt = performance.now();
-        const result = await getCollabTicketAction(target).catch(() => null);
+        const result = await getCollabTicketAction(target).catch(
+            (error: unknown) => {
+                reportCallFailure("[collab] ticket call failed", error);
+                return null;
+            },
+        );
         inFlight = false;
         if (stopped) return;
 

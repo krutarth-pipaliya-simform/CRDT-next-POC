@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
+import { reportError } from "@/lib/report-error";
 import { updateDocumentSchema } from "@/schemas/document";
 import { renameDocumentState } from "../lib/document-state";
 import { withLockedDocument } from "../lib/locked-document";
@@ -61,7 +62,11 @@ export async function updateDocumentAction(
         revalidatePath(`/${workspaceId}/documents`);
         revalidatePath(`/${workspaceId}/documents/${id}`);
         return { success: true, data: document };
-    } catch {
+    } catch (error) {
+        reportError("[document] rename failed", error, {
+            workspaceId,
+            extra: { documentId: id },
+        });
         return { success: false, error: "Failed to update document" };
     }
 }

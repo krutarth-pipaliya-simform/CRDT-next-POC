@@ -6,6 +6,8 @@ import { redirect } from "next/navigation";
 import { auth } from "@/features/auth/lib/auth";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
+import { isMissingRecord } from "@/lib/prisma-errors";
+import { reportError } from "@/lib/report-error";
 import { deleteUploadFolder } from "@/lib/upload-storage";
 
 export async function deleteWorkspaceAction(workspaceId: string) {
@@ -28,7 +30,11 @@ export async function deleteWorkspaceAction(workspaceId: string) {
         await deleteUploadFolder(["chat", workspaceId]);
 
         revalidatePath("/dashboard");
-    } catch {
+    } catch (error) {
+        if (isMissingRecord(error)) {
+            return { error: "This workspace no longer exists" };
+        }
+        reportError("[workspace] delete failed", error, { workspaceId });
         return { error: "Failed to delete workspace" };
     }
 

@@ -1,5 +1,6 @@
 import { init } from "@sentry/nextjs";
 
+import { queryValuesIntegration } from "@/lib/query-values";
 import {
     readServerSentryConfig,
     SENTRY_DATA_COLLECTION,
@@ -18,6 +19,6 @@ if (config.dsn) {
         dataCollection: SENTRY_DATA_COLLECTION,
         // Invite links, reset/verify tokens and email addresses never leave.
         ...SENTRY_SCRUB_HOOKS,
-        integrations: [sentryScrubIntegration],
+        integrations: [sentryScrubIntegration, queryValuesIntegration],
     });
 }

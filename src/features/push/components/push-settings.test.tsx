@@ -4,6 +4,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+import { reportCallFailure } from "@/lib/report-error";
 import {
     checkPushSubscriptionAction,
     subscribeToPushAction,
@@ -21,6 +22,8 @@ jest.mock("@/features/push/actions/push-subscription", () => ({
     subscribeToPushAction: jest.fn(),
     unsubscribeFromPushAction: jest.fn(),
 }));
+
+jest.mock("@/lib/report-error", () => ({ reportCallFailure: jest.fn() }));
 
 let browser: ReturnType<typeof installPushBrowser>;
 
@@ -102,6 +105,34 @@ it("shows a failure and stays off", async () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
         /could not be turned on/,
     );
+    expect(reportCallFailure).toHaveBeenCalledTimes(1);
+});
+
+it.each(["NotAllowedError", "AbortError"])(
+    "does not report a browser that answers %s",
+    async (name) => {
+        const user = userEvent.setup();
+        browser.subscribe.mockRejectedValue(new DOMException("no", name));
+        render(<PushSettings publicKey="AQID" />);
+        await user.click(await turnOn());
+        expect(await screen.findByRole("alert")).toBeInTheDocument();
+        expect(reportCallFailure).not.toHaveBeenCalled();
+    },
+);
+
+it("reports a failure to turn off", async () => {
+    const user = userEvent.setup();
+    const current = makeBrowserSubscription();
+    current.unsubscribe.mockRejectedValue(new Error("broken"));
+    browser.getSubscription.mockResolvedValue(current);
+    jest.mocked(checkPushSubscriptionAction).mockResolvedValue({
+        success: true,
+        data: { owned: true },
+    });
+    render(<PushSettings publicKey="AQID" />);
+    await user.click(await screen.findByRole("button", { name: "Turn off" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(reportCallFailure).toHaveBeenCalledTimes(1);
 });
 
 it("turns off a subscription made for a previous server key, and says so", async () => {

@@ -1,6 +1,7 @@
 name: CI
 
-# Pull request validation: lint, type-check, unit tests + coverage, build, e2e.
+# Pull request validation: lint, type-check, unit tests + coverage, build,
+# Docker images (built, never pushed), e2e.
 # The `sonar` job at the bottom runs after `quality` and consumes its coverage
 # artifact; it is skipped cleanly when SONAR_TOKEN is not available.
 #
@@ -106,6 +107,51 @@ jobs:
       - run: npm ci --legacy-peer-deps
       - name: Build (prisma generate && next build)
         run: npm run build
+
+  docker:
+    # The three images cd.yml ships, built the same way but never pushed. Keep
+    # contexts, targets and build-arg names in step with its `images` job.
+    # CD waits for this whole workflow, so an image that does not build on main
+    # also stops the deploy.
+    name: Docker image (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: app
+            context: .
+            target: runner
+            cache: app
+            # Placeholders; cd.yml fills these from repository variables.
+            build-args: |
+              NEXT_PUBLIC_COLLAB_WS_URL=ws://localhost:1234
+              NEXT_PUBLIC_SENTRY_DSN=
+              SENTRY_ORG=
+              SENTRY_PROJECT=
+          - image: tools
+            context: .
+            target: tools
+            # Its layers are all in the app image's cache, so it writes none.
+            cache: app
+          - image: collab
+            context: ./server
+            cache: collab
+    steps:
+      - uses: actions/checkout@v6
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          target: ${{ matrix.target }}
+          push: false
+          build-args: ${{ matrix.build-args }}
+          cache-from: type=gha,scope=${{ matrix.cache }}
+          # Only pushes to develop and main save layers; pull requests read
+          # them. A copy per pull request would fill the 10 GB cache quota.
+          cache-to: ${{ github.event_name == 'push' && matrix.image != 'tools' && format('type=gha,mode=max,scope={0},ignore-error=true', matrix.cache) || '' }}
 
   e2e:
     name: Playwright e2e
