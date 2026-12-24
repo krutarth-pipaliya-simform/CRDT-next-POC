@@ -211,7 +211,9 @@ docker compose up --build   # app :3000, collab :1234, postgres internal
 ```
 
 Optional compose variables: `APP_PORT`, `COLLAB_PORT`, `POSTGRES_*`,
-`NEXT_PUBLIC_COLLAB_WS_URL`, `COLLAB_CORS_ORIGIN` (restrict it in production).
+`NEXT_PUBLIC_COLLAB_WS_URL`, `COLLAB_CORS_ORIGIN` (restrict it in production),
+`COLLAB_SENTRY_DSN` (error monitoring of the collab server, read at runtime from
+the host's `.env`, so CD needs no variable for it).
 
 ### Deploy host prerequisites
 
