@@ -7,6 +7,8 @@ declare module "next-auth" {
          * saved pages to it, so they never outlive the sign-in (FR-22).
          */
         sessionId?: string;
+        /** When it was last checked against its user (ms epoch). */
+        checkedAt?: number;
         user: {
             id: string;
         } & DefaultSession["user"];
@@ -14,14 +16,18 @@ declare module "next-auth" {
 
     interface User {
         id?: string;
+        /** `User.sessionVersion` as this sign-in read it. */
+        sessionVersion?: number;
     }
 }
 
 declare module "next-auth/jwt" {
     interface JWT {
         id?: string;
-        /** When the session last confirmed its user still exists (ms epoch). */
+        /** When the session was last checked against its user (ms epoch). */
         userCheckedAt?: number;
+        /** `User.sessionVersion` at sign-in; see `session-check.ts`. */
+        sessionVersion?: number;
         /** Random id given at sign-in; see `Session.sessionId`. */
         sessionId?: string;
         /** When this sign-in began (ms epoch); see `sign-out-marker.ts`. */
@@ -32,7 +38,10 @@ declare module "next-auth/jwt" {
 declare module "@auth/core/jwt" {
     interface JWT {
         id?: string;
+        /** When the session was last checked against its user (ms epoch). */
         userCheckedAt?: number;
+        /** `User.sessionVersion` at sign-in; see `session-check.ts`. */
+        sessionVersion?: number;
         /** Random id given at sign-in; see `Session.sessionId`. */
         sessionId?: string;
         /** When this sign-in began (ms epoch); see `sign-out-marker.ts`. */

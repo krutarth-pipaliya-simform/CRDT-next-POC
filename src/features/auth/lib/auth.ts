@@ -2,6 +2,7 @@ import { PrismaAdapter } from "@auth/prisma-adapter";
 import bcrypt from "bcryptjs";
 import NextAuth from "next-auth";
 import { decode } from "next-auth/jwt";
+import { cookies } from "next/headers";
 import Credentials from "next-auth/providers/credentials";
 import GitHub from "next-auth/providers/github";
 import Google from "next-auth/providers/google";
@@ -10,19 +11,27 @@ import { findUserByEmail } from "@/features/auth/lib/find-user";
 import { db } from "@/lib/db";
 import { loginSchema } from "@/schemas/auth";
 
+import { checkSession } from "./session-check";
 import { sessionIdOf, startSession } from "./session-id";
 import { beginSignIn, isSignedOut, markSignedOut } from "./sign-out-marker";
 
-/**
- * How long a session may go between checks that its user still exists. A JWT
- * is never looked up on its own, so without this a deleted user stays signed
- * in until the token expires; with it they are signed out within a minute.
- */
-const USER_RECHECK_MS = 60_000;
+/** The session cookie as this request leaves it, and not as it was sent. */
+async function currentSessionCookie(name: string): Promise<string> {
+    return (await cookies())
+        .getAll()
+        .filter((cookie) => cookie.name.startsWith(name))
+        .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }))
+        .map(({ value }) => value)
+        .join("");
+}
 
-type SessionUserCheck = "exists" | "gone" | "unknown";
-
-export const { handlers, auth, signIn, signOut } = NextAuth({
+export const {
+    handlers,
+    auth,
+    signIn,
+    signOut,
+    unstable_update: updateSession,
+} = NextAuth({
     adapter: {
         ...PrismaAdapter(db),
         // Links a Google or GitHub sign-in to the account with that address
@@ -77,10 +86,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                     return null;
                 }
 
-                // The only place that needs the hash, so it is read only here.
+                // The hash is read only here. The session version must come from
+                // the same read: with a later one, a sign-in that overlaps a
+                // password change would outlive it.
                 const stored = await db.user.findUnique({
                     where: { id: user.id },
-                    select: { password: true },
+                    select: { password: true, sessionVersion: true },
                 });
                 if (!stored?.password) {
                     return null;
@@ -96,7 +107,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                     throw new Error("email_not_verified");
                 }
 
-                return user;
+                return { ...user, sessionVersion: stored.sessionVersion };
             },
         }),
     ],
@@ -104,58 +115,37 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         strategy: "jwt",
     },
     jwt: {
-        // Auth.js also reads the cookie without the `jwt` callback: an OAuth
-        // sign-in links the new account to the user it names. A signed-out
-        // session therefore decodes to a token that names nobody.
+        // Every read of the session starts here, also the one without the
+        // `jwt` callback: an OAuth sign-in links the new account to the user
+        // the cookie names. A session that ended (signed out, user deleted,
+        // new password) therefore decodes to a token that names nobody.
         async decode(params) {
             const token = await decode(params);
-            return token && (await isSignedOut(token)) ? {} : token;
+            if (!token) return token;
+            if (await isSignedOut(token)) return {};
+
+            const checked = await checkSession(token);
+            if (checked) return checked;
+
+            // The page that a password change renders again still gets the
+            // cookie the browser sent; the change has already replaced it.
+            const current = await currentSessionCookie(params.salt);
+            if (!current || current === params.token) return {};
+            const renewed = await decode({ ...params, token: current });
+            return (renewed && (await checkSession(renewed))) ?? {};
         },
     },
     callbacks: {
         async jwt({ token, user }) {
             if (user?.id) {
                 token.signedInAt = await beginSignIn();
-                return startSession(token, user.id);
+                return startSession(token, user.id, user.sessionVersion);
             }
 
-            // A late response can bring back the cookie of a session that
-            // signed out; it must not count, wherever the session is read.
-            if (await isSignedOut(token)) {
-                return null;
-            }
-
-            const userId = token.id ?? token.sub;
-            if (
-                userId &&
-                Date.now() - (token.userCheckedAt ?? 0) > USER_RECHECK_MS
-            ) {
-                // A failed lookup keeps the session and retries next request:
-                // a thrown error here would make Auth.js clear the cookie and
-                // sign everyone out during a database blip.
-                const check = await db.user
-                    .findUnique({ where: { id: userId }, select: { id: true } })
-                    .then((found): SessionUserCheck =>
-                        found ? "exists" : "gone",
-                    )
-                    .catch((error: unknown): SessionUserCheck => {
-                        console.error(
-                            "[auth] session user check failed",
-                            error,
-                        );
-                        return "unknown";
-                    });
-                // Returning null makes Auth.js clear the session cookie, so
-                // every later check (proxy, pages, actions) sees no session.
-                if (check === "gone") {
-                    return null;
-                }
-                if (check === "exists") {
-                    token.userCheckedAt = Date.now();
-                }
-            }
-
-            return token;
+            // Returning null makes Auth.js clear the session cookie, so every
+            // later check (proxy, pages, actions) sees no session. Nothing
+            // else here: `trigger: "update"` carries data from the browser.
+            return token.id || token.sub ? token : null;
         },
         async session({ session, token }) {
             if (session.user) {
@@ -168,6 +158,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                 if (userId) {
                     session.user.id = userId;
                     session.sessionId = sessionIdOf(token, userId);
+                    session.checkedAt = token.userCheckedAt;
                 }
             }
             return session;

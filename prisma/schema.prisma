@@ -29,6 +29,9 @@ model User {
   emailVerified DateTime?
   password      String?
   image         String?
+  /// Raised with every new password: a session signed in under an older one
+  /// ends (`src/features/auth/lib/session-check.ts`).
+  sessionVersion Int      @default(0)
   status        UserStatus @default(AVAILABLE)
   /// When `status` was last chosen, so the newest choice wins across tabs.
   statusChangedAt DateTime @default(now())

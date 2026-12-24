@@ -116,6 +116,9 @@ It covers code smells, security hotspots/vulnerabilities and coverage.
   `prisma migrate deploy`. A database created earlier with `prisma db push`
   already has the tables, so `migrate deploy` stops with P3005 until it is
   baselined once (see below).
+- **First deploy with `User.sessionVersion`**: while the old and new app
+  versions run together, a password changed on the old one does not end other
+  sessions, and someone who logs in there may be asked to log in again.
 - **Migrations connect through `DIRECT_URL`** when it is set, else
   `DATABASE_URL` (`prisma.config.ts`). Set it when `DATABASE_URL` is a
   transaction pooler such as PgBouncer. Compose only sets `DATABASE_URL`.

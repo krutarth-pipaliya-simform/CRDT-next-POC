@@ -1,5 +1,7 @@
 import crypto from "crypto";
 
+import type { Prisma } from "@prisma/client";
+
 import { findUserByEmail } from "@/features/auth/lib/find-user";
 import { db } from "@/lib/db";
 
@@ -62,6 +64,19 @@ export async function createPasswordResetToken(
     return { status: "created", token };
 }
 
+/**
+ * Makes every unused reset link of an account useless. `email` is the account's
+ * own stored address, the one its tokens are issued for.
+ */
+export async function deletePasswordResetTokens(
+    email: string,
+    client: Pick<Prisma.TransactionClient, "verificationToken">,
+): Promise<void> {
+    await client.verificationToken.deleteMany({
+        where: { identifier: resetIdentifier(email) },
+    });
+}
+
 export type PasswordResetTokenStatus = "valid" | "expired" | "invalid";
 
 /** Lets the reset page say "expired" before the user types a new password. */
@@ -80,7 +95,7 @@ export async function getPasswordResetTokenStatus(
 }
 
 export type ConsumePasswordResetTokenResult =
-    { success: true } | { success: false; error: string };
+    { success: true; userId: string } | { success: false; error: string };
 
 /**
  * Redeems a token once and sets the password hash. The token is deleted with a
@@ -88,6 +103,7 @@ export type ConsumePasswordResetTokenResult =
  * redemptions only the one that deletes the row writes a password. Following
  * the link proves the inbox is the user's, so an unverified email becomes
  * verified, and every other outstanding reset token for the address dies too.
+ * Raising the session version ends every session the account has.
  */
 export async function consumePasswordResetToken(
     rawToken: string,
@@ -146,6 +162,7 @@ export async function consumePasswordResetToken(
                 where: { id: user.id },
                 data: {
                     password: passwordHash,
+                    sessionVersion: { increment: 1 },
                     emailVerified: user.emailVerified ?? new Date(),
                 },
             });
@@ -154,7 +171,7 @@ export async function consumePasswordResetToken(
                 where: { identifier: record.identifier },
             });
 
-            return { success: true };
+            return { success: true, userId: user.id };
         },
     );
 }

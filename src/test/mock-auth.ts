@@ -9,6 +9,7 @@
 export const auth = jest.fn();
 export const signIn = jest.fn();
 export const signOut = jest.fn();
+export const updateSession = jest.fn();
 
 /** Make `auth()` resolve to a signed-in session for `userId`. */
 export function signInAs(userId: string): void {
