@@ -4,12 +4,12 @@ import {
     type APIRequestContext,
     type Page,
 } from "@playwright/test";
-import Stripe from "stripe";
 
 import { db } from "@/lib/db";
 
 import { createVerifiedUser, signIn } from "./fixtures/accounts";
 import { STRIPE_ENV, STRIPE_STUB_URL } from "./fixtures/stripe-config";
+import { expectStripeStub, postWebhook } from "./fixtures/stripe-webhook";
 
 const PRO = STRIPE_ENV.STRIPE_PRO_PRICE_ID;
 const ENTERPRISE = STRIPE_ENV.STRIPE_ENTERPRISE_PRICE_ID;
@@ -41,13 +41,7 @@ test.describe("Buying, changing and cancelling a plan", () => {
 
     test.beforeEach(async ({ request }) => {
         eventIds = [];
-        // A reused dev server may hold real Stripe keys. Only one started with
-        // the stub's settings accepts this signature; stop before any click.
-        const probe = await postWebhook(request, "fixture.probe", {});
-        expect(
-            probe.status(),
-            "The app under test is not using the Stripe stub: stop your dev server and let Playwright start one",
-        ).toBe(200);
+        await expectStripeStub(request);
 
         admin = await createVerifiedUser("Stripe Admin");
         const workspace = await db.workspace.create({
@@ -71,36 +65,20 @@ test.describe("Buying, changing and cancelling a plan", () => {
         }
     });
 
-    function postWebhook(
+    /** Posts an event and notes its id, so its record can be removed. */
+    function sendEvent(
         request: APIRequestContext,
         type: string,
         object: object,
-        {
-            id = `evt_${crypto.randomUUID()}`,
-            secret = STRIPE_ENV.STRIPE_WEBHOOK_SECRET,
-        } = {},
+        options: { id?: string; secret?: string } = {},
     ) {
+        const id = options.id ?? `evt_${crypto.randomUUID()}`;
         eventIds.push(id);
-        const payload = JSON.stringify({
-            id,
-            object: "event",
-            type,
-            data: { object },
-        });
-        return request.post("/api/webhooks/stripe", {
-            data: payload,
-            headers: {
-                "content-type": "application/json",
-                "stripe-signature": Stripe.webhooks.generateTestHeaderString({
-                    payload,
-                    secret,
-                }),
-            },
-        });
+        return postWebhook(request, type, object, { ...options, id });
     }
 
     async function expectHandled(
-        response: Awaited<ReturnType<typeof postWebhook>>,
+        response: Awaited<ReturnType<typeof sendEvent>>,
     ) {
         expect(response.status()).toBe(200);
         expect(await response.json()).toEqual({
@@ -138,7 +116,7 @@ test.describe("Buying, changing and cancelling a plan", () => {
         );
         const subscription: StubSubscription = await created.json();
         await expectHandled(
-            await postWebhook(
+            await sendEvent(
                 request,
                 "customer.subscription.updated",
                 subscription,
@@ -225,12 +203,12 @@ test.describe("Buying, changing and cancelling a plan", () => {
         };
         const id = `evt_${crypto.randomUUID()}`;
         await expectHandled(
-            await postWebhook(request, "checkout.session.completed", event, {
+            await sendEvent(request, "checkout.session.completed", event, {
                 id,
             }),
         );
         // Stripe may deliver the same event twice.
-        const again = await postWebhook(
+        const again = await sendEvent(
             request,
             "checkout.session.completed",
             event,
@@ -275,7 +253,7 @@ test.describe("Buying, changing and cancelling a plan", () => {
         );
         const subscription: StubSubscription = await created.json();
 
-        const forged = await postWebhook(
+        const forged = await sendEvent(
             request,
             "customer.subscription.updated",
             subscription,
@@ -300,7 +278,7 @@ test.describe("Buying, changing and cancelling a plan", () => {
 
         // The same event does count once it is signed properly.
         await expectHandled(
-            await postWebhook(
+            await sendEvent(
                 request,
                 "customer.subscription.updated",
                 subscription,
@@ -394,7 +372,7 @@ test.describe("Buying, changing and cancelling a plan", () => {
             `${STRIPE_STUB_URL}/stub/subscriptions/${subscription.id}/end`,
         );
         await expectHandled(
-            await postWebhook(
+            await sendEvent(
                 request,
                 "customer.subscription.deleted",
                 await ended.json(),

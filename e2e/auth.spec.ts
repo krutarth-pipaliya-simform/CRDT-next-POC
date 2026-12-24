@@ -8,6 +8,7 @@ import {
     TEST_PASSWORD,
     uniqueEmail,
 } from "./fixtures/accounts";
+import { emailedLink } from "./fixtures/mail";
 
 test.describe("Authentication", () => {
     // Several full page loads each, which a cold `next dev` compiles first.
@@ -24,7 +25,7 @@ test.describe("Authentication", () => {
         await db.user.deleteMany({ where: { email } });
     });
 
-    /** Registers through the form and returns the link the email carries. */
+    /** Registers through the form and returns the link in the email sent. */
     async function register(page: Page): Promise<string> {
         await page.goto("/register");
         await expect(
@@ -40,11 +41,17 @@ test.describe("Authentication", () => {
             page.getByText("Confirmation email sent! Please check your inbox."),
         ).toBeVisible({ timeout: 15000 });
 
-        const link = await page
-            .getByRole("link", { name: "Verify email now" })
-            .getAttribute("href");
-        expect(link).toMatch(/\/verify-email\?token=[a-f0-9]{64}/);
-        return link ?? "";
+        const link = await emailedLink(
+            page.request,
+            email,
+            "Verify your email address",
+        );
+        expect(link).toMatch(/\/verify-email\?token=[a-f0-9]{64}$/);
+        // Outside production the page offers the same link.
+        await expect(
+            page.getByRole("link", { name: "Verify email now" }),
+        ).toHaveAttribute("href", link);
+        return link;
     }
 
     test("registers, verifies through the emailed link, and signs in", async ({
@@ -52,7 +59,7 @@ test.describe("Authentication", () => {
     }) => {
         const verifyUrl = await register(page);
 
-        await page.getByRole("link", { name: "Verify email now" }).click();
+        await page.goto(verifyUrl);
         await expect(
             page.getByRole("heading", { name: "Email verified" }),
         ).toBeVisible({ timeout: 15000 });

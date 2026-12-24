@@ -1,3 +1,5 @@
+import "./load-env";
+
 /**
  * Stripe settings for the e2e run. `playwright.config.ts` gives them to the app
  * and to the stub (`stripe-server.mjs`), so they replace whatever `.env` holds

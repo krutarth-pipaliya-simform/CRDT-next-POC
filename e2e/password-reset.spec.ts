@@ -3,6 +3,8 @@ import bcrypt from "bcryptjs";
 
 import { db } from "@/lib/db";
 
+import { emailedLink } from "./fixtures/mail";
+
 test.describe("Password reset (FR-3)", () => {
     let email: string;
     let userId: string;
@@ -56,21 +58,26 @@ test.describe("Password reset (FR-3)", () => {
     }) => {
         await requestResetLink(page, email);
 
-        const quickLink = page.getByRole("link", {
-            name: "Reset password now",
-        });
-        const resetUrl = await quickLink.getAttribute("href");
+        const resetUrl = await emailedLink(
+            page.request,
+            email,
+            "Reset your password",
+        );
+        // Outside production the page offers the same link.
+        await expect(
+            page.getByRole("link", { name: "Reset password now" }),
+        ).toHaveAttribute("href", resetUrl);
         expect(resetUrl).toMatch(/\/reset-password\?token=[a-f0-9]{64}$/);
 
         // Only the hash is stored, never the emailed token.
-        const rawToken = resetUrl?.split("token=")[1] ?? "";
+        const rawToken = resetUrl.split("token=")[1];
         const stored = await db.verificationToken.findFirst({
             where: { identifier: `password-reset:${email}` },
         });
         expect(stored?.token).toHaveLength(64);
         expect(stored?.token).not.toBe(rawToken);
 
-        await quickLink.click();
+        await page.goto(resetUrl);
         await expect(
             page.getByRole("heading", { name: "Choose a new password" }),
         ).toBeVisible();
@@ -97,7 +104,7 @@ test.describe("Password reset (FR-3)", () => {
         ).toBeVisible({ timeout: 15000 });
 
         // The link is spent.
-        await page.goto(resetUrl ?? "/reset-password");
+        await page.goto(resetUrl);
         await expect(
             page.getByText(
                 "This reset link is invalid or has already been used.",

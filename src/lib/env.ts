@@ -37,8 +37,8 @@ const envSchema = z.object({
     // Optional on its own: without it the Enterprise plan is shown but cannot
     // be bought, and the rest of billing works as before.
     STRIPE_ENTERPRISE_PRICE_ID: z.string().min(1).optional(),
-    // Test runs only: a Stripe stand-in on this machine. `src/lib/stripe.ts`
-    // ignores it in production.
+    // Test runs only: a Stripe stand-in on this machine. Any other address
+    // stops the app here; `src/lib/stripe.ts` never uses it in production.
     STRIPE_API_BASE_URL: optionalText.refine(
         (value) => value === undefined || isLoopbackOrigin(value),
         "STRIPE_API_BASE_URL must be a local address such as http://127.0.0.1:4104",

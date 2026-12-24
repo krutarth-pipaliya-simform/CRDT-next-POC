@@ -71,6 +71,8 @@ function createSubscription(customer, price, metadata) {
         customer,
         created: now(),
         cancel_at: null,
+        canceled_at: null,
+        ended_at: null,
         cancel_at_period_end: false,
         pending_update: null,
         metadata,
@@ -90,7 +92,7 @@ function createSubscription(customer, price, metadata) {
 
 function addInvoice(customer, amount) {
     const created = now();
-    invoices.unshift({
+    invoices.push({
         id: newId("in"),
         object: "invoice",
         number: `FIX-${String(invoices.length + 1).padStart(4, "0")}`,
@@ -107,8 +109,46 @@ function addInvoice(customer, amount) {
     });
 }
 
-function updateSubscription(id, params) {
+/** Stripe answers "missing" for changes to a subscription that has ended. */
+function findLiveSubscription(id) {
     const subscription = find(subscriptions, id, "subscription");
+    if (subscription.status !== "canceled") return subscription;
+    throw new StripeError(
+        404,
+        "resource_missing",
+        `No such subscription: '${id}'`,
+    );
+}
+
+function endSubscription(id) {
+    const subscription = findLiveSubscription(id);
+    subscription.status = "canceled";
+    subscription.canceled_at = now();
+    subscription.ended_at = now();
+    return subscription;
+}
+
+/** A customer's entries, newest first; `matches` reads the asked-for status. */
+function listFor(path, entries, params, matches = () => true) {
+    if (params.customer) find(customers, params.customer, "customer");
+    const found = entries.filter(
+        (entry) =>
+            (!params.customer || entry.customer === params.customer) &&
+            matches(entry),
+    );
+    return list(path, found.reverse());
+}
+
+/** Without a status, Stripe leaves out the subscriptions that have ended. */
+function matchesStatus(status) {
+    if (status === "all") return () => true;
+    if (!status) return (entry) => entry.status !== "canceled";
+    if (status === "ended") return (entry) => entry.status === "canceled";
+    return (entry) => entry.status === status;
+}
+
+function updateSubscription(id, params) {
+    const subscription = findLiveSubscription(id);
     const [item] = subscription.items.data;
 
     if (params["items[0][price]"]) {
@@ -123,6 +163,20 @@ function updateSubscription(id, params) {
         if (params.proration_behavior === "always_invoice") {
             addInvoice(subscription.customer, 3700);
         }
+    }
+    if ("cancel_at" in params && "cancel_at_period_end" in params) {
+        throw new StripeError(
+            400,
+            "parameter_invalid",
+            "Pass only one of cancel_at and cancel_at_period_end",
+        );
+    }
+    // An empty value clears a date, as one booked in the billing portal.
+    if ("cancel_at" in params) {
+        subscription.cancel_at = params.cancel_at
+            ? Number(params.cancel_at)
+            : null;
+        subscription.cancel_at_period_end = false;
     }
     if ("cancel_at_period_end" in params) {
         const cancel = params.cancel_at_period_end === "true";
@@ -161,7 +215,6 @@ function handleApi(method, path, params) {
     const [resource, ...rest] = path.slice("/v1/".length).split("/");
     const route = `${method} ${resource}`;
     const [first, second] = rest;
-    const ofCustomer = (entry) => entry.customer === params.customer;
 
     if (route === "POST customers" && !first) {
         const customer = {
@@ -177,30 +230,47 @@ function handleApi(method, path, params) {
     if (route === "GET subscriptions") {
         return first
             ? find(subscriptions, first, "subscription")
-            : list(path, [...subscriptions.values()].filter(ofCustomer));
+            : listFor(
+                  path,
+                  [...subscriptions.values()],
+                  params,
+                  matchesStatus(params.status),
+              );
     }
     if (route === "POST subscriptions" && first) {
         return updateSubscription(first, params);
     }
+    if (route === "DELETE subscriptions" && first) {
+        return endSubscription(first);
+    }
     if (resource === "checkout" && first === "sessions") {
         if (method === "GET" && !second) {
-            const open = [...sessions.values()]
-                .map((entry) => entry.session)
-                .filter(ofCustomer)
-                .filter((entry) => entry.status === params.status);
-            return list(path, open);
+            return listFor(
+                path,
+                [...sessions.values()].map((entry) => entry.session),
+                params,
+                (entry) => !params.status || entry.status === params.status,
+            );
         }
         if (method === "POST" && !second) return createCheckoutSession(params);
         if (method === "POST" && rest[2] === "expire") {
             const { session } = find(sessions, second, "checkout session");
+            if (session.status !== "open") {
+                throw new StripeError(
+                    400,
+                    "invalid_request",
+                    `Only open sessions can be expired: this one is ${session.status}`,
+                );
+            }
             session.status = "expired";
+            session.url = null;
             return session;
         }
     }
     if (route === "GET invoices") {
-        return list(path, invoices.filter(ofCustomer));
+        return listFor(path, [...invoices], params);
     }
-    if (route === "GET charges") return list(path, []);
+    if (route === "GET charges") return listFor(path, [], params);
     if (resource === "billing_portal" && method === "POST") {
         find(customers, params.customer, "customer");
         return {
@@ -273,9 +343,7 @@ function handleStub(method, path, body, response) {
     }
     const end = /^\/stub\/subscriptions\/([^/]+)\/end$/.exec(path);
     if (method === "POST" && end) {
-        const subscription = find(subscriptions, end[1], "subscription");
-        subscription.status = "canceled";
-        return sendJson(response, 200, subscription);
+        return sendJson(response, 200, endSubscription(end[1]));
     }
     throw new StripeError(404, "url_invalid", `No ${method} ${path}`);
 }
@@ -296,9 +364,11 @@ async function handle(request, response) {
         return sendPage(response, "<h1>Stub billing portal</h1>");
     }
 
-    const params = Object.fromEntries(
-        method === "GET" ? url.searchParams : new URLSearchParams(body),
-    );
+    // GET and DELETE may carry their parameters in the address.
+    const params = Object.fromEntries([
+        ...url.searchParams,
+        ...new URLSearchParams(body),
+    ]);
     requests.push({ method, path, params });
     if (request.headers.authorization !== `Bearer ${SECRET_KEY}`) {
         throw new StripeError(401, "api_key_invalid", "Invalid API key");

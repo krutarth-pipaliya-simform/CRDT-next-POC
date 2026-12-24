@@ -76,10 +76,9 @@ change invalidates its layer.
 
 `CI=true` makes `playwright.config.ts` start `npm run dev` (Next on 3000 and
 the collab server on 1234) against the postgres service, 1 worker, 2 retries.
-OAuth, SMTP and Sentry are unconfigured, and Stripe is a local stub that the
-config starts itself, so the job needs no Stripe variables. No spec is excluded
-(`auth.spec.ts` and `password-reset.spec.ts` read the dev-only links, which is
-why e2e uses the dev server).
+OAuth and Sentry are unconfigured. Stripe, SMTP and the CMS are local stand-ins
+that the config starts itself, so the job needs no variables for them. No spec
+is excluded. A production build would not do: it never uses the Stripe stub.
 
 ## Sonar
 

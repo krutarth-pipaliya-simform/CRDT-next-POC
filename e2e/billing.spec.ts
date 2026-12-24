@@ -5,6 +5,8 @@ import bcrypt from "bcryptjs";
 
 import { db } from "@/lib/db";
 
+import { expectStripeStub } from "./fixtures/stripe-webhook";
+
 test.describe("Billing & Analytics Dashboard", () => {
     test.describe.configure({ mode: "serial" });
 
@@ -18,7 +20,8 @@ test.describe("Billing & Analytics Dashboard", () => {
     let emptyWorkspaceId: string;
     const testPassword = "password123";
 
-    test.beforeAll(async () => {
+    test.beforeAll(async ({ request }) => {
+        await expectStripeStub(request);
         const timestamp = Date.now();
         adminEmail = `billing_admin_${timestamp}@example.com`;
         memberEmail = `billing_member_${timestamp}@example.com`;
@@ -188,6 +191,7 @@ test.describe("Billing & Analytics Dashboard", () => {
     });
 
     test.afterAll(async () => {
+        if (!emptyWorkspaceId) return; // The setup stopped early.
         await db.workspace.deleteMany({
             where: {
                 id: {
