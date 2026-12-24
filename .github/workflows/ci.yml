@@ -9,7 +9,8 @@ name: CI
 #  * Installs use `npm ci --legacy-peer-deps` (Tiptap's strict peer range).
 #  * A new REQUIRED variable in src/lib/env.ts must be added to the `env` blocks
 #    below (CI_APP_ENV) and to the builder stage of the Dockerfile.
-#  * Optional integrations (Stripe, OAuth, SMTP, Sentry) stay UNCONFIGURED in CI.
+#  * Optional integrations (OAuth, Sentry) stay UNCONFIGURED in CI;
+#    the e2e job uses local Stripe and SMTP stand-ins (playwright.config.ts).
 
 on:
   pull_request:
@@ -173,9 +174,8 @@ jobs:
     env:
       # Makes playwright.config.ts retry, forbid .only, run 1 worker and NOT
       # reuse an existing server. It then runs `npm run dev` (next dev on 3000
-      # + the collab server on 1234), which also lets the password-reset spec
-      # read the dev-only reset link. No Stripe/OAuth/SMTP: billing.spec.ts
-      # seeds subscriptions directly and the other specs do not need them.
+      # + the collab server on 1234), and the local stand-ins
+      # for the CMS, Stripe (made-up keys) and SMTP. No OAuth: no spec needs it.
       CI: "true"
       AUTH_TRUST_HOST: "true"
     steps:

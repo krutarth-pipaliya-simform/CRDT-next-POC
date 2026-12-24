@@ -23,6 +23,18 @@ export type StripeContextResult =
 const MISSING_CONFIG_ERROR =
     "Billing is not configured. Set STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and STRIPE_PRO_PRICE_ID.";
 
+/**
+ * Where to send API requests, for the e2e run's Stripe stub. Production always
+ * talks to Stripe: `next build` fixes NODE_ENV, so the setting is dead there,
+ * and `env.ts` accepts nothing but this machine's own address.
+ */
+function stubAddress(): Stripe.StripeConfig {
+    const base = env.STRIPE_API_BASE_URL;
+    if (process.env.NODE_ENV === "production" || !base) return {};
+    const { hostname, port } = new URL(base);
+    return { protocol: "http", host: hostname, port: port || 80 };
+}
+
 function createStripeClient(secretKey: string): Stripe {
     // The API version is intentionally omitted: stripe-node pins the version it
     // was generated against, which keeps the SDK types and the wire format aligned.
@@ -30,6 +42,7 @@ function createStripeClient(secretKey: string): Stripe {
         appInfo: {
             name: "crdt-next-poc",
         },
+        ...stubAddress(),
     });
 }
 
