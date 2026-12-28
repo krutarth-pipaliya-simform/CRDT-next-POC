@@ -147,16 +147,10 @@ describe("the message after checkout", () => {
     } as const;
     const back = { checkoutOutcome: "success", checkoutPlan: "PRO" } as const;
 
-    it.each([
-        ["nothing is stored yet", FREE],
-        [
-            "the first payment is still settling",
-            { plan: "PRO", status: "INCOMPLETE" },
-        ],
-    ] as const)("waits for Stripe while %s", (_case, subscription) => {
-        renderPanel(subscription, back);
+    it("waits for Stripe while nothing is stored yet", () => {
+        renderPanel(FREE, back);
         expect(message()).toHaveTextContent(
-            "Checkout is complete. The Pro plan activates as soon as Stripe confirms the subscription.",
+            "Checkout is complete. The Pro plan activates as soon as Stripe confirms the subscription. Reload the page if this message stays.",
         );
     });
 
@@ -191,10 +185,15 @@ describe("the message after checkout", () => {
             { plan: "ENTERPRISE", effectivePlan: "ENTERPRISE" },
         ],
         ["failed to pay a renewal", { status: "PAST_DUE" }],
-    ] as const)("is gone once the workspace has %s", (_case, subscription) => {
-        renderPanel(subscription, back);
-        expect(message()).not.toBeInTheDocument();
-    });
+        // The plan band asks the admin to finish it.
+        ["an unfinished first payment", { plan: "PRO", status: "INCOMPLETE" }],
+    ] as const)(
+        "is not shown once the workspace has %s",
+        (_case, subscription) => {
+            renderPanel(subscription, back);
+            expect(message()).not.toBeInTheDocument();
+        },
+    );
 
     // The same row before a second purchase is confirmed and after the first
     // one has ended, so the message has to be true of both.

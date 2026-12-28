@@ -8,6 +8,6 @@ const styles = readdirSync("src", { recursive: true, encoding: "utf8" }).filter(
 it.each(styles)("%s loads nothing from another host", (file) => {
     // Every visitor's browser would contact that host, and wait for it.
     expect(readFileSync(join("src", file), "utf8")).not.toMatch(
-        /(?:@import\s+|url\(\s*)["']?(?:https?:)?\/\//i,
+        /(?:@import\s*|url\(\s*)["']?(?:https?:)?\/\//i,
     );
 });

@@ -87,15 +87,17 @@ function describeCheckout(
     boughtPlan: PaidPlanValue | null,
 ): string | null {
     if (isPaidPlan(effectivePlan)) {
-        // No checkout opens for a paid workspace, so another plan came later.
+        // No checkout opens for a paid workspace, so another plan came later
+        // (or, very rarely, two admins paid at the same moment).
         return !boughtPlan || boughtPlan === effectivePlan
             ? `Checkout is complete. The ${PLANS[effectivePlan].name} plan is active.`
             : null;
     }
-    // A renewal failed, so the plan had started. The plan band says what to do.
-    if (status === "PAST_DUE") return null;
+    // A renewal failed or the first payment is unfinished: the plan band says
+    // what to do, and "complete" here would tell the admin to wait instead.
+    if (status === "PAST_DUE" || status === "INCOMPLETE") return null;
 
-    const rest = `${boughtPlan ? PLANS[boughtPlan].name : "new"} plan activates as soon as Stripe confirms the subscription.`;
+    const rest = `${boughtPlan ? PLANS[boughtPlan].name : "new"} plan activates as soon as Stripe confirms the subscription. Reload the page if this message stays.`;
     // An ended plan looks the same before a new purchase is confirmed and
     // after the bought one has ended.
     return status === "CANCELED"
