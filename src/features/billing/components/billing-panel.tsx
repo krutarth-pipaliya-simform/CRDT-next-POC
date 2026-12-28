@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 
 import { ContourBackground } from "@/components/paddock/contour-background";
 import { PaddockButton } from "@/components/paddock/paddock-button";
@@ -29,6 +29,7 @@ import { PLANS, PLAN_ORDER, isUpgrade } from "../lib/plans";
 import type { WorkspaceSubscription } from "../types";
 
 import { BillingNotice } from "./billing-notice";
+import { SwitchPlanDialog, type PlanSwitch } from "./switch-plan-dialog";
 
 export interface BillingPanelProps {
     workspaceId: string;
@@ -70,8 +71,8 @@ function isPaidPlan(plan: SubscriptionPlanValue): plan is PaidPlanValue {
 }
 
 /**
- * The plan cards are a screen below the message, which may say that a plan was
- * charged for: unseen, it invites a second press. (jsdom cannot scroll.)
+ * The plan cards are a screen below the messages, which may say that a plan
+ * was charged for: unseen, that invites a second press. (jsdom cannot scroll.)
  */
 function bringIntoView(element: HTMLElement | null) {
     element?.scrollIntoView?.({ block: "center" });
@@ -90,6 +91,12 @@ export function BillingPanel({
     const [error, setError] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
     const [confirmingCancel, setConfirmingCancel] = useState(false);
+    const [planSwitch, setPlanSwitch] = useState<PlanSwitch | null>(null);
+    // The error was read in a dialog, so the page only keeps it.
+    const [errorSeen, setErrorSeen] = useState(false);
+    const currentPlanRef = useRef<HTMLElement>(null);
+    const focusPlanOnClose = useRef(false);
+    const dialogOpen = confirmingCancel || planSwitch !== null;
 
     const currentPlan = subscription.effectivePlan;
     const paid = isPaidPlan(currentPlan);
@@ -108,13 +115,41 @@ export function BillingPanel({
     // cancelled in place; anything else goes through Checkout.
     const managesInPlace = paid && subscription.hasStripeSubscription;
 
+    const clearMessages = () => {
+        setError(null);
+        setErrorSeen(false);
+        setNotice(null);
+    };
+
+    const closeDialog = () => {
+        // The dialog has just given the focus back to its trigger, which goes
+        // away with the change.
+        if (focusPlanOnClose.current) {
+            focusPlanOnClose.current = false;
+            currentPlanRef.current?.focus({ preventScroll: true });
+        }
+        // Closing while it runs would look as if it had been called off.
+        if ((isPending && !error) || !dialogOpen) return;
+        setConfirmingCancel(false);
+        setPlanSwitch(null);
+        setErrorSeen(true);
+    };
+
+    /** Reports a finished change, next to the plan it changed. */
+    const finish = (message: string) => {
+        if (dialogOpen) focusPlanOnClose.current = true;
+        else currentPlanRef.current?.focus({ preventScroll: true });
+        setConfirmingCancel(false);
+        setPlanSwitch(null);
+        setNotice(message);
+    };
+
     const run = <T,>(
         action: () => Promise<ActionResult<T>>,
         failure: SettleActionOptions<object>,
         onSuccess: (data: T) => void,
     ) => {
-        setError(null);
-        setNotice(null);
+        clearMessages();
         startTransition(async () => {
             const result = await settleAction(action(), failure);
             if (!result.success) {
@@ -153,25 +188,37 @@ export function BillingPanel({
             leaveFor,
         );
 
-    const handleSwitch = (plan: PaidPlanValue) =>
+    const handleSwitch = ({ from, to: plan, status }: PlanSwitch) =>
         run(
-            () => changeSubscriptionPlanAction({ workspaceId, plan }),
+            () => changeSubscriptionPlanAction({ workspaceId, plan, status }),
             {
                 name: "[billing] change plan",
                 outcome: "the plan was not changed",
                 // Not safe to repeat blindly: the first request may still be
                 // running, and an upgrade is charged at once.
                 check: `${
-                    isUpgrade(currentPlan, plan)
+                    isUpgrade(from, plan)
                         ? "The plan may have changed, and you may have been charged for it."
                         : "The plan may have changed."
                 } Wait a minute, then reload the page and look at the current plan before you try again.`,
             },
             () =>
-                setNotice(
-                    isUpgrade(currentPlan, plan)
-                        ? `Upgraded to ${PLANS[plan].name}. The prorated difference is invoiced now.`
-                        : `Switched to ${PLANS[plan].name}. The unused time is credited to your next invoice.`,
+                finish(
+                    [
+                        isUpgrade(from, plan)
+                            ? `Upgraded to ${PLANS[plan].name}.`
+                            : `Switched to ${PLANS[plan].name}.`,
+                        // A trial has nothing to charge or to credit.
+                        ...(status === "TRIALING"
+                            ? []
+                            : isUpgrade(from, plan)
+                              ? ["The prorated difference is invoiced now."]
+                              : subscription.cancelAtPeriodEnd
+                                ? ["The price difference is kept as a credit."]
+                                : [
+                                      "The price difference is credited to your next invoice.",
+                                  ]),
+                    ].join(" "),
                 ),
         );
 
@@ -190,14 +237,12 @@ export function BillingPanel({
                       outcome: "the plan is still set to end",
                       check: `Reload the page to see whether the plan renews. ${SAFE_TO_RETRY}`,
                   },
-            () => {
-                setConfirmingCancel(false);
-                setNotice(
+            () =>
+                finish(
                     cancel
                         ? `${PLANS[currentPlan].name} stays active until ${renewsOn ?? "the end of the period"}, then this workspace moves to Free.`
                         : `${PLANS[currentPlan].name} will renew as usual.`,
-                );
-            },
+                ),
         );
 
     const manageLabel = !outstanding
@@ -226,11 +271,15 @@ export function BillingPanel({
             <PaddockButton
                 surface={planId === "PRO" ? "night" : "paper"}
                 variant={planId === "PRO" ? "primary" : "outline"}
-                onClick={() =>
-                    managesInPlace
-                        ? handleSwitch(planId)
-                        : handleCheckout(planId)
-                }
+                onClick={() => {
+                    if (!managesInPlace) return handleCheckout(planId);
+                    clearMessages();
+                    setPlanSwitch({
+                        from: currentPlan,
+                        to: planId,
+                        status: subscription.status,
+                    });
+                }}
                 disabled={!stripeConfigured || unavailable}
                 pending={isPending}
                 title={
@@ -272,132 +321,156 @@ export function BillingPanel({
                     checkout.
                 </BillingNotice>
             ) : null}
-            {/* While the cancel dialog is open it shows the error itself. */}
-            {error && !confirmingCancel ? (
-                <div ref={bringIntoView}>
-                    <BillingNotice tone="danger" data-testid="billing-error">
+            {/* While a dialog is open it shows the error itself. */}
+            {error && !dialogOpen ? (
+                <div ref={errorSeen ? undefined : bringIntoView}>
+                    <BillingNotice
+                        tone="danger"
+                        announce={!errorSeen}
+                        data-testid="billing-error"
+                    >
                         {error}
                     </BillingNotice>
                 </div>
             ) : null}
-            {notice ? (
-                <BillingNotice tone="success" data-testid="billing-notice">
-                    {notice}
-                </BillingNotice>
-            ) : null}
-
-            <section
-                aria-label="Current plan"
-                data-testid="current-plan"
-                data-plan={shownPlan}
-                className="paddock-night relative overflow-hidden rounded-paddock-panel px-6 py-8 sm:px-8 sm:py-8.5"
-            >
-                <ContourBackground pattern="panel" surface="night" />
-                <div className="relative flex flex-wrap items-end justify-between gap-6">
-                    <div className="flex min-w-0 flex-col gap-2.5">
-                        <Tag tone="night-subtle">Current plan</Tag>
-                        <p className="m-0 leading-[0.84]">
-                            <span className="paddock-serif block text-[clamp(2rem,5vw,2.75rem)] text-paddock-lime">
-                                {workspaceName ?? "This workspace"} is on
-                            </span>{" "}
-                            <span className="paddock-heavy block text-[clamp(3.5rem,10vw,6rem)]">
-                                {PLANS[shownPlan].name}
-                            </span>
-                        </p>
-                        <p className="paddock-mono m-0 flex items-center gap-2 text-[0.8125rem] text-paddock-night-subtle">
-                            <span
-                                aria-hidden="true"
-                                className={cn(
-                                    "size-2 shrink-0 rounded-full",
-                                    IN_GOOD_STANDING[subscription.status]
-                                        ? "bg-paddock-lime"
-                                        : "border-[1.5px] border-paddock-night-subtle",
-                                )}
-                            />
-                            {outstanding?.kind === "first"
-                                ? `${PLANS[outstanding.plan].name} · `
-                                : null}
-                            {STATUS_COPY[subscription.status]}
-                            {renewsOn &&
-                                paid &&
-                                (subscription.cancelAtPeriodEnd
-                                    ? ` · ends ${renewsOn}`
-                                    : ` · renews ${renewsOn}`)}
-                        </p>
-                    </div>
-
-                    <div className="flex max-w-[22.5rem] flex-col items-start gap-3 sm:items-end">
-                        {outstanding ? (
-                            <p
-                                className="m-0 text-paddock-night-subtle sm:text-right"
-                                data-testid="outstanding-payment"
+            <div>
+                {/* Always there: a region added with its text may go unread. */}
+                <div role="status" data-testid="billing-status">
+                    {notice ? (
+                        <div ref={bringIntoView} className="pb-7">
+                            <BillingNotice
+                                tone="success"
+                                announce={false}
+                                data-testid="billing-notice"
                             >
-                                {outstanding.kind === "renewal"
-                                    ? `The last ${PLANS[outstanding.plan].name} payment failed. This workspace has Free features until it is paid.`
-                                    : `The first ${PLANS[outstanding.plan].name} payment is not finished. ${PLANS[outstanding.plan].name} starts once it goes through.`}
-                            </p>
-                        ) : currentPlan === "FREE" ? (
-                            <>
-                                <p className="m-0 text-paddock-night-subtle sm:text-right">
-                                    Longer analytics history is part of Pro.
-                                    Upgrade this workspace to see {longerRanges}{" "}
-                                    days.
-                                </p>
-                                <PaddockButton
-                                    surface="night"
-                                    onClick={() => handleCheckout("PRO")}
-                                    disabled={!stripeConfigured}
-                                    pending={isPending}
-                                >
-                                    {isPending
-                                        ? "Redirecting..."
-                                        : "Upgrade to Pro"}
-                                </PaddockButton>
-                            </>
-                        ) : null}
-                        {subscription.hasStripeCustomer ? (
-                            <PaddockButton
-                                variant={outstanding ? "primary" : "outline"}
-                                voice={outstanding ? undefined : "plain"}
-                                surface="night"
-                                onClick={handleManage}
-                                disabled={!stripeConfigured}
-                                pending={isPending}
-                                data-testid="manage-billing-button"
-                            >
-                                {isPending ? "Opening..." : manageLabel}
-                            </PaddockButton>
-                        ) : null}
-                        {managesInPlace ? (
-                            subscription.cancelAtPeriodEnd ? (
-                                <PaddockButton
-                                    variant="outline"
-                                    voice="plain"
-                                    surface="night"
-                                    onClick={() => handleCancellation(false)}
-                                    disabled={!stripeConfigured}
-                                    pending={isPending}
-                                    data-testid="resume-plan-button"
-                                >
-                                    Keep {PLANS[currentPlan].name}
-                                </PaddockButton>
-                            ) : (
-                                <PaddockButton
-                                    variant="ghost"
-                                    voice="plain"
-                                    surface="night"
-                                    onClick={() => setConfirmingCancel(true)}
-                                    disabled={!stripeConfigured}
-                                    pending={isPending}
-                                    data-testid="cancel-plan-button"
-                                >
-                                    Cancel plan
-                                </PaddockButton>
-                            )
-                        ) : null}
-                    </div>
+                                {notice}
+                            </BillingNotice>
+                        </div>
+                    ) : null}
                 </div>
-            </section>
+
+                <section
+                    ref={currentPlanRef}
+                    tabIndex={-1}
+                    aria-label="Current plan"
+                    data-testid="current-plan"
+                    data-plan={shownPlan}
+                    className="paddock-night relative overflow-hidden rounded-paddock-panel px-6 py-8 sm:px-8 sm:py-8.5"
+                >
+                    <ContourBackground pattern="panel" surface="night" />
+                    <div className="relative flex flex-wrap items-end justify-between gap-6">
+                        <div className="flex min-w-0 flex-col gap-2.5">
+                            <Tag tone="night-subtle">Current plan</Tag>
+                            <p className="m-0 leading-[0.84]">
+                                <span className="paddock-serif block text-[clamp(2rem,5vw,2.75rem)] text-paddock-lime">
+                                    {workspaceName ?? "This workspace"} is on
+                                </span>{" "}
+                                <span className="paddock-heavy block text-[clamp(2rem,10vw,6rem)]">
+                                    {PLANS[shownPlan].name}
+                                </span>
+                            </p>
+                            <p className="paddock-mono m-0 flex items-center gap-2 text-[0.8125rem] text-paddock-night-subtle">
+                                <span
+                                    aria-hidden="true"
+                                    className={cn(
+                                        "size-2 shrink-0 rounded-full",
+                                        IN_GOOD_STANDING[subscription.status]
+                                            ? "bg-paddock-lime"
+                                            : "border-[1.5px] border-paddock-night-subtle",
+                                    )}
+                                />
+                                {outstanding?.kind === "first"
+                                    ? `${PLANS[outstanding.plan].name} · `
+                                    : null}
+                                {STATUS_COPY[subscription.status]}
+                                {renewsOn &&
+                                    paid &&
+                                    (subscription.cancelAtPeriodEnd
+                                        ? ` · ends ${renewsOn}`
+                                        : ` · renews ${renewsOn}`)}
+                            </p>
+                        </div>
+
+                        <div className="flex max-w-[22.5rem] flex-col items-start gap-3 sm:items-end">
+                            {outstanding ? (
+                                <p
+                                    className="m-0 text-paddock-night-subtle sm:text-right"
+                                    data-testid="outstanding-payment"
+                                >
+                                    {outstanding.kind === "renewal"
+                                        ? `The last ${PLANS[outstanding.plan].name} payment failed. This workspace has Free features until it is paid.`
+                                        : `The first ${PLANS[outstanding.plan].name} payment is not finished. ${PLANS[outstanding.plan].name} starts once it goes through.`}
+                                </p>
+                            ) : currentPlan === "FREE" ? (
+                                <>
+                                    <p className="m-0 text-paddock-night-subtle sm:text-right">
+                                        Longer analytics history is part of Pro.
+                                        Upgrade this workspace to see{" "}
+                                        {longerRanges} days.
+                                    </p>
+                                    <PaddockButton
+                                        surface="night"
+                                        onClick={() => handleCheckout("PRO")}
+                                        disabled={!stripeConfigured}
+                                        pending={isPending}
+                                    >
+                                        {isPending
+                                            ? "Redirecting..."
+                                            : "Upgrade to Pro"}
+                                    </PaddockButton>
+                                </>
+                            ) : null}
+                            {subscription.hasStripeCustomer ? (
+                                <PaddockButton
+                                    variant={
+                                        outstanding ? "primary" : "outline"
+                                    }
+                                    voice={outstanding ? undefined : "plain"}
+                                    surface="night"
+                                    onClick={handleManage}
+                                    disabled={!stripeConfigured}
+                                    pending={isPending}
+                                    data-testid="manage-billing-button"
+                                >
+                                    {isPending ? "Opening..." : manageLabel}
+                                </PaddockButton>
+                            ) : null}
+                            {managesInPlace ? (
+                                subscription.cancelAtPeriodEnd ? (
+                                    <PaddockButton
+                                        variant="outline"
+                                        voice="plain"
+                                        surface="night"
+                                        onClick={() =>
+                                            handleCancellation(false)
+                                        }
+                                        disabled={!stripeConfigured}
+                                        pending={isPending}
+                                        data-testid="resume-plan-button"
+                                    >
+                                        Keep {PLANS[currentPlan].name}
+                                    </PaddockButton>
+                                ) : (
+                                    <PaddockButton
+                                        variant="ghost"
+                                        voice="plain"
+                                        surface="night"
+                                        onClick={() => {
+                                            clearMessages();
+                                            setConfirmingCancel(true);
+                                        }}
+                                        disabled={!stripeConfigured}
+                                        pending={isPending}
+                                        data-testid="cancel-plan-button"
+                                    >
+                                        Cancel plan
+                                    </PaddockButton>
+                                )
+                            ) : null}
+                        </div>
+                    </div>
+                </section>
+            </div>
 
             <div className="grid grid-cols-[repeat(auto-fit,minmax(min(20rem,100%),1fr))] gap-4">
                 {PLAN_ORDER.map((planId) => {
@@ -428,7 +501,7 @@ export function BillingPanel({
 
             <PaddockDialog
                 open={confirmingCancel}
-                onClose={() => setConfirmingCancel(false)}
+                onClose={closeDialog}
                 titleSerif="Cancel"
                 titleHeavy={PLANS[currentPlan].name}
                 description={`The plan stays active until ${renewsOn ?? "the end of the current period"}. After that this workspace moves to Free and keeps all of its data.`}
@@ -437,7 +510,8 @@ export function BillingPanel({
                         <PaddockButton
                             variant="ghost"
                             voice="plain"
-                            onClick={() => setConfirmingCancel(false)}
+                            onClick={closeDialog}
+                            pending={isPending && !error}
                         >
                             Keep plan
                         </PaddockButton>
@@ -464,6 +538,16 @@ export function BillingPanel({
                     </p>
                 )}
             </PaddockDialog>
+
+            <SwitchPlanDialog
+                planSwitch={planSwitch}
+                periodEnd={renewsOn}
+                isEnding={subscription.cancelAtPeriodEnd}
+                isPending={isPending}
+                error={error}
+                onConfirm={handleSwitch}
+                onClose={closeDialog}
+            />
         </div>
     );
 }

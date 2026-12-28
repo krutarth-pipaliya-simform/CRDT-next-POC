@@ -68,6 +68,8 @@ interface Case {
     subscription: Partial<WorkspaceSubscription>;
     /** Pressed one after the other; the last one runs the action. */
     buttons: string[];
+    /** Takes the focus after a failure, if the pressed button goes away. */
+    focusAfter?: string;
     name: string;
     /** What certainly did not happen. */
     outcome: string;
@@ -104,7 +106,8 @@ const CASES: [string, Case][] = [
         {
             action: jest.mocked(changeSubscriptionPlanAction),
             subscription: {},
-            buttons: ["upgrade-button-enterprise"],
+            buttons: ["upgrade-button-enterprise", "confirm-switch-plan"],
+            focusAfter: "close-switch-plan",
             name: "[billing] change plan",
             outcome: "the plan was not changed",
             check: /may have been charged.*reload.*current plan before/i,
@@ -115,7 +118,8 @@ const CASES: [string, Case][] = [
         {
             action: jest.mocked(changeSubscriptionPlanAction),
             subscription: ENTERPRISE,
-            buttons: ["upgrade-button"],
+            buttons: ["upgrade-button", "confirm-switch-plan"],
+            focusAfter: "close-switch-plan",
             name: "[billing] change plan",
             outcome: "the plan was not changed",
             check: /reload.*current plan before/i,
@@ -148,7 +152,13 @@ const CASES: [string, Case][] = [
 describe.each(CASES)("%s", (_title, test) => {
     const press = async () => {
         for (const id of test.buttons) {
-            await userEvent.click(screen.getByTestId(id));
+            if (id === "confirm-switch-plan") {
+                // Ignores a mouse just after opening, but not the keyboard.
+                screen.getByTestId(id).focus();
+                await userEvent.keyboard("{Enter}");
+            } else {
+                await userEvent.click(screen.getByTestId(id));
+            }
         }
     };
     const failWith = async (error: Error) => {
@@ -201,52 +211,20 @@ describe.each(CASES)("%s", (_title, test) => {
         expect(test.action).toHaveBeenCalledTimes(1);
         fail(lost());
         await screen.findByRole("alert");
-        expect(button).toHaveFocus();
+        expect(
+            test.focusAfter ? screen.getByTestId(test.focusAfter) : button,
+        ).toHaveFocus();
     });
 });
 
-it("sends a double click on a plan switch once", async () => {
-    let answer: (result: { success: false; error: string }) => void = () => {};
-    jest.mocked(changeSubscriptionPlanAction).mockReturnValueOnce(
-        new Promise((resolve) => {
-            answer = resolve;
-        }),
-    );
-    show({});
-    await userEvent.dblClick(screen.getByTestId("upgrade-button-enterprise"));
-    expect(changeSubscriptionPlanAction).toHaveBeenCalledTimes(1);
-    answer({ success: false, error: "Refused" });
-    await screen.findByText("Refused");
-});
-
-it("does not call a plan switch safe to repeat", async () => {
-    jest.mocked(changeSubscriptionPlanAction).mockRejectedValueOnce(lost());
-    show({});
-    await userEvent.click(screen.getByTestId("upgrade-button-enterprise"));
-    expect(await screen.findByRole("alert")).not.toHaveTextContent(SAFE);
-});
-
-it("brings the message into view, as the plan cards are far below it", async () => {
+it("brings the message into view", async () => {
     const scrolled: Element[] = [];
     Element.prototype.scrollIntoView = function scrollIntoView() {
         scrolled.push(this);
     };
-    jest.mocked(changeSubscriptionPlanAction).mockRejectedValueOnce(lost());
+    jest.mocked(createPortalSessionAction).mockRejectedValueOnce(lost());
     show({});
-    await userEvent.click(screen.getByTestId("upgrade-button-enterprise"));
+    await userEvent.click(screen.getByTestId("manage-billing-button"));
     const alert = await screen.findByRole("alert");
     expect(scrolled.some((element) => element.contains(alert))).toBe(true);
-});
-
-it("keeps the server's own refusal as it is", async () => {
-    jest.mocked(changeSubscriptionPlanAction).mockResolvedValueOnce({
-        success: false,
-        error: "Stripe could not change the plan",
-    });
-    show({});
-    await userEvent.click(screen.getByTestId("upgrade-button-enterprise"));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-        /^Stripe could not change the plan$/,
-    );
-    expect(reportCallFailure).not.toHaveBeenCalled();
 });

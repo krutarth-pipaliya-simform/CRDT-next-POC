@@ -299,13 +299,43 @@ test.describe("Buying, changing and cancelling a plan", () => {
         await expectPlan(page, "PRO");
         await expect(page.getByTestId("billing-history-locked")).toBeVisible();
 
-        await page
-            .getByRole("button", { name: "Upgrade to Enterprise" })
-            .click();
-        await expect(page.getByTestId("billing-notice")).toContainText(
-            "Upgraded to Enterprise",
-        );
+        const dialog = page.getByRole("dialog");
+        const upgrade = page.getByRole("button", {
+            name: "Upgrade to Enterprise",
+        });
+        await upgrade.click();
+        await expect(dialog).toContainText("The card on file is charged now");
+        await page.getByRole("button", { name: "Stay on Pro" }).click();
+        await expect(dialog).toBeHidden();
+        expect(await sentTo(request, "POST", path)).toEqual([]);
+
+        await upgrade.click();
+        // A click just after the question opens is taken for a double click.
+        await page.waitForTimeout(600);
+        await page.getByRole("button", { name: "Upgrade and pay now" }).click();
+        const notice = page.getByTestId("billing-notice");
+        await expect(notice).toContainText("Upgraded to Enterprise");
+        await expect(notice).toBeInViewport({ ratio: 1 });
+        await expect(dialog).toBeHidden();
         await expectPlan(page, "ENTERPRISE");
+        const plan = page.getByTestId("current-plan");
+        await expect(plan).toBeFocused();
+        // The longest plan name fits the band on a phone.
+        const desktop = page.viewportSize()!;
+        for (const width of [320, 375, 480]) {
+            await page.setViewportSize({ width, height: 700 });
+            const room = await plan.evaluate((band) => {
+                const name = band.querySelector("p .paddock-heavy")!;
+                const text = document.createRange();
+                text.selectNodeContents(name);
+                return (
+                    band.getBoundingClientRect().right -
+                    text.getBoundingClientRect().right
+                );
+            });
+            expect(room, `at ${width} px`).toBeGreaterThan(0);
+        }
+        await page.setViewportSize(desktop);
         expect(await sentTo(request, "POST", path)).toEqual([
             {
                 "items[0][id]": item,
@@ -320,9 +350,13 @@ test.describe("Buying, changing and cancelling a plan", () => {
         );
 
         await page.getByRole("button", { name: "Switch to Pro" }).click();
-        await expect(page.getByTestId("billing-notice")).toContainText(
-            "Switched to Pro",
-        );
+        await expect(dialog).toContainText("becomes a credit");
+        expect(await sentTo(request, "POST", path)).toHaveLength(1);
+        await dialog
+            .getByRole("button", { name: "Switch to Pro" })
+            .press("Enter");
+        await expect(notice).toContainText("Switched to Pro");
+        await expect(notice).toBeInViewport({ ratio: 1 });
         await expectPlan(page, "PRO");
         expect((await sentTo(request, "POST", path))[1]).toEqual({
             "items[0][id]": item,
@@ -332,6 +366,48 @@ test.describe("Buying, changing and cancelling a plan", () => {
 
         await page.reload();
         await expectPlan(page, "PRO");
+    });
+
+    test("a plan switch whose answer is lost claims nothing", async ({
+        page,
+        request,
+    }) => {
+        const subscription = await startPaid(request, PRO);
+        await openBilling(page);
+        await page
+            .getByRole("button", { name: "Upgrade to Enterprise" })
+            .click();
+        // The server gets the request and finishes it; the answer is dropped.
+        await page.route("**/settings/billing", async (route) => {
+            if (route.request().method() !== "POST") return route.fallback();
+            await route.fetch();
+            await route.abort("connectionreset");
+        });
+        await page.getByTestId("confirm-switch-plan").press("Enter");
+
+        const dialog = page.getByRole("dialog");
+        await expect(dialog.getByRole("alert")).toContainText(
+            "we cannot tell whether this went through",
+        );
+        await expect(dialog).toContainText("you may have been charged");
+        await expect(dialog).not.toContainText("is charged now");
+        await expect(page.getByTestId("confirm-switch-plan")).toHaveCount(0);
+        await expect(page.getByTestId("close-switch-plan")).toBeFocused();
+        await page.getByTestId("close-switch-plan").click();
+        await expect(page.getByTestId("billing-error")).toContainText(
+            "you may have been charged",
+        );
+
+        await page.unroute("**/settings/billing");
+        await page.reload();
+        await expectPlan(page, "ENTERPRISE");
+        expect(
+            await sentTo(
+                request,
+                "POST",
+                `/v1/subscriptions/${subscription.id}`,
+            ),
+        ).toHaveLength(1);
     });
 
     test("cancels at the period's end, can be taken back, then drops to Free", async ({

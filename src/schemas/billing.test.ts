@@ -51,8 +51,18 @@ describe("billing schemas", () => {
             changeSubscriptionPlanSchema.safeParse({
                 workspaceId: "w1",
                 plan: "ENTERPRISE",
+                status: "ACTIVE",
             }).success,
         ).toBe(true);
+    });
+
+    it("requires the status the admin saw to change plan", () => {
+        expect(
+            changeSubscriptionPlanSchema.safeParse({
+                workspaceId: "w1",
+                plan: "ENTERPRISE",
+            }).success,
+        ).toBe(false);
     });
 
     it("requires a boolean for cancel-at-period-end", () => {
