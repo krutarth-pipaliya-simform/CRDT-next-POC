@@ -32,14 +32,15 @@ export function postWebhook(
 }
 
 /**
- * Stops the test unless the app uses the stub. A reused dev server may have no
- * Stripe settings, or real ones; only one started with the stub's accepts this
- * signature. The app ignores the event itself.
+ * Stops the test, before it sends mail or calls Stripe, unless the app uses
+ * the stand-ins. A reused dev server may have no such settings, or real ones.
+ * Playwright sets the mail and Stripe ones together, and only an app started
+ * with them accepts this signature. The app ignores the event itself.
  */
-export async function expectStripeStub(request: APIRequestContext) {
+export async function expectStandIns(request: APIRequestContext) {
     const probe = await postWebhook(request, "fixture.probe", {});
     expect(
         probe.status(),
-        "The app under test is not using the Stripe stub: stop your dev server and let Playwright start one",
+        "The app under test is not using the Stripe and mail stand-ins: stop your dev server and let Playwright start one",
     ).toBe(200);
 }

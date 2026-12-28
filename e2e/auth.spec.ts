@@ -9,6 +9,7 @@ import {
     uniqueEmail,
 } from "./fixtures/accounts";
 import { emailedLink } from "./fixtures/mail";
+import { expectStandIns } from "./fixtures/stripe-webhook";
 
 test.describe("Authentication", () => {
     // Several full page loads each, which a cold `next dev` compiles first.
@@ -16,7 +17,8 @@ test.describe("Authentication", () => {
 
     let email: string;
 
-    test.beforeEach(() => {
+    test.beforeEach(async ({ request }) => {
+        await expectStandIns(request);
         email = uniqueEmail("signup");
     });
 

@@ -31,8 +31,8 @@ const nextConfig: NextConfig = {
     },
     // The browser must always ask for the current service worker, and never
     // run one that was served as something else.
-    headers: async () =>
-        ["/sw.js", "/sw-push.js"].map((source) => ({
+    headers: async () => [
+        ...["/sw.js", "/sw-push.js"].map((source) => ({
             source,
             headers: [
                 {
@@ -46,6 +46,21 @@ const nextConfig: NextConfig = {
                 { key: "X-Content-Type-Options", value: "nosniff" },
             ],
         })),
+        // Pages with a token in their address; sign-in and registration have
+        // an invitation's in `callbackUrl`. A <meta> tag comes too late for
+        // the fonts and styles the browser asks for first; their Referer had
+        // the token.
+        ...[
+            "/reset-password",
+            "/verify-email",
+            "/invite/:token",
+            "/login",
+            "/register",
+        ].map((source) => ({
+            source,
+            headers: [{ key: "Referrer-Policy", value: "strict-origin" }],
+        })),
+    ],
     // Required to allow other devices on LAN to use the dev server properly
     allowedDevOrigins: ["172.16.6.126"],
 };

@@ -782,6 +782,14 @@ describe("outbox replay", () => {
         return worker;
     }
 
+    /** Asks for a replay and lets the pauses between its tries pass. */
+    async function replayWithPauses(worker: Worker) {
+        jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+        const done = worker.send({ type: "REPLAY" });
+        await jest.advanceTimersByTimeAsync(60_000);
+        await done;
+    }
+
     it("sends the entry with its key and author, then removes it", async () => {
         const worker = await withEntry();
         worker.fetchMock.mockResolvedValue(json(201, { success: true }));
@@ -905,7 +913,10 @@ describe("outbox replay", () => {
     it("does not count an outage against the task", async () => {
         const worker = await withEntry();
         offline(worker);
-        for (let i = 0; i < 12; i += 1) await worker.send({ type: "REPLAY" });
+        for (let i = 0; i < 3; i += 1) await replayWithPauses(worker);
+        // Each time a first try and three quick ones, more than a failing
+        // server gets.
+        expect(worker.fetchMock).toHaveBeenCalledTimes(12);
         expect(outbox(worker)).toEqual([
             expect.objectContaining({ status: "pending" }),
         ]);
@@ -927,13 +938,48 @@ describe("outbox replay", () => {
     ])("keeps the entry and retries after %s", async (_name, response) => {
         const worker = await withEntry();
         worker.fetchMock.mockResolvedValue(response);
-        await worker.send({ type: "REPLAY" });
+        await replayWithPauses(worker);
         expect(outbox(worker)).toEqual([
             expect.objectContaining({ status: "pending" }),
         ]);
         expect(worker.registerSync).toHaveBeenCalledWith(
             constants.OUTBOX_SYNC_TAG,
         );
+    });
+
+    it("tries again shortly when the connection was not up yet", async () => {
+        const worker = await withEntry();
+        // `online` has fired, but the first two requests still fail.
+        worker.fetchMock
+            .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+            .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+            .mockImplementation(async () => json(201, { success: true }));
+        await replayWithPauses(worker);
+        expect(outbox(worker)).toEqual([]);
+        expect(worker.fetchMock).toHaveBeenCalledTimes(3);
+        expect(worker.tab.postMessage).toHaveBeenCalledWith({
+            type: "OUTBOX_CHANGED",
+            sent: 1,
+        });
+    });
+
+    it("also does so where Background Sync is missing or refused", async () => {
+        const worker = await withEntry();
+        worker.registerSync.mockRejectedValue(new Error("Permission denied"));
+        worker.fetchMock
+            .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+            .mockImplementation(async () => json(201, { success: true }));
+        await replayWithPauses(worker);
+        expect(outbox(worker)).toEqual([]);
+    });
+
+    it("leaves a failing server alone until the next trigger", async () => {
+        const worker = await withEntry();
+        worker.fetchMock.mockImplementation(async () =>
+            json(500, { success: false, code: "FAILED", error: "" }),
+        );
+        await replayWithPauses(worker);
+        expect(worker.fetchMock).toHaveBeenCalledTimes(1);
     });
 
     it("rejects the sync event when offline, so the browser retries", async () => {

@@ -3,6 +3,8 @@ import bcrypt from "bcryptjs";
 
 import { db } from "@/lib/db";
 
+import { openAccountMenu } from "./fixtures/accounts";
+
 import type { Page } from "@playwright/test";
 
 const PASSWORD = "password123";
@@ -42,7 +44,7 @@ test.describe("Signing out", () => {
     }
 
     async function signOut(page: Page) {
-        await page.getByRole("button", { name: /^Account menu/ }).click();
+        await openAccountMenu(page);
         await page.getByRole("button", { name: "Log out" }).click();
         await expect(page).toHaveURL(/\/login/, { timeout: 15000 });
     }

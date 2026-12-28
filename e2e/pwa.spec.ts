@@ -3,6 +3,8 @@ import bcrypt from "bcryptjs";
 
 import { db } from "@/lib/db";
 
+import { openAccountMenu } from "./fixtures/accounts";
+
 // Needs a server with the service worker on: a production build, or `next dev`
 // with NEXT_PUBLIC_PWA_DEV="true" (playwright.config.ts sets it).
 test.use({ serviceWorkers: "allow" });
@@ -162,7 +164,7 @@ test.describe("Offline use", () => {
 
         await context.setOffline(false);
         await page.goto("/dashboard");
-        await page.getByRole("button", { name: /^Account menu/ }).click();
+        await openAccountMenu(page);
         await page.getByRole("button", { name: "Log out" }).click();
         await page.waitForURL(/\/login/);
         expect(await savedPages(page)).toEqual([]);

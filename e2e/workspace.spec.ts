@@ -810,9 +810,10 @@ test.describe("Workspace Management", () => {
 
         // 4. Click "Join Workspace" from the banner inside the workspace
         await page.getByRole("button", { name: "Join Workspace" }).click();
-        await expect(
-            page.getByRole("link", { name: "Open workspace" }),
-        ).toBeVisible({ timeout: 10000 });
+        // Its "Open workspace" link goes with the banner a moment later.
+        await expect(page.getByTestId("workspace-role")).toHaveText("Member", {
+            timeout: 10000,
+        });
 
         // 5. Navigate to dashboard - user is now a MEMBER
         await page.goto("/dashboard?tab=my");

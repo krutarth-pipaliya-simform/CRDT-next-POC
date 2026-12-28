@@ -37,3 +37,20 @@ export async function signIn(page: Page, email: string) {
         page.getByRole("heading", { name: "Your workspaces" }),
     ).toBeVisible({ timeout: 15000 });
 }
+
+/**
+ * Opens the account menu. After a full page load the button is there before
+ * React listens to it, and a click in between does nothing; so click until
+ * the button says the menu is open.
+ */
+export async function openAccountMenu(page: Page) {
+    const button = page.getByRole("button", { name: /^Account menu/ });
+    await expect(async () => {
+        if ((await button.getAttribute("aria-expanded")) !== "true") {
+            await button.click();
+        }
+        await expect(button).toHaveAttribute("aria-expanded", "true", {
+            timeout: 1000,
+        });
+    }).toPass();
+}

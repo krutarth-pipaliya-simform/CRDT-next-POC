@@ -37,6 +37,8 @@ importScripts("/sw-push.js");
     const MAX_RETIRED = 50;
     /** Failures of our own server before a task is shown as refused. */
     const MAX_ATTEMPTS = 10;
+    /** The pauses before asking again when nobody answered. */
+    const QUICK_RETRY_DELAYS_MS = [1000, 3000, 10000];
 
     /** Answers that mean a page is gone, or no longer this person's. */
     const GONE_STATUSES = [401, 403, 404, 410];
@@ -608,7 +610,12 @@ importScripts("/sw-push.js");
         });
     }
 
-    /** One pass over a person's entries. True when some should be retried. */
+    /**
+     * One pass over a person's entries. What it returns is truthy when some
+     * should be retried: "failed" when our server could not create one, which
+     * counts against that task, or "unanswered" when only the connection is
+     * to blame.
+     */
     async function replayOnce(userId) {
         const entries = await withStore(OUTBOX_STORE, "readonly", (store) =>
             store.getAll(),
@@ -617,7 +624,7 @@ importScripts("/sw-push.js");
             .filter((e) => e.userId === userId && e.status === "pending")
             .sort((a, b) => a.createdAt - b.createdAt);
 
-        let retry = false;
+        let retry = null;
         let sent = 0;
         let changed = false;
         for (const entry of mine) {
@@ -626,7 +633,7 @@ importScripts("/sw-push.js");
                 verdict = await readVerdict(await sendEntry(entry));
             } catch {
                 // No connection: the rest would fail the same way.
-                retry = true;
+                retry ??= "unanswered";
                 break;
             }
 
@@ -635,7 +642,7 @@ importScripts("/sw-push.js");
                 const attempts = (entry.attempts ?? 0) + 1;
                 if (attempts < MAX_ATTEMPTS) {
                     await updateEntry(entry, { attempts });
-                    retry = true;
+                    retry = "failed";
                     continue;
                 }
                 verdict = {
@@ -644,7 +651,7 @@ importScripts("/sw-push.js");
                 };
             }
             if (verdict.action === "retry") {
-                retry = true;
+                retry ??= "unanswered";
                 continue;
             }
             if (verdict.action === "sent") {
@@ -681,7 +688,7 @@ importScripts("/sw-push.js");
     function replayOutbox(userId = null) {
         requested.add(userId);
         replaying ??= (async () => {
-            let retry = false;
+            let retry = null;
             try {
                 while (requested.size > 0) {
                     const asked = [...requested];
@@ -692,9 +699,10 @@ importScripts("/sw-push.js");
                             user ?? (await exclusive(readSession)).userId,
                         );
                     }
-                    retry = false;
+                    retry = null;
                     for (const user of users) {
-                        if (user && (await replayOnce(user))) retry = true;
+                        const result = user && (await replayOnce(user));
+                        if (result && retry !== "failed") retry = result;
                     }
                 }
             } finally {
@@ -705,10 +713,20 @@ importScripts("/sw-push.js");
         return replaying;
     }
 
-    /** Replay now; if that fails, ask the browser to try again later. */
+    /**
+     * Replay now. If that fails, the browser is asked to try again later, but
+     * it may wait minutes, and `online` fires before the connection really
+     * works. So when nobody answered, a few more tries follow shortly.
+     */
     async function replayOrSchedule(userId) {
-        if (await replayOutbox(userId)) {
-            await self.registration.sync?.register(SYNC_TAG);
+        let retry = await replayOutbox(userId);
+        if (!retry) return;
+        // Before the pauses: the browser may stop the worker during them.
+        await self.registration.sync?.register(SYNC_TAG).catch(ignore);
+        for (const delay of QUICK_RETRY_DELAYS_MS) {
+            if (retry !== "unanswered") return;
+            await new Promise((resolve) => setTimeout(resolve, delay));
+            retry = await replayOutbox(userId);
         }
     }
 
