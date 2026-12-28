@@ -221,6 +221,9 @@ test.describe("Buying, changing and cancelling a plan", () => {
         await expect(page.getByTestId("current-plan")).toContainText(
             "Active · renews",
         );
+        await expect(page.getByTestId("checkout-success")).toContainText(
+            "The Pro plan is active.",
+        );
         await expect(page.getByTestId("cancel-plan-button")).toBeEnabled();
     });
 
@@ -309,7 +312,11 @@ test.describe("Buying, changing and cancelling a plan", () => {
         await expect(dialog).toBeHidden();
         expect(await sentTo(request, "POST", path)).toEqual([]);
 
-        await upgrade.click();
+        // The second click lands on the question and neither closes nor pays.
+        await upgrade.dblclick();
+        await page.waitForTimeout(300);
+        await expect(dialog).toBeVisible();
+        expect(await sentTo(request, "POST", path)).toEqual([]);
         // A click just after the question opens is taken for a double click.
         await page.waitForTimeout(600);
         await page.getByRole("button", { name: "Upgrade and pay now" }).click();

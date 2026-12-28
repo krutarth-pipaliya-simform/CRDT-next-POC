@@ -40,7 +40,7 @@ export interface BillingPanelProps {
     enterpriseConfigured?: boolean;
     /** `?checkout=` value Stripe appended when returning from the hosted page. */
     checkoutOutcome: "success" | "cancelled" | null;
-    /** `?plan=` the checkout was for, so the success notice names it. */
+    /** `?plan=` the checkout was for, so the notice about it names it. */
     checkoutPlan?: PaidPlanValue | null;
     /** Names the workspace in the current-plan band. */
     workspaceName?: string;
@@ -78,6 +78,31 @@ function bringIntoView(element: HTMLElement | null) {
     element?.scrollIntoView?.({ block: "center" });
 }
 
+/**
+ * What to say after Stripe's page sent the admin back, or `null` when that is
+ * out of date: the address keeps `?checkout=success` on every later visit.
+ */
+function describeCheckout(
+    { effectivePlan, status }: WorkspaceSubscription,
+    boughtPlan: PaidPlanValue | null,
+): string | null {
+    if (isPaidPlan(effectivePlan)) {
+        // No checkout opens for a paid workspace, so another plan came later.
+        return !boughtPlan || boughtPlan === effectivePlan
+            ? `Checkout is complete. The ${PLANS[effectivePlan].name} plan is active.`
+            : null;
+    }
+    // A renewal failed, so the plan had started. The plan band says what to do.
+    if (status === "PAST_DUE") return null;
+
+    const rest = `${boughtPlan ? PLANS[boughtPlan].name : "new"} plan activates as soon as Stripe confirms the subscription.`;
+    // An ended plan looks the same before a new purchase is confirmed and
+    // after the bought one has ended.
+    return status === "CANCELED"
+        ? `If you have just paid, the ${rest}`
+        : `Checkout is complete. The ${rest}`;
+}
+
 export function BillingPanel({
     workspaceId,
     subscription,
@@ -106,6 +131,10 @@ export function BillingPanel({
     // never completed has not started that plan yet.
     const shownPlan =
         outstanding?.kind === "renewal" ? outstanding.plan : currentPlan;
+    const checkoutMessage =
+        checkoutOutcome === "success"
+            ? describeCheckout(subscription, checkoutPlan)
+            : null;
     const renewsOn = formatCalendarDate(subscription.currentPeriodEnd);
     const longerRanges = PLANS.PRO.analyticsRanges
         .filter((range) => !PLANS.FREE.analyticsRanges.includes(range))
@@ -300,13 +329,9 @@ export function BillingPanel({
 
     return (
         <div className="flex flex-col gap-7" data-testid="billing-panel">
-            {checkoutOutcome === "success" ? (
+            {checkoutMessage ? (
                 <BillingNotice tone="success" data-testid="checkout-success">
-                    Payment received.{" "}
-                    {checkoutPlan
-                        ? `The ${PLANS[checkoutPlan].name} plan`
-                        : "Your new plan"}{" "}
-                    activates as soon as Stripe confirms the subscription.
+                    {checkoutMessage}
                 </BillingNotice>
             ) : null}
             {checkoutOutcome === "cancelled" ? (

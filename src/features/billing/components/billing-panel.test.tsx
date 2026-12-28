@@ -137,3 +137,71 @@ describe("BillingPanel", () => {
         ).toBeEnabled();
     });
 });
+
+describe("the message after checkout", () => {
+    const message = () => screen.queryByTestId("checkout-success");
+    const FREE = {
+        plan: "FREE",
+        effectivePlan: "FREE",
+        hasStripeSubscription: false,
+    } as const;
+    const back = { checkoutOutcome: "success", checkoutPlan: "PRO" } as const;
+
+    it.each([
+        ["nothing is stored yet", FREE],
+        [
+            "the first payment is still settling",
+            { plan: "PRO", status: "INCOMPLETE" },
+        ],
+    ] as const)("waits for Stripe while %s", (_case, subscription) => {
+        renderPanel(subscription, back);
+        expect(message()).toHaveTextContent(
+            "Checkout is complete. The Pro plan activates as soon as Stripe confirms the subscription.",
+        );
+    });
+
+    it("does not need the plan in the address to wait", () => {
+        renderPanel(FREE, { ...back, checkoutPlan: null });
+        expect(message()).toHaveTextContent(
+            "The new plan activates as soon as Stripe confirms",
+        );
+    });
+
+    it.each(["ACTIVE", "TRIALING"] as const)(
+        "says that the plan is active when it is %s",
+        (status) => {
+            renderPanel({ effectivePlan: "PRO", status }, back);
+            expect(message()).toHaveTextContent(
+                /^Checkout is complete\. The Pro plan is active\.$/,
+            );
+        },
+    );
+
+    it("names the active plan when the address does not", () => {
+        renderPanel(
+            { plan: "ENTERPRISE", effectivePlan: "ENTERPRISE" },
+            { ...back, checkoutPlan: null },
+        );
+        expect(message()).toHaveTextContent("The Enterprise plan is active.");
+    });
+
+    it.each([
+        [
+            "moved to another plan",
+            { plan: "ENTERPRISE", effectivePlan: "ENTERPRISE" },
+        ],
+        ["failed to pay a renewal", { status: "PAST_DUE" }],
+    ] as const)("is gone once the workspace has %s", (_case, subscription) => {
+        renderPanel(subscription, back);
+        expect(message()).not.toBeInTheDocument();
+    });
+
+    // The same row before a second purchase is confirmed and after the first
+    // one has ended, so the message has to be true of both.
+    it("claims no payment when an earlier plan has ended", () => {
+        renderPanel({ ...FREE, status: "CANCELED" }, back);
+        expect(message()).toHaveTextContent(
+            /^If you have just paid, the Pro plan activates as soon as Stripe confirms/,
+        );
+    });
+});

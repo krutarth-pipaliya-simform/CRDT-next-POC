@@ -109,7 +109,7 @@ export async function deleteWorkspaceAction(
         // files on disk that no row points at any more.
         await deleteUploadFolder(["chat", workspaceId]);
 
-        revalidatePath("/dashboard");
+        revalidatePath("/dashboard", "layout");
     } catch (error) {
         if (isMissingRecord(error)) {
             return { error: GONE_ERROR };
