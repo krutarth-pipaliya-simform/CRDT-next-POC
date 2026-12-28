@@ -151,6 +151,8 @@ describe("createWorkspaceAction", () => {
             name: "Pit wall",
             members: { create: { userId: "u1", role: "ADMIN" } },
         });
+        // The header's switcher lives in the shared layout.
+        expect(revalidatePath).toHaveBeenCalledWith("/dashboard", "layout");
     });
 
     it("keeps a bad name in the form and says what is wrong", async () => {
@@ -204,7 +206,7 @@ describe("deleteWorkspaceAction", () => {
             where: { id: "w1" },
         });
         expect(deleteUploadFolder).toHaveBeenCalledWith(["chat", "w1"]);
-        expect(revalidatePath).toHaveBeenCalledWith("/dashboard");
+        expect(revalidatePath).toHaveBeenCalledWith("/dashboard", "layout");
     });
 
     it("keeps the files when the workspace could not be deleted", async () => {

@@ -1,6 +1,7 @@
 "use server";
 
 import { Prisma } from "@prisma/client";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { auth, signOut } from "@/features/auth/lib/auth";
@@ -102,5 +103,7 @@ export async function createWorkspaceAction(
         };
     }
 
+    // The header's workspace switcher lives in the layout both pages share.
+    revalidatePath("/dashboard", "layout");
     redirect(`/${workspaceId}`);
 }

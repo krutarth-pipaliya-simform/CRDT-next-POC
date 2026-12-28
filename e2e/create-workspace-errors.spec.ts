@@ -3,7 +3,7 @@ import bcrypt from "bcryptjs";
 
 import { db } from "@/lib/db";
 
-test.describe("Create workspace: failures explain themselves", () => {
+test.describe("Create workspace", () => {
     let email: string;
     let userId: string;
     const password = "password123";
@@ -58,6 +58,20 @@ test.describe("Create workspace: failures explain themselves", () => {
         ).toBeVisible();
         await expect(name).toHaveValue("Q");
         await expect(name).toBeFocused();
+    });
+
+    test("shows the first workspace in the header without a reload", async ({
+        page,
+    }) => {
+        const dialog = await openCreateDialog(page);
+        await dialog.getByLabel("Workspace Name").fill("Harbour Studio");
+        await dialog.getByRole("button", { name: "Create" }).click();
+
+        await expect(
+            page.getByRole("banner").getByRole("button", {
+                name: "Harbour Studio",
+            }),
+        ).toBeVisible({ timeout: 15000 });
     });
 
     test("says the session ended when the account is gone", async ({

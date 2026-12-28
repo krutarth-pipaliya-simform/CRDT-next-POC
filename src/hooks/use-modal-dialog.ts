@@ -90,9 +90,10 @@ export function useModalDialog(
             });
         },
         // The backdrop is part of the <dialog> box, so a click whose target is
-        // the dialog itself landed outside the content.
+        // the dialog itself landed outside the content. The second half of a
+        // double click (`detail` 2) belongs to the button that opened it.
         onClick: (event) => {
-            if (event.target === event.currentTarget) {
+            if (event.target === event.currentTarget && event.detail < 2) {
                 onRequestClose();
             }
         },

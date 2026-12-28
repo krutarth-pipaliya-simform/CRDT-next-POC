@@ -89,6 +89,18 @@ describe("useModalDialog", () => {
         expect(onRequestClose).toHaveBeenCalledTimes(1);
     });
 
+    it("stays open on the second half of the double click that opened it", () => {
+        const onRequestClose = jest.fn();
+        render(<Harness open onRequestClose={onRequestClose} />);
+
+        // The browser counts on, although the backdrop is under the pointer now.
+        fireEvent.click(screen.getByTestId("dialog"), { detail: 2 });
+        expect(onRequestClose).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByTestId("dialog"), { detail: 1 });
+        expect(onRequestClose).toHaveBeenCalledTimes(1);
+    });
+
     it("shows itself again when the browser closed it but its owner did not", () => {
         jest.useFakeTimers();
         render(<Harness open onRequestClose={jest.fn()} />);
