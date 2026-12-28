@@ -1,5 +1,10 @@
 import type { TaskPriority, TaskStatus } from "@prisma/client";
 
+import {
+    COLUMN_ORDER,
+    TASK_PRIORITY_LABELS,
+    TASK_STATUS_LABELS,
+} from "@/features/task/types";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
 import { personLabel } from "@/lib/person-label";
@@ -22,28 +27,6 @@ import type {
 
 import "server-only";
 
-const STATUS_LABELS: Record<TaskStatus, string> = {
-    BACKLOG: "Backlog",
-    TODO: "To Do",
-    IN_PROGRESS: "In Progress",
-    REVIEW: "Review",
-    DONE: "Completed",
-};
-
-const PRIORITY_LABELS: Record<TaskPriority, string> = {
-    LOW: "Low",
-    MEDIUM: "Medium",
-    HIGH: "High",
-    URGENT: "Urgent",
-};
-
-const STATUS_ORDER: TaskStatus[] = [
-    "BACKLOG",
-    "TODO",
-    "IN_PROGRESS",
-    "REVIEW",
-    "DONE",
-];
 const PRIORITY_ORDER: TaskPriority[] = ["LOW", "MEDIUM", "HIGH", "URGENT"];
 
 /**
@@ -265,16 +248,16 @@ export async function getWorkspaceAnalytics(
             ? 0
             : Math.round((tasksDone / tasks.length) * 1000) / 10;
 
-    const statusBreakdown: StatusSlice[] = STATUS_ORDER.map((status) => ({
+    const statusBreakdown: StatusSlice[] = COLUMN_ORDER.map((status) => ({
         status,
-        label: STATUS_LABELS[status],
+        label: TASK_STATUS_LABELS[status],
         count: statusCounts.get(status) ?? 0,
     }));
 
     const priorityBreakdown: PrioritySlice[] = PRIORITY_ORDER.map(
         (priority) => ({
             priority,
-            label: PRIORITY_LABELS[priority],
+            label: TASK_PRIORITY_LABELS[priority],
             count: priorityCounts.get(priority) ?? 0,
         }),
     );

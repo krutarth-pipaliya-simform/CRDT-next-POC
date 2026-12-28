@@ -31,7 +31,8 @@ const PUBLIC_FOLDERS = new Set(["profiles", "documents"]);
  */
 const UNTRUSTED_CONTENT_HEADERS = {
     "X-Content-Type-Options": "nosniff",
-    "Content-Security-Policy": "sandbox; default-src 'none'",
+    "Content-Security-Policy":
+        "sandbox; default-src 'none'; frame-ancestors 'self'",
 };
 
 function notFound() {

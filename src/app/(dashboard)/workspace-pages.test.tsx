@@ -29,7 +29,7 @@ import { getWorkspace } from "@/features/workspace/queries/get-workspace";
 import { getWorkspaceMembers } from "@/features/workspace/queries/get-workspace-members";
 import type { WorkspaceRole } from "@/schemas/workspace";
 import { makeNotificationPayload, makeTask } from "@/test/factories";
-import { signInAs, signOutSession } from "@/test/mock-auth";
+import { auth, signInAs, signOutSession } from "@/test/mock-auth";
 import { db, resetDb } from "@/test/mock-db";
 
 /** What the page passed to each of its (heavy, separately tested) parts. */
@@ -313,4 +313,22 @@ describe("the workspace layout", () => {
         await show(WorkspaceLayout);
         expect(passed.nav.presence).toBeUndefined();
     });
+});
+
+it("chats and edits under the saved name and picture", async () => {
+    auth.mockResolvedValue({
+        user: { id: "u1", name: "Old Name", image: "/old.png" },
+    });
+    db.user.findUnique.mockResolvedValue({
+        id: "u1",
+        name: "New Name",
+        image: "/new.png",
+    });
+    jest.mocked(getDocument).mockResolvedValue({ id: "d1" } as never);
+    const me = { id: "u1", name: "New Name", image: "/new.png" };
+
+    await show(ChatPage);
+    expect(passed.chat.currentUser).toEqual(me);
+    await show(DocumentPage);
+    expect(passed.editor.currentUser).toEqual(me);
 });

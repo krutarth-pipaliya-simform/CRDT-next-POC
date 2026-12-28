@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
 import { auth } from "@/features/auth/lib/auth";
+import { getUserProfile } from "@/features/auth/lib/current-user";
 import { getCollabTicketAction } from "@/features/collab/actions/get-collab-ticket";
 import { CollaborativeEditor } from "@/features/document/components/editor-wrapper";
 import { getDocument } from "@/features/document/queries/get-document";
@@ -31,11 +32,10 @@ export default async function DocumentEditorPage({
         notFound();
     }
 
-    const ticket = await getCollabTicketAction({
-        kind: "document",
-        workspaceId,
-        documentId,
-    });
+    const [me, ticket] = await Promise.all([
+        getUserProfile(session.user.id),
+        getCollabTicketAction({ kind: "document", workspaceId, documentId }),
+    ]);
 
     return (
         <main className="w-full min-w-0">
@@ -46,8 +46,8 @@ export default async function DocumentEditorPage({
                 canEdit={role !== "GUEST"}
                 currentUser={{
                     id: session.user.id,
-                    name: session.user.name || "Anonymous Collaborator",
-                    image: session.user.image,
+                    name: me?.name || "Anonymous Collaborator",
+                    image: me?.image,
                 }}
             />
         </main>

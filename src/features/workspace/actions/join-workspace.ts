@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { auth } from "@/features/auth/lib/auth";
+import { getUserProfile } from "@/features/auth/lib/current-user";
 import { recordActivity } from "@/features/activity/lib/record-activity";
 import { notify } from "@/features/notification/lib/notify";
 import { isDuplicateMembership } from "@/features/workspace/lib/duplicate-membership";
@@ -187,6 +188,8 @@ export async function joinWorkspaceAction(token: string) {
             // matches only while it is unused and unexpired, so of two people
             // accepting the same link at once, exactly one gets it.
             const userId = session.user.id;
+            // Before joining: once in, nothing may fail the action.
+            const me = await getUserProfile(userId);
             const joined = await db
                 .$transaction(async (tx) => {
                     const claimed = await tx.workspaceInvitation.updateMany({
@@ -227,7 +230,7 @@ export async function joinWorkspaceAction(token: string) {
                 boardBus.publish(workspaceId, { roleOf: userId });
                 await notify({
                     type: "MEMBER_JOINED",
-                    title: `${personLabel(session.user)} joined the workspace`,
+                    title: `${personLabel(me ?? session.user)} joined the workspace`,
                     body: null,
                     // Overview, not settings/members — that page is Admin-only
                     href: `/${workspaceId}`,

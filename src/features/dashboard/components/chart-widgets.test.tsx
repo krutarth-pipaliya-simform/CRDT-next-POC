@@ -35,8 +35,8 @@ const POINTS: ActivityPoint[] = ["Dec 21", "Dec 22"].map((label, index) => ({
 
 const SLICES: StatusSlice[] = [
     { status: "BACKLOG", label: "Backlog", count: 4 },
-    { status: "TODO", label: "To Do", count: 3 },
-    { status: "IN_PROGRESS", label: "In Progress", count: 0 },
+    { status: "TODO", label: "To do", count: 3 },
+    { status: "IN_PROGRESS", label: "In progress", count: 0 },
     { status: "REVIEW", label: "Review", count: 1 },
     { status: "DONE", label: "Completed", count: 2 },
 ];
@@ -143,18 +143,18 @@ describe("StatusDonut", () => {
         expect(labels).toEqual(
             expect.arrayContaining([
                 "Backlog: 4",
-                "To Do: 3",
-                "In Progress: 0",
+                "To do: 3",
+                "In progress: 0",
                 "Review: 1",
                 "Completed: 2",
                 // On the slices themselves; the empty one has none.
                 "Backlog",
-                "To Do",
+                "To do",
                 "Review",
                 "Completed",
             ]),
         );
-        expect(labels).not.toContain("In Progress");
+        expect(labels).not.toContain("In progress");
         chart.dispose();
     });
 });

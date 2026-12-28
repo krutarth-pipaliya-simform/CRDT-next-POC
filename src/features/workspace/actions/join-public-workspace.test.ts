@@ -32,6 +32,9 @@ beforeEach(() => {
 describe("joinPublicWorkspaceAction", () => {
     it("announces a new member", async () => {
         db.workspaceMember.create.mockResolvedValue({});
+        // The session keeps the name from the sign-in.
+        auth.mockResolvedValue({ user: { id: "u1", name: "Old Name" } });
+        db.user.findUnique.mockResolvedValue({ id: "u1", name: "New Name" });
         const published = jest.fn();
         const stop = boardBus.subscribe("w1", published);
         await expect(joinPublicWorkspaceAction("w1")).resolves.toEqual({
@@ -39,6 +42,11 @@ describe("joinPublicWorkspaceAction", () => {
         });
         stop();
         expect(notify).toHaveBeenCalledTimes(1);
+        expect(notify).toHaveBeenCalledWith(
+            expect.objectContaining({
+                title: "New Name joined the workspace",
+            }),
+        );
         // A board they opened as a visitor then offers editing.
         expect(published.mock.calls).toEqual([[{ roleOf: "u1" }]]);
     });

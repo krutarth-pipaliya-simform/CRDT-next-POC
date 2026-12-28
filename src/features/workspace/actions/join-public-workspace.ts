@@ -4,6 +4,7 @@ import { Role } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
+import { getUserProfile } from "@/features/auth/lib/current-user";
 import { recordActivity } from "@/features/activity/lib/record-activity";
 import { notify } from "@/features/notification/lib/notify";
 import { isDuplicateMembership } from "@/features/workspace/lib/duplicate-membership";
@@ -46,6 +47,9 @@ export async function joinPublicWorkspaceAction(workspaceId: string) {
         // Check if already a member
         const membership = workspace.members[0];
 
+        // Before joining: once in, nothing may fail the action.
+        const me = membership ? null : await getUserProfile(userId);
+
         // A double submit loses the insert to the first one: already a member.
         const joined =
             !membership &&
@@ -83,7 +87,7 @@ export async function joinPublicWorkspaceAction(workspaceId: string) {
             boardBus.publish(workspaceId, { roleOf: userId });
             await notify({
                 type: "MEMBER_JOINED",
-                title: `${personLabel(session.user)} joined the workspace`,
+                title: `${personLabel(me ?? session.user)} joined the workspace`,
                 body: null,
                 // Overview, not settings/members — that page is Admin-only
                 href: `/${workspaceId}`,

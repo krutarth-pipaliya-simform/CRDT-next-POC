@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDown } from "lucide-react";
 
 import { formatDayLabel } from "@/lib/format-time";
@@ -30,6 +30,10 @@ function isSameDay(a: string, b: string): boolean {
     return new Date(a).toDateString() === new Date(b).toDateString();
 }
 
+function heightsOf(container: HTMLElement) {
+    return { content: container.scrollHeight, view: container.clientHeight };
+}
+
 export function MessageList({
     messages,
     currentUserId,
@@ -40,16 +44,44 @@ export function MessageList({
 }: MessageListProps) {
     const scrollRef = useRef<HTMLDivElement>(null);
     const isPinnedRef = useRef(true);
+    /** The heights when the view was last at the bottom. */
+    const followedRef = useRef({ content: 0, view: 0 });
     const [showJump, setShowJump] = useState(false);
+
+    const scrollToLatest = useCallback(() => {
+        const container = scrollRef.current;
+        if (!container) return;
+
+        container.scrollTop = container.scrollHeight;
+        followedRef.current = heightsOf(container);
+    }, []);
 
     // Follow new messages only while the reader is already at the bottom,
     // so scrolling back through history is never yanked away
     useEffect(() => {
-        const container = scrollRef.current;
-        if (!container || !isPinnedRef.current) return;
+        if (isPinnedRef.current) scrollToLatest();
+    }, [messages, seenBy, scrollToLatest]);
 
-        container.scrollTop = container.scrollHeight;
-    }, [messages, seenBy]);
+    // The list also changes height by itself: a picture loads, the composer
+    // grows, the window is resized.
+    const attachScroller = useCallback(
+        (container: HTMLDivElement | null) => {
+            scrollRef.current = container;
+            if (!container) return;
+
+            const observer = new ResizeObserver(() => {
+                if (isPinnedRef.current) scrollToLatest();
+            });
+            observer.observe(container);
+            const content = container.firstElementChild;
+            if (content) observer.observe(content);
+            return () => {
+                observer.disconnect();
+                scrollRef.current = null;
+            };
+        },
+        [scrollToLatest],
+    );
 
     const setPinned = (pinned: boolean) => {
         if (pinned !== isPinnedRef.current) onViewingLatestChange?.(pinned);
@@ -65,14 +97,21 @@ export function MessageList({
             container.scrollHeight -
             container.scrollTop -
             container.clientHeight;
-        setPinned(distanceFromBottom <= AUTOSCROLL_THRESHOLD_PX);
+        const isAtLatest = distanceFromBottom <= AUTOSCROLL_THRESHOLD_PX;
+        // Away from the bottom because something grew, not because the reader
+        // moved: the observer above is about to follow.
+        const heights = heightsOf(container);
+        const hasResized =
+            heights.content !== followedRef.current.content ||
+            heights.view !== followedRef.current.view;
+        if (!isAtLatest && isPinnedRef.current && hasResized) return;
+
+        if (isAtLatest) followedRef.current = heights;
+        setPinned(isAtLatest);
     };
 
     const jumpToLatest = () => {
-        const container = scrollRef.current;
-        if (!container) return;
-
-        container.scrollTop = container.scrollHeight;
+        scrollToLatest();
         setPinned(true);
     };
 
@@ -94,7 +133,7 @@ export function MessageList({
     return (
         <div className="relative min-h-0 flex-1">
             <div
-                ref={scrollRef}
+                ref={attachScroller}
                 onScroll={handleScroll}
                 role="log"
                 aria-label="Messages"

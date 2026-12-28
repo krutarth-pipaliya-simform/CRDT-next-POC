@@ -114,7 +114,7 @@ test.describe("Task Management & Kanban Board", () => {
         await expect(page.getByText("No tasks on the board yet")).toBeVisible();
     });
 
-    test("should create a new task and display it in the To Do column", async ({
+    test("should create a new task and display it in the To do column", async ({
         page,
     }) => {
         await loginAs(page, adminEmail);
@@ -267,7 +267,7 @@ test.describe("Task Management & Kanban Board", () => {
             await page.mouse.up();
         }
 
-        // Verify the card is now within the In Progress column
+        // Verify the card is now within the In progress column
         await expect(
             inProgressColumn.getByText("Implement Kanban UI"),
         ).toBeVisible();

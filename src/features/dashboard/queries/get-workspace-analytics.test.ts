@@ -1,4 +1,5 @@
 import { getWorkspaceAnalytics } from "@/features/dashboard/queries/get-workspace-analytics";
+import { TASK_STATUS_LABELS } from "@/features/task/types";
 import { auth, signInAs } from "@/test/mock-auth";
 import { db, resetDb } from "@/test/mock-db";
 
@@ -85,5 +86,16 @@ it("does not count a reopened task that kept its completedAt", async () => {
 
     expect(analytics?.activity.some((point) => point.tasksCompleted > 0)).toBe(
         false,
+    );
+});
+
+it("calls the columns what the board calls them", async () => {
+    signInAs("u1");
+    db.workspaceMember.findFirst.mockResolvedValue({ role: "MEMBER" });
+    db.workspaceMember.findMany.mockResolvedValue([]);
+    db.task.findMany.mockResolvedValue([]);
+    const analytics = await getWorkspaceAnalytics("w1", "7d");
+    expect(analytics?.statusBreakdown.map((slice) => slice.label)).toEqual(
+        Object.values(TASK_STATUS_LABELS),
     );
 });

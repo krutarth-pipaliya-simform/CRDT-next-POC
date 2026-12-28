@@ -204,8 +204,13 @@ it("filters the cards, and clears the filter", async () => {
     await userEvent.type(screen.getByLabelText("Filter tasks"), "bet");
     expect(cards("TODO")).toEqual(["Beta"]);
     expect(cards("IN_PROGRESS")).toEqual([]);
+    const column = screen.getByTestId("kanban-column-IN_PROGRESS");
+    expect(column).toHaveTextContent("No task matches your search");
+    expect(column).not.toHaveTextContent("Nothing here yet");
+    expect(column).not.toHaveTextContent("add one above");
     await userEvent.click(screen.getByLabelText("Clear search query"));
     expect(cards("TODO")).toEqual(["Alpha", "Beta"]);
+    expect(screen.queryByText("No task matches your search")).toBeNull();
 });
 
 it("opens the form for the column whose button was pressed", async () => {
