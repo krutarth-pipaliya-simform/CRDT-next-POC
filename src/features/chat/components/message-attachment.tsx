@@ -1,6 +1,10 @@
+"use client";
+
+import { useState } from "react";
 import Image from "next/image";
 import { Download, FileText } from "lucide-react";
 
+import { cn } from "@/lib/cn";
 import { isChatImageType } from "@/schemas/chat";
 
 import { formatFileSize } from "../lib/format-file-size";
@@ -23,6 +27,7 @@ export function MessageAttachment({
     attachment,
     deliveryState,
 }: MessageAttachmentProps) {
+    const [isLoading, setIsLoading] = useState(true);
     const isAvailable = deliveryState === "sent";
     const size = formatFileSize(attachment.size);
 
@@ -44,7 +49,14 @@ export function MessageAttachment({
                     sizes="100vw"
                     unoptimized
                     data-testid="chat-attachment-preview"
-                    className="block h-auto max-h-64 w-auto max-w-full bg-paddock-paper object-contain"
+                    onLoad={() => setIsLoading(false)}
+                    onError={() => setIsLoading(false)}
+                    className={cn(
+                        "block h-auto max-h-64 w-auto max-w-full bg-paddock-paper object-contain",
+                        // The size is unknown until it has loaded; most are at
+                        // least this high, so the list hardly moves then.
+                        isLoading && "min-h-64 min-w-48",
+                    )}
                 />
             </a>
         );

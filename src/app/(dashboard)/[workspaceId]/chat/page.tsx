@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
 import { auth } from "@/features/auth/lib/auth";
+import { getUserProfile } from "@/features/auth/lib/current-user";
 import { getCollabTicketAction } from "@/features/collab/actions/get-collab-ticket";
 import { ChatPanel } from "@/features/chat/components/chat-panel";
 import { getChatReadReceipts } from "@/features/chat/queries/get-chat-read-receipts";
@@ -40,7 +41,8 @@ export default async function ChatPage({ params }: ChatPageProps) {
     );
     const canPost = role === "ADMIN" || role === "MEMBER";
 
-    const [messages, readReceipts, ticket] = await Promise.all([
+    const [me, messages, readReceipts, ticket] = await Promise.all([
+        getUserProfile(session.user.id),
         getWorkspaceMessages(workspaceId),
         getChatReadReceipts(workspaceId),
         getCollabTicketAction({ kind: "chat", workspaceId }),
@@ -59,9 +61,9 @@ export default async function ChatPage({ params }: ChatPageProps) {
                     id: session.user.id,
                     name: personLabel({
                         id: session.user.id,
-                        name: session.user.name,
+                        name: me?.name,
                     }),
-                    image: session.user.image ?? null,
+                    image: me?.image ?? null,
                 }}
                 canPost={canPost}
                 canJoin={canJoin}

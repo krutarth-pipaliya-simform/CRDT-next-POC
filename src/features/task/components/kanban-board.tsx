@@ -503,6 +503,7 @@ function BoardView({
                                                     "TODO") === status,
                                         )}
                                         canEdit={canEdit}
+                                        isFiltered={searchQuery.trim() !== ""}
                                         isDropTarget={
                                             activeTask !== null &&
                                             overColumn === status

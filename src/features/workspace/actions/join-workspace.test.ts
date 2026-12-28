@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 
+import { notify } from "@/features/notification/lib/notify";
 import { joinWorkspaceAction } from "@/features/workspace/actions/join-workspace";
 import { boardBus } from "@/lib/board-bus";
 import { auth, signInAs } from "@/test/mock-auth";
@@ -56,6 +57,23 @@ describe("joinWorkspaceAction", () => {
         await expect(joinWorkspaceAction("t")).resolves.toEqual({
             error: GONE,
         });
+    });
+
+    it("announces a new member by the saved name", async () => {
+        // The session keeps the name from the sign-in.
+        auth.mockResolvedValue({ user: { id: "u1", name: "Old Name" } });
+        db.user.findUnique.mockResolvedValue({ id: "u1", name: "New Name" });
+        db.workspaceInvitation.findUnique.mockResolvedValue(
+            outstandingLink("MEMBER"),
+        );
+        db.workspaceMember.findFirst.mockResolvedValue(null);
+        db.workspaceInvitation.updateMany.mockResolvedValue({ count: 1 });
+        await expect(joinWorkspaceAction("t")).rejects.toThrow("REDIRECT:/w1");
+        expect(notify).toHaveBeenCalledWith(
+            expect.objectContaining({
+                title: "New Name joined the workspace",
+            }),
+        );
     });
 
     it("promotes a Guest through a Member link", async () => {

@@ -143,6 +143,18 @@ describe("sendVerificationEmail", () => {
     });
 });
 
+it("signs every email with the product's name", async () => {
+    await sendVerificationEmail("a@b.co", "tok", "https://x.test");
+    await sendPasswordResetEmail("a@b.co", "https://x.test/reset?t=1");
+    const messages = sendMail.mock.calls.map(([message]) => message);
+    expect(messages).toHaveLength(2);
+    expect(messages[0].html).toContain("Welcome to Converge!");
+    for (const message of messages) {
+        expect(message.from).toMatch(/^"Converge" </);
+        expect(message.html).not.toMatch(/crdt/i);
+    }
+});
+
 describe("sendPasswordResetEmail", () => {
     it("sends the reset link it was given", async () => {
         await sendPasswordResetEmail("a@b.co", "https://x.test/reset?t=1");

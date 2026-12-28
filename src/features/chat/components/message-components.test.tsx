@@ -128,6 +128,19 @@ describe("MessageComposer", () => {
 });
 
 describe("MessageList", () => {
+    /** Runs what the browser does after a layout change; jsdom has none. */
+    let resized: () => void = () => {};
+    beforeAll(() => {
+        global.ResizeObserver = class {
+            constructor(callback: ResizeObserverCallback) {
+                resized = () => callback([], this);
+            }
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+        };
+    });
+
     const ada = { id: "u1", name: "Ada", image: null };
     const ben = { id: "u2", name: "Ben", image: null };
     const message = (
@@ -234,6 +247,39 @@ describe("MessageList", () => {
         expect(log.scrollTop).toBe(1000);
         expect(onViewingLatestChange).toHaveBeenLastCalledWith(true);
         expect(screen.queryByRole("button")).toBeNull();
+    });
+
+    it("stays at the latest when a picture grows, unless the reader looks back", () => {
+        const onViewingLatestChange = jest.fn();
+        render(list({ onViewingLatestChange }));
+        const log = screen.getByRole("log");
+        let height = 1000;
+        Object.defineProperties(log, {
+            scrollHeight: { get: () => height },
+            clientHeight: { value: 200 },
+        });
+        const grow = () => {
+            height += 300;
+        };
+        fireEvent.scroll(log, { target: { scrollTop: 800 } });
+
+        // The scroll event of the last move may come after the growth.
+        grow();
+        fireEvent.scroll(log);
+        expect(onViewingLatestChange).not.toHaveBeenCalled();
+        resized();
+        expect(log.scrollTop).toBe(height);
+
+        // Back at the bottom by hand, then up again: that is the reader.
+        fireEvent.scroll(log, { target: { scrollTop: 100 } });
+        expect(onViewingLatestChange).toHaveBeenLastCalledWith(false);
+        grow();
+        resized();
+        expect(log.scrollTop).toBe(100);
+        fireEvent.scroll(log, { target: { scrollTop: height - 200 } });
+        expect(onViewingLatestChange).toHaveBeenLastCalledWith(true);
+        fireEvent.scroll(log, { target: { scrollTop: 100 } });
+        expect(onViewingLatestChange).toHaveBeenLastCalledWith(false);
     });
 });
 

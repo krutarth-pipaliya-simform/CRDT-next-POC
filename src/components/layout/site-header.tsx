@@ -4,10 +4,10 @@ import { PaddockLinkButton } from "@/components/paddock/paddock-button";
 import { Wordmark } from "@/components/paddock/wordmark";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { auth } from "@/features/auth/lib/auth";
+import { getUserProfile } from "@/features/auth/lib/current-user";
 import { getRecentDocuments } from "@/features/document/queries/get-recent-documents";
 import { NotificationBell } from "@/features/notification/components/notification-bell";
 import { getWorkspacesForUser } from "@/features/workspace/queries/get-workspaces";
-import { db } from "@/lib/db";
 import { formatRelativeTime } from "@/lib/format-time";
 
 import { AccountMenu } from "./account-menu";
@@ -26,19 +26,7 @@ export async function SiteHeader() {
     const userId = session?.user?.id;
     const sessionId = session?.sessionId ?? null;
 
-    // Fresh from the database so the avatar updates right after an upload.
-    const user = userId
-        ? await db.user.findUnique({
-              where: { id: userId },
-              select: {
-                  id: true,
-                  name: true,
-                  email: true,
-                  image: true,
-                  status: true,
-              },
-          })
-        : null;
+    const user = userId ? await getUserProfile(userId) : null;
 
     if (!user) {
         return (
@@ -89,11 +77,13 @@ export async function SiteHeader() {
 
     return (
         <header className="sticky top-0 z-40 border-b border-paddock-rule bg-paddock-paper short-viewport:relative">
-            <div className="flex items-center justify-between gap-3 px-4 py-4 sm:gap-4 sm:px-6">
+            <div className="group/header flex items-center justify-between gap-3 px-4 py-4 sm:gap-4 sm:px-6">
                 <Link
                     href="/dashboard"
                     aria-label="Converge — your workspaces"
-                    className="shrink-0 no-underline"
+                    // In a workspace on a phone its name takes this place; the
+                    // switcher and the menu both lead to the dashboard.
+                    className="shrink-0 no-underline max-[30rem]:group-has-[[data-workspace-switcher]]/header:hidden"
                 >
                     <Wordmark />
                 </Link>

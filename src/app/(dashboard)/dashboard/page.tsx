@@ -5,7 +5,7 @@ import { PAGE_CONTAINER } from "@/components/layout/layout-styles";
 import { PageHeader } from "@/components/layout/page-header";
 import { ContourBackground } from "@/components/paddock/contour-background";
 import { DisplayHeading } from "@/components/paddock/display-heading";
-import { auth } from "@/features/auth/lib/auth";
+import { getUserProfile } from "@/features/auth/lib/current-user";
 import { requireUserId } from "@/features/auth/lib/session";
 import { LatestAnnouncement } from "@/features/cms/components/latest-announcement";
 import { RefusedTasks } from "@/features/task/components/refused-tasks";
@@ -113,11 +113,10 @@ export default async function DashboardPage({
     // The proxy redirects signed-out visitors optimistically; this is the
     // check that holds even if a request reaches the page without it.
     const currentUserId = await requireUserId("/dashboard");
-    const session = await auth();
-    const signedInAs = session?.user?.name || session?.user?.email;
 
     // Fetch data based on active tab
-    const [myWorkspaces, publicData] = await Promise.all([
+    const [me, myWorkspaces, publicData] = await Promise.all([
+        getUserProfile(currentUserId),
         getWorkspacesForUser(currentUserId),
         getPublicWorkspaces({
             query: searchQuery,
@@ -125,6 +124,8 @@ export default async function DashboardPage({
             pageSize: 6,
         }),
     ]);
+
+    const signedInAs = me?.name || me?.email;
 
     const dashboardTabs: DashboardListLink[] = [
         {

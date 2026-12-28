@@ -25,6 +25,8 @@ export interface KanbanColumnProps {
     /** Written offline, waiting or refused; listed below the real cards. */
     unsentTasks?: OutboxEntry[];
     canEdit?: boolean;
+    /** A search is on, so a column without cards may not be empty. */
+    isFiltered?: boolean;
     /**
      * The dragged card would land in this column. The board decides this,
      * because over a column with cards the drop target is a card, not the
@@ -47,6 +49,7 @@ export function KanbanColumn({
     currentUserId,
     unsentTasks = [],
     canEdit = false,
+    isFiltered = false,
     isDropTarget,
     onOpenDetail,
     onTaskUpdated,
@@ -125,8 +128,12 @@ export function KanbanColumn({
                         highlighted && "border-paddock-ink",
                     )}
                 >
-                    <p className="m-0 font-bold">Nothing here yet</p>
-                    {canEdit && (
+                    <p className="m-0 font-bold">
+                        {isFiltered
+                            ? "No task matches your search"
+                            : "Nothing here yet"}
+                    </p>
+                    {canEdit && !isFiltered && (
                         <p className="m-0 mt-1 text-[0.8125rem] text-paddock-subtle">
                             Drop a card, or add one above
                         </p>

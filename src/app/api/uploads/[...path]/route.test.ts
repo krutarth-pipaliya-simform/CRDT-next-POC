@@ -41,6 +41,9 @@ function expectSandboxed(response: Response) {
     expect(response.headers.get("content-security-policy")).toContain(
         "sandbox",
     );
+    expect(response.headers.get("content-security-policy")).toContain(
+        "frame-ancestors 'self'",
+    );
 }
 
 describe("pictures", () => {

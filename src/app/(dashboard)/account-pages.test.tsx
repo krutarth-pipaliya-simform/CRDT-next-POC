@@ -10,7 +10,7 @@ import { SiteHeader } from "@/components/layout/site-header";
 import { getRecentDocuments } from "@/features/document/queries/get-recent-documents";
 import { getPublicWorkspaces } from "@/features/workspace/queries/get-public-workspaces";
 import { getWorkspacesForUser } from "@/features/workspace/queries/get-workspaces";
-import { signInAs, signOutSession } from "@/test/mock-auth";
+import { auth, signInAs, signOutSession } from "@/test/mock-auth";
 import { db, resetDb } from "@/test/mock-db";
 
 /** What was passed to each of the parts that have their own tests. */
@@ -127,6 +127,13 @@ describe("the workspace list", () => {
             screen.getByRole("link", { name: /My workspaces/ }),
         ).toHaveAttribute("aria-current", "page");
         expect(passed.refused).toEqual({ userId: "u1" });
+    });
+
+    it("greets with the saved name, not the one from the sign-in", async () => {
+        auth.mockResolvedValue({ user: { id: "u1", name: "Old Name" } });
+        db.user.findUnique.mockResolvedValue({ id: "u1", name: "New Name" });
+        await show(open());
+        expect(screen.getByText("Signed in as New Name")).toBeInTheDocument();
     });
 
     it("offers a first workspace to someone without any", async () => {

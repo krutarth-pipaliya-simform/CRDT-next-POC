@@ -29,9 +29,21 @@ const nextConfig: NextConfig = {
             bodySizeLimit: "9mb",
         },
     },
-    // The browser must always ask for the current service worker, and never
-    // run one that was served as something else.
     headers: async () => [
+        // No other site may show our pages in a frame. Uploaded files are
+        // left out: their route sends a stricter policy of its own, which
+        // must not be replaced.
+        {
+            source: "/((?!api/uploads/).*)",
+            headers: [
+                {
+                    key: "Content-Security-Policy",
+                    value: "frame-ancestors 'self'",
+                },
+            ],
+        },
+        // The browser must always ask for the current service worker, and never
+        // run one that was served as something else.
         ...["/sw.js", "/sw-push.js"].map((source) => ({
             source,
             headers: [

@@ -9,21 +9,10 @@ import {
     PaddockSelect,
     PaddockTextarea,
 } from "@/components/paddock/paddock-field";
-
-const COLUMN_OPTIONS = [
-    { value: "BACKLOG", label: "Backlog" },
-    { value: "TODO", label: "To do" },
-    { value: "IN_PROGRESS", label: "In progress" },
-    { value: "REVIEW", label: "Review" },
-    { value: "DONE", label: "Completed" },
-];
-
-const PRIORITY_OPTIONS = [
-    { value: "LOW", label: "Low" },
-    { value: "MEDIUM", label: "Medium" },
-    { value: "HIGH", label: "High" },
-    { value: "URGENT", label: "Urgent" },
-];
+import {
+    TASK_PRIORITY_OPTIONS,
+    TASK_STATUS_OPTIONS,
+} from "@/features/task/components/task-form-parts";
 
 /** The task dialog from the board, with enough fields to make the body scroll. */
 export function DialogDemo() {
@@ -76,13 +65,13 @@ export function DialogDemo() {
                     <PaddockSelect
                         id="demo-task-column"
                         label="Column"
-                        options={COLUMN_OPTIONS}
+                        options={TASK_STATUS_OPTIONS}
                         defaultValue="TODO"
                     />
                     <PaddockSelect
                         id="demo-task-priority"
                         label="Priority"
-                        options={PRIORITY_OPTIONS}
+                        options={TASK_PRIORITY_OPTIONS}
                         defaultValue="MEDIUM"
                     />
                     <PaddockInput

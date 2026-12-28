@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import bcrypt from "bcryptjs";
 
 import { db } from "@/lib/db";
@@ -74,13 +74,110 @@ test.describe("Chat file sharing and read receipts (FR-11)", () => {
         ).toBeVisible({ timeout: 15000 });
     }
 
-    async function openChat(page: Page) {
-        await page.goto(`/${workspaceId}/chat`);
+    async function openChat(page: Page, id = workspaceId) {
+        await page.goto(`/${id}/chat`);
         await expect(page.getByTestId("chat-presence")).toHaveAttribute(
             "data-connection",
             /connected|synced/,
             { timeout: 20000 },
         );
+    }
+
+    /** Pictures wait until `release` is called. */
+    async function holdPictures(page: Page) {
+        let release = () => {};
+        const released = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        await page.route("**/api/uploads/chat/**", async (route) => {
+            await released;
+            await route.continue();
+        });
+        return release;
+    }
+
+    const list = (page: Page) => page.getByTestId("chat-message-list");
+    const pictureIn = (page: Page, caption: string) =>
+        page
+            .getByTestId("chat-message")
+            .filter({ hasText: caption })
+            .getByTestId("chat-attachment-preview");
+
+    async function expectLoaded(picture: Locator) {
+        await expect
+            .poll(() =>
+                picture.evaluate(
+                    (image) =>
+                        image instanceof HTMLImageElement &&
+                        image.complete &&
+                        image.naturalWidth > 0,
+                ),
+            )
+            .toBe(true);
+    }
+
+    async function expectAtLatest(page: Page) {
+        await expect
+            .poll(() =>
+                list(page).evaluate((element) =>
+                    Math.round(
+                        element.scrollHeight -
+                            element.scrollTop -
+                            element.clientHeight,
+                    ),
+                ),
+            )
+            .toBeLessThanOrEqual(1);
+    }
+
+    /**
+     * Runs `change` and expects the list to follow it at once. Looking only at
+     * the end is not enough: the chat's next refresh, up to a second later,
+     * scrolls to the newest message too and would hide a list that lags.
+     */
+    async function expectFollows(page: Page, change: () => Promise<void>) {
+        const watcher = await list(page).evaluateHandle((element) => {
+            const state = { framesAway: 0, longest: 0, growth: 0, stop: false };
+            const { scrollHeight, clientHeight } = element;
+            const look = () => {
+                const hidden = element.scrollHeight - element.clientHeight;
+                const isAway = hidden - element.scrollTop > 1;
+                state.framesAway = isAway ? state.framesAway + 1 : 0;
+                state.longest = Math.max(state.longest, state.framesAway);
+                state.growth = hidden - (scrollHeight - clientHeight);
+                if (!state.stop) requestAnimationFrame(look);
+            };
+            look();
+            return state;
+        });
+        await change();
+        // The change must be big enough to be missed.
+        await expect
+            .poll(() => watcher.evaluate((state) => state.growth))
+            .toBeGreaterThan(100);
+        // Long enough for several frames after the change.
+        await page.waitForTimeout(250);
+        const longest = await watcher.evaluate((state) => {
+            state.stop = true;
+            return state.longest;
+        });
+        expect(longest, "frames in a row away from the end").toBeLessThan(4);
+        await expectAtLatest(page);
+    }
+
+    async function send(page: Page, text: string, picture?: Buffer) {
+        if (picture) {
+            await page.getByTestId("chat-attach-input").setInputFiles({
+                name: "photo.png",
+                mimeType: "image/png",
+                buffer: picture,
+            });
+        }
+        await page.getByTestId("chat-composer-input").fill(text);
+        await page.getByTestId("chat-send-button").click();
+        await expect(
+            page.getByTestId("chat-message").filter({ hasText: text }),
+        ).toHaveAttribute("data-delivery-state", "sent", { timeout: 15000 });
     }
 
     test("shares a file and an image that survive a reload", async ({
@@ -314,6 +411,101 @@ test.describe("Chat file sharing and read receipts (FR-11)", () => {
         } finally {
             await adminContext.close();
             await memberContext.close();
+        }
+    });
+
+    test("stays at the newest message while a picture loads, unless the reader scrolled up", async ({
+        browser,
+    }) => {
+        test.setTimeout(90_000);
+        const [adminId, memberId] = userIds;
+        const room = await db.workspace.create({
+            data: {
+                name: "Chat Pictures Workspace",
+                members: {
+                    create: [
+                        { userId: adminId, role: "ADMIN" },
+                        { userId: memberId, role: "MEMBER" },
+                    ],
+                },
+                messages: {
+                    create: Array.from({ length: 30 }, (_, index) => ({
+                        body: `Earlier message ${index}`,
+                        authorId: index % 2 ? adminId : memberId,
+                        createdAt: new Date(Date.now() - (60 - index) * 60_000),
+                    })),
+                },
+            },
+        });
+        const adminContext = await browser.newContext();
+        const memberContext = await browser.newContext();
+
+        try {
+            const adminPage = await adminContext.newPage();
+            const memberPage = await memberContext.newPage();
+            await loginAs(adminPage, adminEmail);
+            await loginAs(memberPage, memberEmail);
+            // Any picture higher than the preview's limit of 16rem will do.
+            const picture = await adminPage.screenshot();
+            await openChat(adminPage, room.id);
+            await openChat(memberPage, room.id);
+            await expectAtLatest(adminPage);
+
+            // Room is kept while the picture loads.
+            let release = await holdPictures(adminPage);
+            await send(adminPage, "First picture", picture);
+            const first = pictureIn(adminPage, "First picture");
+            expect((await first.boundingBox())?.height).toBe(256);
+            release();
+            await expectLoaded(first);
+            await expectAtLatest(adminPage);
+
+            // That room would hide a list that does not follow what grows, so
+            // take it away for the next one.
+            await adminPage.addStyleTag({
+                content:
+                    "[data-testid=chat-attachment-preview] { min-height: 0 !important }",
+            });
+            await adminPage.unrouteAll();
+            release = await holdPictures(adminPage);
+            await send(adminPage, "Second picture", picture);
+            const second = pictureIn(adminPage, "Second picture");
+            await expectFollows(adminPage, async () => {
+                release();
+                await expectLoaded(second);
+            });
+
+            await send(memberPage, "Reply after the picture");
+            await expect(
+                adminPage.getByText("Reply after the picture"),
+            ).toBeInViewport({ timeout: 20000 });
+            await expectAtLatest(adminPage);
+
+            // The list itself gets lower, its content stays as high.
+            await expectFollows(adminPage, () =>
+                adminPage.setViewportSize({ width: 1280, height: 560 }),
+            );
+
+            // Someone who reads older messages is left where they are.
+            const top = await list(memberPage).evaluate((element) => {
+                element.scrollTop -= 500;
+                return element.scrollTop;
+            });
+            await expect(memberPage.getByText("Jump to latest")).toBeVisible();
+            release = await holdPictures(memberPage);
+            await send(adminPage, "Third picture", picture);
+            const third = pictureIn(memberPage, "Third picture");
+            await expect(third).toBeAttached({ timeout: 20000 });
+            release();
+            await expectLoaded(third);
+            expect(
+                await list(memberPage).evaluate((element) => element.scrollTop),
+            ).toBe(top);
+            await expect(memberPage.getByText("Jump to latest")).toBeVisible();
+        } finally {
+            await adminContext.close();
+            await memberContext.close();
+            await db.workspace.deleteMany({ where: { id: room.id } });
         }
     });
 });

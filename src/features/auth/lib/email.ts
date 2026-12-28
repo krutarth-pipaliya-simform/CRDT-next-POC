@@ -2,6 +2,8 @@ import nodemailer from "nodemailer";
 
 import { withReturnPath } from "@/lib/return-path";
 
+const FROM = '"Converge" <noreply@crdtnext.com>';
+
 let testAccount: nodemailer.TestAccount | null = null;
 
 async function getTransporter() {
@@ -61,12 +63,12 @@ export async function sendVerificationEmail(
     ).replaceAll("&", "&amp;");
 
     const info = await transporter.sendMail({
-        from: '"CRDT Next POC" <noreply@crdtnext.com>',
+        from: FROM,
         to: email,
         subject: "Verify your email address",
         html: `
             <div style="font-family: sans-serif; padding: 20px;">
-                <h2>Welcome to CRDT Next POC!</h2>
+                <h2>Welcome to Converge!</h2>
                 <p>Please verify your email address by clicking the button below:</p>
                 <div style="margin: 20px 0;">
                     <a href="${verifyUrl}" style="background-color: #000; color: #fff; padding: 12px 24px; text-decoration: none; border-radius: 6px; display: inline-block;">
@@ -95,7 +97,7 @@ export async function sendPasswordResetEmail(email: string, resetUrl: string) {
     const transporter = await getTransporter();
 
     const info = await transporter.sendMail({
-        from: '"CRDT Next POC" <noreply@crdtnext.com>',
+        from: FROM,
         to: email,
         subject: "Reset your password",
         html: `

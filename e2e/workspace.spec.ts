@@ -863,9 +863,10 @@ test.describe("Workspace Management", () => {
         await loginAsTestUser(page);
         await page.goto(`/${ws.id}`);
         await page.getByRole("button", { name: "Join Workspace" }).click();
-        await expect(
-            page.getByRole("link", { name: "Open workspace" }),
-        ).toBeVisible({ timeout: 10000 });
+        // Its "Open workspace" link goes with the banner a moment later.
+        await expect(page.getByTestId("workspace-role")).toHaveText("Member", {
+            timeout: 10000,
+        });
 
         // Verify test user can view workspace overview as full MEMBER
         await page.goto(`/${ws.id}`);
@@ -1358,5 +1359,53 @@ test.describe("Workspace Management", () => {
 
         await db.workspace.deleteMany({ where: { id: ws.id } });
         await db.user.deleteMany({ where: { id: otherAdmin.id } });
+    });
+
+    test("shows the workspace's name in the header on a phone, and the wordmark from 480 px", async ({
+        page,
+    }) => {
+        const workspace = await db.workspace.create({
+            data: {
+                name: "Northwind Studio",
+                members: { create: { userId: testUserId, role: "ADMIN" } },
+            },
+        });
+        const header = page.getByRole("banner");
+        const switcher = header.getByRole("button", { name: workspace.name });
+        const wordmark = header.getByRole("link", {
+            name: "Converge — your workspaces",
+        });
+
+        try {
+            await loginAsTestUser(page);
+            await page.setViewportSize({ width: 375, height: 760 });
+            await page.goto(`/${workspace.id}`);
+
+            await expect(switcher).toBeVisible();
+            await expect(wordmark).toBeHidden();
+            const name = await switcher.getByText(workspace.name).boundingBox();
+            // Cut off, but enough of it to tell workspaces apart.
+            expect(name?.width).toBeGreaterThan(50);
+
+            const button = await switcher.boundingBox();
+            const arrow = await switcher.locator("svg").boundingBox();
+            if (!button || !arrow) throw new Error("The switcher has no box");
+            expect(arrow.x).toBeGreaterThan(button.x);
+            expect(arrow.x + arrow.width).toBeLessThan(button.x + button.width);
+
+            expect(
+                await page.evaluate(
+                    () =>
+                        document.documentElement.scrollWidth -
+                        document.documentElement.clientWidth,
+                ),
+            ).toBeLessThanOrEqual(0);
+
+            await page.setViewportSize({ width: 480, height: 760 });
+            await expect(wordmark).toBeVisible();
+            await expect(switcher.getByText(workspace.name)).toBeVisible();
+        } finally {
+            await db.workspace.deleteMany({ where: { id: workspace.id } });
+        }
     });
 });
