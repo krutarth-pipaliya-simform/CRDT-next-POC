@@ -14,6 +14,12 @@ import { isUpgrade } from "../lib/plans";
 import { QUICK_STRIPE_CALL, isRefusal } from "../lib/subscription-guards";
 import { syncSubscriptionToWorkspace } from "../lib/sync-subscription";
 
+/** The admin agreed to other terms, such as no charge during a trial. */
+const STALE_PAGE = {
+    success: false,
+    error: "The subscription has changed since this page was loaded. Nothing was changed. Reload the page and check the plan before you try again.",
+} as const;
+
 export type ChangeSubscriptionPlanResult =
     | { success: true; data: { plan: PaidPlanValue } }
     | { success: false; error: string };
@@ -38,7 +44,7 @@ export async function changeSubscriptionPlanAction(
         };
     }
 
-    const { workspaceId, plan } = validated.data;
+    const { workspaceId, plan, status } = validated.data;
 
     const managed = await getManagedSubscription(workspaceId);
     if (!managed.success) {
@@ -68,6 +74,8 @@ export async function changeSubscriptionPlanAction(
         };
     }
 
+    if (subscription.status !== status) return STALE_PAGE;
+
     const priceId = priceIdForPlan(stripeContext, plan);
     if (!priceId) {
         return {
@@ -90,6 +98,14 @@ export async function changeSubscriptionPlanAction(
                 success: false,
                 error: "The Stripe subscription has no price to replace",
             };
+        }
+
+        // The webhook that ends a trial here can be late. The row is brought up
+        // to date, so that a reload shows it.
+        if ((current.status === "trialing") !== (status === "TRIALING")) {
+            await syncSubscriptionToWorkspace(workspaceId, current);
+            revalidatePath(`/${workspaceId}`, "layout");
+            return STALE_PAGE;
         }
 
         sent = true;
@@ -116,7 +132,7 @@ export async function changeSubscriptionPlanAction(
             revalidatePath(`/${workspaceId}`, "layout");
             return {
                 success: false,
-                error: "The payment for the upgrade did not go through, so the plan has not changed. Update the card in Manage Billing and try again.",
+                error: "The payment for the upgrade has not gone through yet, so the plan has not changed. If it is still being processed, the plan changes once it is paid. Reload the page in a few minutes; if the plan is still the same, update the card in Manage billing and try again.",
             };
         }
     } catch (error) {

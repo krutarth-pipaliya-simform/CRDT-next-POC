@@ -116,7 +116,7 @@ describe.each<[string, Action, object]>([
     [
         "change plan",
         changeSubscriptionPlanAction,
-        { workspaceId: "w1", plan: "ENTERPRISE" },
+        { workspaceId: "w1", plan: "ENTERPRISE", status: "ACTIVE" },
     ],
     ["checkout", createCheckoutSessionAction, { workspaceId: "w1" }],
     ["portal", createPortalSessionAction, { workspaceId: "w1" }],
@@ -164,8 +164,8 @@ describe.each<[string, Action, object]>([
 });
 
 describe("changeSubscriptionPlanAction", () => {
-    const change = (plan: string) =>
-        changeSubscriptionPlanAction({ workspaceId: "w1", plan });
+    const change = (plan: string, status = "ACTIVE") =>
+        changeSubscriptionPlanAction({ workspaceId: "w1", plan, status });
 
     it("charges an upgrade now, and only grants it once paid", async () => {
         stripe.subscriptions.retrieve.mockResolvedValue(atStripe());
@@ -218,7 +218,10 @@ describe("changeSubscriptionPlanAction", () => {
         );
         expect(await change("ENTERPRISE")).toEqual({
             success: false,
-            error: expect.stringContaining("payment for the upgrade"),
+            // It may also still be on its way.
+            error: expect.stringMatching(
+                /payment for the upgrade has not gone through yet.*still being processed.*once it is paid.*update the card/,
+            ),
         });
         expect(db.subscription.upsert.mock.calls[0][0].update.plan).toBe("PRO");
     });
@@ -242,6 +245,56 @@ describe("changeSubscriptionPlanAction", () => {
         expect(await change("ENTERPRISE")).toMatchObject({
             error: expect.stringContaining("not configured"),
         });
+        expectNothingHappened();
+    });
+
+    const STALE = {
+        success: false,
+        error: expect.stringMatching(/Nothing was changed.*Reload.*check/),
+    };
+
+    it.each([
+        ["TRIALING", "ACTIVE"],
+        ["ACTIVE", "TRIALING"],
+    ])(
+        "refuses when the page showed %s and it is %s now",
+        async (seen, stored) => {
+            db.subscription.findUnique.mockResolvedValue(
+                paid({ status: stored }),
+            );
+            expect(await change("ENTERPRISE", seen)).toEqual(STALE);
+            expectNothingHappened();
+        },
+    );
+
+    it("refuses when only Stripe knows that the trial has ended", async () => {
+        db.subscription.findUnique.mockResolvedValue(
+            paid({ status: "TRIALING" }),
+        );
+        stripe.subscriptions.retrieve.mockResolvedValue(atStripe());
+        expect(await change("ENTERPRISE", "TRIALING")).toEqual(STALE);
+        expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+        // Otherwise a reload would show the trial again.
+        expect(db.subscription.upsert.mock.calls[0][0].update.status).toBe(
+            "ACTIVE",
+        );
+        expect(revalidatePath).toHaveBeenCalledWith("/w1", "layout");
+    });
+
+    it("switches during a trial that is still running", async () => {
+        db.subscription.findUnique.mockResolvedValue(
+            paid({ status: "TRIALING" }),
+        );
+        const trial = { status: "trialing" };
+        stripe.subscriptions.retrieve.mockResolvedValue(atStripe(trial));
+        stripe.subscriptions.update.mockResolvedValue(
+            atStripe(trial, "price_ent"),
+        );
+        expect((await change("ENTERPRISE", "TRIALING")).success).toBe(true);
+    });
+
+    it("refuses a status it does not know", async () => {
+        expect((await change("ENTERPRISE", "PAID")).success).toBe(false);
         expectNothingHappened();
     });
 

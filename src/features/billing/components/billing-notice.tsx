@@ -8,6 +8,11 @@ export type BillingNoticeTone = "success" | "warning" | "danger";
 export interface BillingNoticeProps {
     tone: BillingNoticeTone;
     children: ReactNode;
+    /**
+     * False when a live region around it speaks for it, or when it was
+     * announced before.
+     */
+    announce?: boolean;
     "data-testid"?: string;
     className?: string;
 }
@@ -41,6 +46,7 @@ const TONES: Record<
 export function BillingNotice({
     tone,
     children,
+    announce = true,
     "data-testid": testId,
     className,
 }: BillingNoticeProps) {
@@ -48,7 +54,9 @@ export function BillingNotice({
 
     return (
         <div
-            role={tone === "danger" ? "alert" : "status"}
+            role={
+                !announce ? undefined : tone === "danger" ? "alert" : "status"
+            }
             data-testid={testId}
             className={cn(
                 "flex items-start gap-3 rounded-paddock-card border-[1.5px] bg-paddock-sheet px-4.5 py-3.5 text-[0.9375rem]",

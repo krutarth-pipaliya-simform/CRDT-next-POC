@@ -32,6 +32,7 @@ import { usePageUser } from "@/features/collab/hooks/use-page-user";
 
 import { useDocumentCollab } from "../hooks/use-document-collab";
 import { EditorLink } from "../lib/editor-link";
+import { PendingCaret } from "../lib/pending-caret";
 import { caretScrollRoom, trackShortViewport } from "../lib/short-viewport";
 import { lowlight } from "../lib/syntax-highlighter";
 import type { DocumentDetail } from "../types";
@@ -196,6 +197,7 @@ export function CollaborativeEditor({
 
         if (provider) {
             list.push(
+                PendingCaret.configure({ provider }),
                 CollaborationCursor.configure({
                     provider,
                     user: {

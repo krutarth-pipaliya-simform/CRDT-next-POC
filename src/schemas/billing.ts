@@ -25,6 +25,8 @@ export const createCheckoutSessionSchema = z.object({
 export const changeSubscriptionPlanSchema = z.object({
     workspaceId: z.string().min(1, "Workspace ID is required"),
     plan: paidPlanSchema,
+    /** What the page showed: whether the switch charges now depends on it. */
+    status: subscriptionStatusSchema,
 });
 
 /** Book or withdraw a cancellation at the end of the current period. */
