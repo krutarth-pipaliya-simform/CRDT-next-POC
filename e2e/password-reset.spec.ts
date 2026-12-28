@@ -208,6 +208,13 @@ test.describe("Password reset (FR-3)", () => {
         // Next.js refuses an action whose Origin is "null".
         expect(await posts()[0].headerValue("origin")).toBe(baseURL);
         for (const request of requests) {
+            // The font of Next's development overlay, which production does not
+            // have. In CI, Playwright's Chromium 151 sent the full address for
+            // it, though the page's other requests kept to the policy; Chrome
+            // 158 does not.
+            if (new URL(request.url()).pathname.startsWith("/__nextjs_font/")) {
+                continue;
+            }
             const referer = await request.headerValue("referer");
             expect(referer ?? "", request.url()).not.toContain(token);
         }
