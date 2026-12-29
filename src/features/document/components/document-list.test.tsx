@@ -29,7 +29,7 @@ const documents = ["Launch plan", "Race notes"].map((title, index) => ({
 beforeAll(mockDialogElement);
 
 function show(
-    userRole: "MEMBER" | "GUEST" = "MEMBER",
+    userRole: "ADMIN" | "MEMBER" | "GUEST" = "MEMBER",
     list: typeof documents = documents,
 ) {
     render(
@@ -69,6 +69,38 @@ it("lets a guest read, but not create or delete", () => {
 it("does not ask a guest to start the first document", () => {
     show("GUEST", []);
     expect(screen.queryByRole("button", { name: /first document/ })).toBeNull();
+});
+
+describe("what the page says", () => {
+    const canWrite = /type at the same time|Start one|Everyone can write/;
+
+    it.each(["ADMIN", "MEMBER"] as const)("invites %s to write", (role) => {
+        show(role, []);
+        expect(
+            screen.getByText(
+                "Anyone here can open the same document and type at the same time. Edits save themselves.",
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                "Start one and share it with Pit wall. Everyone can write in it at the same time.",
+            ),
+        ).toBeInTheDocument();
+    });
+
+    it("tells a guest they can read the documents", () => {
+        show("GUEST");
+        expect(screen.getByText(/^Open a document to read it/)).toBeVisible();
+        expect(screen.queryByText(canWrite)).toBeNull();
+    });
+
+    it("tells a guest where the first document will appear", () => {
+        show("GUEST", []);
+        expect(
+            screen.getByText("Documents that members start will show up here."),
+        ).toBeVisible();
+        expect(screen.queryByText(canWrite)).toBeNull();
+    });
 });
 
 describe("creating", () => {
