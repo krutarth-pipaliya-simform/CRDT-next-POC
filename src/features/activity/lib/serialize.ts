@@ -30,7 +30,7 @@ export interface ActivityRow {
  * assignee's email address as `detail`. Visitors of a public workspace read
  * this feed, so it is dropped and the sentence says "a teammate".
  */
-const EMAIL = /^\S+@\S+$/;
+const EMAIL = /^[^\s@]+@\S+$/;
 
 export function toActivityPayload(row: ActivityRow): ActivityPayload {
     return {

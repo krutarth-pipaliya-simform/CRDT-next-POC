@@ -146,6 +146,16 @@ describe("resolveMentionedUserIds", () => {
         ]);
     });
 
+    it("stays fast when a member's stored name is a long run of dots", () => {
+        const roster: MentionCandidate[] = [
+            { userId: "dots", name: `${".".repeat(100_000)}x`, email: null },
+            { userId: "bob", name: "Bob...", email: null },
+        ];
+        const start = performance.now();
+        expect(resolveMentionedUserIds("hi @bob", roster)).toEqual(["bob"]);
+        expect(performance.now() - start).toBeLessThan(1000);
+    });
+
     it("handles unicode names", () => {
         const unicode: MentionCandidate[] = [
             { userId: "u", name: "Zoë", email: null },

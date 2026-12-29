@@ -20,9 +20,12 @@ function normalize(value: string): string {
  * "ada." -> "ada": full stops after a handle end the sentence, not the name.
  * Underscores and hyphens are part of a handle, so "@bob_" is not "@bob".
  * Applied to registered handles too, so "Sammy Jr." is reachable as typed.
+ * A loop, because `/\.+$/` takes quadratic time on a long run of dots.
  */
 function stripTrailingDots(value: string): string {
-    return value.replace(/\.+$/, "");
+    let end = value.length;
+    while (value[end - 1] === ".") end -= 1;
+    return value.slice(0, end);
 }
 
 function handleFromEmail(email: string): string {
