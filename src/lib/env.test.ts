@@ -41,6 +41,22 @@ describe("env", () => {
         expect(env.SENTRY_ORG).toBeUndefined();
     });
 
+    it("treats blank integration settings as unset, not invalid", async () => {
+        const names = [
+            "APP_URL",
+            "STRIPE_SECRET_KEY",
+            "STRIPE_WEBHOOK_SECRET",
+            "STRIPE_PRO_PRICE_ID",
+            "STRIPE_ENTERPRISE_PRICE_ID",
+            "CMS_API_URL",
+            "CMS_API_TOKEN",
+            "CMS_REVALIDATE_SECRET",
+        ] as const;
+        for (const name of names) process.env[name] = "";
+        const env = await loadEnv();
+        for (const name of names) expect(env[name]).toBeUndefined();
+    });
+
     it.each(["http://127.0.0.1:4104", "http://localhost:4104/"])(
         "accepts %s for the Stripe stand-in",
         async (url) => {
