@@ -174,6 +174,14 @@ export function baseChartStyles(palette: ChartPalette) {
 export const SLIDER_SPACE = 44;
 
 /**
+ * The slider writes the first and last date in view outside its handles, past
+ * the ends of the plot. Leave this much on both sides for them, or the canvas
+ * edge cuts them off. Do not count on a value axis for part of it: its labels
+ * go away when the legend switches off every series on that axis.
+ */
+export const SLIDER_LABEL_SPACE = 30;
+
+/**
  * A token colour at reduced opacity. ECharts takes one colour string for a
  * fill, so the alpha is folded into it; a non-hex value is returned as is.
  */
@@ -198,7 +206,7 @@ export function timeSeriesZoom(
             type: "slider",
             filterMode: "none",
             height: 20,
-            bottom: 4,
+            bottom: 8,
             borderColor: palette.rule,
             backgroundColor: "transparent",
             fillerColor: withAlpha(palette.accent, 0.14),
@@ -215,10 +223,16 @@ export function timeSeriesZoom(
                 borderColor: palette.surface,
             },
             moveHandleStyle: { color: palette.muted },
+            // Month over day: on one line the label is twice as wide, which a
+            // phone-sized plot cannot spare. ECharts passes no label when the
+            // axis is empty, whatever its types say.
+            labelFormatter: (_value: number, label?: string) =>
+                label?.replace(" ", "\n") ?? "",
             textStyle: {
                 color: palette.muted,
                 fontFamily: palette.fontMono,
                 fontSize: 10,
+                lineHeight: 11,
             },
         },
     ];

@@ -50,6 +50,7 @@ describe("pictures", () => {
     it.each([
         ["profiles/a.PNG", "image/png"],
         ["documents/a.svg", "image/svg+xml"],
+        ["documents/w1/a.png", "image/png"],
         ["documents/a.html", "application/octet-stream"],
     ])("serves %s to anyone as %s", async (path, type) => {
         signOutSession();
@@ -61,13 +62,15 @@ describe("pictures", () => {
         expectSandboxed(response);
     });
 
-    it.each(["secrets/a.png", "profiles", "profiles/x/a.png"])(
-        "does not serve %s",
-        async (path) => {
-            expect((await get(path)).status).toBe(404);
-            expect(read).not.toHaveBeenCalled();
-        },
-    );
+    it.each([
+        "secrets/a.png",
+        "profiles",
+        "profiles/x/a.png",
+        "documents/w1/x/a.png",
+    ])("does not serve %s", async (path) => {
+        expect((await get(path)).status).toBe(404);
+        expect(read).not.toHaveBeenCalled();
+    });
 
     it("answers 404 for a missing file", async () => {
         read.mockResolvedValue(null);

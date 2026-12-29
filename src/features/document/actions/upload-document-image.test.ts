@@ -1,16 +1,26 @@
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
-import { saveUpload } from "@/lib/upload-storage";
+import { deleteUpload, saveUpload } from "@/lib/upload-storage";
 import { signInAs } from "@/test/mock-auth";
+import { db, resetDb } from "@/test/mock-db";
 
 import { uploadDocumentImageAction } from "./upload-document-image";
 
+jest.mock("@/lib/db", () => jest.requireActual("@/test/mock-db"));
 jest.mock("@/features/auth/lib/auth", () =>
     jest.requireActual("@/test/mock-auth"),
 );
 jest.mock("@/features/workspace/lib/rbac", () => ({
     getWorkspaceRole: jest.fn(),
 }));
-jest.mock("@/lib/upload-storage", () => ({ saveUpload: jest.fn() }));
+jest.mock("@/lib/upload-storage", () => ({
+    saveUpload: jest.fn(),
+    deleteUpload: jest.fn(),
+}));
+
+beforeEach(() => {
+    resetDb();
+    db.workspace.findUnique.mockResolvedValue({ id: "w1" });
+});
 
 it.each([
     ["u1", true],
@@ -47,14 +57,30 @@ describe("an image from the page's own user", () => {
             .mockResolvedValue("/api/uploads/documents/a.gif");
     });
 
+    it("keeps no file when the workspace was deleted meanwhile", async () => {
+        db.workspace.findUnique.mockResolvedValue(null);
+        expect(await upload("image/gif")).toEqual({
+            success: false,
+            error: "This workspace no longer exists",
+        });
+        expect(deleteUpload).toHaveBeenCalledWith(
+            "/api/uploads/documents/a.gif",
+        );
+    });
+
     it("is stored as sent, named by its type and not by the file", async () => {
         expect(await upload("image/gif")).toEqual({
             success: true,
             data: { url: "/api/uploads/documents/a.gif" },
         });
-        const [[folder, name], bytes] = jest.mocked(saveUpload).mock.calls[0];
+        const [[folder, workspaceId, name], bytes] =
+            jest.mocked(saveUpload).mock.calls[0];
         expect(folder).toBe("documents");
-        expect(name).toMatch(/^doc-[a-z0-9-]+\.gif$/);
+        expect(workspaceId).toBe("w1");
+        // A random UUID: the served address is the image's only protection.
+        expect(name).toMatch(
+            /^doc-[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}\.gif$/,
+        );
         expect(Buffer.from(bytes).toString()).toBe("GIF89a");
     });
 

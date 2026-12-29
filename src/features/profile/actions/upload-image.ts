@@ -1,5 +1,7 @@
 "use server";
 
+import { randomUUID } from "crypto";
+
 import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
@@ -84,7 +86,9 @@ export async function uploadProfilePicture(
         });
         const oldImageUrl = user?.image || null;
 
-        const filename = `${session.user.id}-${Date.now()}.${extension}`;
+        // Anyone with the address can open the picture, so the name must not
+        // be guessable, or give away the user's id.
+        const filename = `${randomUUID()}.${extension}`;
 
         // Upload the new profile picture
         const imageUrl = await saveUpload(["profiles", filename], buffer);

@@ -17,11 +17,15 @@ const PUBLIC_CONTENT_TYPES: Record<string, string> = {
 };
 
 /**
- * Folders anyone may read: profile pictures and images embedded in documents,
- * each stored as `<folder>/<file>`. Every other folder (chat, anything added
- * later) is private unless it is served by its own branch above.
+ * Files anyone may read: profile pictures (`profiles/<file>`) and images
+ * embedded in documents (`documents/<workspaceId>/<file>`; older ones lie in
+ * `documents/` itself). Every other folder (chat, anything added later) is
+ * private unless it is served by its own branch below.
  */
-const PUBLIC_FOLDERS = new Set(["profiles", "documents"]);
+function isPublicFile([folder, ...rest]: string[]): boolean {
+    if (folder === "profiles") return rest.length === 1;
+    return folder === "documents" && (rest.length === 1 || rest.length === 2);
+}
 
 /**
  * Served files are user content on the app's origin. `nosniff` stops a
@@ -103,7 +107,7 @@ export async function GET(
         return serveChatFile(segments);
     }
 
-    if (segments.length !== 2 || !PUBLIC_FOLDERS.has(segments[0])) {
+    if (!isPublicFile(segments)) {
         return notFound();
     }
 

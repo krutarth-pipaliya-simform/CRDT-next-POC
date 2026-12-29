@@ -13,7 +13,9 @@ export const SSE_MAX_AGE_MS = 280_000;
 export const SSE_HEADERS: Record<string, string> = {
     "Content-Type": "text/event-stream; charset=utf-8",
     "Cache-Control": "no-cache, no-transform",
-    Connection: "keep-alive",
+    // The connection ends with its stream. A stopping server cannot exit while
+    // clients keep reconnecting over a connection it left open.
+    Connection: "close",
     // Disable proxy buffering (nginx and friends) so events are not batched
     "X-Accel-Buffering": "no",
 };
@@ -34,6 +36,37 @@ export interface SseFeed {
     stop: () => void;
     /** Checks again that the reader may have it; called on every heartbeat. */
     recheck: () => void;
+}
+
+interface OpenStreams {
+    isStopping: boolean;
+    /** The teardown of every open stream. */
+    ends: Set<() => void>;
+}
+
+declare global {
+    var sseOpenStreams: OpenStreams | undefined;
+}
+
+/**
+ * The streams this process has open, which end when it is asked to stop. A
+ * stopping server first waits for open requests, and a stream would keep it
+ * waiting until its host kills it (`docker stop`: 10 s, on every deploy with a
+ * page open). The client sees an error and connects again by itself.
+ *
+ * Kept on `globalThis`, so a module reloaded in development adds no second
+ * listener. Set up by the first stream, not on import: the build's workers
+ * import routes too, and must still stop on SIGTERM.
+ */
+function openStreams(): OpenStreams {
+    if (globalThis.sseOpenStreams) return globalThis.sseOpenStreams;
+    const streams: OpenStreams = { isStopping: false, ends: new Set() };
+    globalThis.sseOpenStreams = streams;
+    process.once("SIGTERM", () => {
+        streams.isStopping = true;
+        for (const end of [...streams.ends]) end();
+    });
+    return streams;
 }
 
 export interface SseStreamOptions {
@@ -67,8 +100,9 @@ export interface SseStreamOptions {
 /**
  * A long-lived Server-Sent Events response. Every way a stream can end (the
  * request aborts, the reader cancels, a write fails because the reader went
- * away, or the source closes it) runs one teardown, which clears the
- * heartbeat and unsubscribes, so no subscription outlives its client.
+ * away, the source closes it, or the server stops) runs one teardown, which
+ * clears the heartbeat and unsubscribes, so no subscription outlives its
+ * client.
  *
  * A session is only checked when a request arrives, so a stream does not live
  * longer than `maxAgeMs`: it ends with a `renew` frame, on which the client
@@ -88,6 +122,7 @@ export function createSseResponse({
     ),
 }: SseStreamOptions): Response {
     const encoder = new TextEncoder();
+    const streams = openStreams();
     let teardown = () => {};
 
     const stream = new ReadableStream<Uint8Array>({
@@ -115,6 +150,7 @@ export function createSseResponse({
             teardown = () => {
                 if (closed) return;
                 closed = true;
+                streams.ends.delete(teardown);
                 if (heartbeat) clearInterval(heartbeat);
                 if (expiry) clearTimeout(expiry);
                 unsubscribe?.();
@@ -126,11 +162,12 @@ export function createSseResponse({
                 }
             };
 
-            if (signal.aborted) {
+            if (signal.aborted || streams.isStopping) {
                 teardown();
                 return;
             }
             signal.addEventListener("abort", teardown);
+            streams.ends.add(teardown);
 
             // Live frames held back while `catchUp` runs; null once it is done.
             let held: string[] | null = catchUp ? [] : null;
