@@ -88,6 +88,12 @@ is excluded. A production build would not do: it never uses the Stripe stub.
 runs `SonarSource/sonarqube-scan-action` with `sonar.qualitygate.wait=true`.
 It covers code smells, security hotspots/vulnerabilities and coverage.
 
+In SonarQube Server and Community Build, the default "Sonar way" gate looks at
+new code only: no new issues, every new security hotspot reviewed, at least 80%
+coverage and at most 3% duplication (the last two from 20 new lines on).
+`server/src` files that no Jest test loads (the Express app, routes,
+controllers, middleware and `config/env.ts`) count as 0%.
+
 ## Docker images
 
 - `Dockerfile` (repo root): stages `deps`, `builder`, `tools`, `runner`.
