@@ -221,10 +221,45 @@ the host's `.env`, so CD needs no variable for it).
 ### Deploy host prerequisites
 
 Docker + compose plugin; `$DEPLOY_PATH/.env` with `AUTH_SECRET`, `APP_URL`,
-`COLLAB_SECRET`, `POSTGRES_PASSWORD` and any optional integrations; a TLS reverse proxy in front
-of ports 3000 and 1234 (the browser needs `wss://`). The deploy job copies
-`docker-compose.yml`, then runs `docker compose pull && up -d` with `APP_IMAGE`,
-`COLLAB_IMAGE`, `APP_TAG` set to the pushed sha images.
+`COLLAB_SECRET`, `POSTGRES_PASSWORD` (letters and digits only: it goes into the
+database URL unescaped) and any optional integrations; a TLS reverse proxy in front
+of ports 3000 and 1234 (the browser needs `wss://`). A plain Caddy
+`reverse_proxy` to each port is enough: it passes on WebSockets, event streams
+and the `X-Forwarded-*` headers that sign-in needs for `https`.
+
+The deploy job copies `docker-compose.yml`, then, with `APP_IMAGE`,
+`COLLAB_IMAGE` and `APP_TAG` set to the pushed sha images:
+
+1. `docker compose pull`. A missing image stops the deploy here, and nothing
+   that runs is touched.
+2. `docker compose run migrate`, while the old version still serves. A failed
+   migration stops the deploy with the old version still up. The job log shows only
+   the migration's name and the error codes; the full output, which can quote rows,
+   is in `$DEPLOY_PATH/migrate.log` on the host. Prisma then refuses
+   every later deploy, a rollback too (P3009), until the migration is marked:
+   `docker compose run --rm migrate npx prisma migrate resolve --rolled-back <name>`.
+3. `docker compose up -d --wait`. The app is away for a few seconds, and the job
+   fails when it does not become healthy. It then lists the container states; read
+   the log on the host with `docker compose logs app`.
+
+The old version runs on the new schema from step 2 until step 3, and for as long
+as a failed deploy stays unresolved. So a migration must keep the previous
+release working: add columns and tables first, and drop or rename the old ones
+in a later release.
+
+Step 1 also refreshes `postgres:17-alpine`. When that image changed, the
+database restarts during step 2.
+
+To run compose by hand on the host, export the same three variables first.
+Without them compose looks for the local image names and tries to build them.
+
+The app's action ids change with every image built without the previous build's
+`.next/cache`, as on a CI runner. A page that was open during such a release
+cannot save or send until it is reloaded. Not every place says so: a chat message,
+for one, only shows "Not sent". Document text typed meanwhile survives the reload.
+
+`docker image prune -f` removes only untagged images. Every release leaves its
+three sha-tagged images on the host, so remove old ones by hand from time to time.
 
 ## Recommended branch protection
 
@@ -242,13 +277,19 @@ The `sonar` job finishes in seconds because no `SONAR_TOKEN` is set, so nothing
 is analysed yet.
 
 Verified locally: all three images build with Docker; `ci.yml` and `cd.yml`
-pass `actionlint`; `next build` with `output: "standalone"`, whose `server.js`
-serves pages on a custom port with `.next/static` copied.
+pass `actionlint`; the stack from `docker compose up --build` on one machine
+(Docker 29, Compose 5.8): migrations on an empty database, non-root app and
+collab server, sign-up by email, live board, document and chat, uploads,
+analytics and the service worker, over http and behind Caddy with a self-signed
+certificate; database and uploads after `down` and `up`; open pages after each
+server restarts; the deploy job's remote script, run locally with a stand-in
+registry and without its `postgres` pull and `image prune`; a Sonar scan with this
+repository's properties against SonarQube Community Build 26.12.
 
 Not verified: the `docker` job and its layer cache until the first pull request
-that has it; anything in `cd.yml` (GHCR push, SSH deploy), because GitHub starts
-a `workflow_run` workflow only from the default branch and `cd.yml` is not on
-`main` yet; a running container stack (`docker compose up`); a real Sonar scan.
+that has it; `cd.yml` on GitHub (GHCR push, SSH, a real host), because GitHub
+starts a `workflow_run` workflow only from the default branch and `cd.yml` is not
+on `main` yet; the `sonar` job itself.
 
 ## How CD is gated
 
