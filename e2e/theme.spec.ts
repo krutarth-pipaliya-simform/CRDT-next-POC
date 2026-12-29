@@ -135,6 +135,43 @@ test.describe("Dark Mode", () => {
         await context.close();
     });
 
+    // A response that is itself a 404 is rendered in the browser from an empty
+    // document, so React creates the head script there instead of hydrating it.
+    for (const path of ["/", "/blog/does-not-exist", "/docs/does-not-exist"]) {
+        test(`applies the theme on ${path} without a React error`, async ({
+            page,
+        }) => {
+            const reactErrors: string[] = [];
+            page.on("console", (message) => {
+                if (
+                    message.type() === "error" &&
+                    /script tag|hydrat/i.test(message.text())
+                ) {
+                    reactErrors.push(message.text());
+                }
+            });
+            await page.addInitScript(
+                ([key, value]) => window.localStorage.setItem(key, value),
+                [THEME_STORAGE_KEY, "dark"],
+            );
+
+            await page.goto(path);
+            await expect(page.getByRole("heading").first()).toBeVisible();
+            await expect(page.locator("html")).toHaveAttribute(
+                "data-theme",
+                "dark",
+            );
+            if (path === "/") {
+                // Set once React has hydrated the page, which could still fail.
+                await expect(page.getByTestId("theme-toggle")).toHaveAttribute(
+                    "data-preference",
+                    "dark",
+                );
+            }
+            expect(reactErrors).toEqual([]);
+        });
+    }
+
     test("exposes the control as an accessible radio group", async ({
         page,
     }) => {
