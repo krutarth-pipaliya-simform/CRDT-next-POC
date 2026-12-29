@@ -308,7 +308,8 @@ Open [http://localhost:3000](http://localhost:3000) with your browser. `/` is th
 
 ## Known Limitations (Headless CMS)
 
-- **Verified against a fixture, not a live Strapi.** The response shape and query syntax follow Strapi's v5 REST docs (flat attributes plus `documentId`, `meta.pagination`, `sort[0]`, `pagination[page]`, `filters[slug][$eq]`), but only `e2e/fixtures/cms-server.mjs` was exercised. The Blocks list `format` values (`ordered` / `unordered`) and block field names come from `@strapi/blocks-react-renderer`, whose README does not spell them all out.
+- **Checked by hand against one local Strapi, tested automatically against a fixture.** Every content page, a read-only and a custom token, uploaded images and the publish, unpublish and delete webhook were run against Strapi 5.68.0 (Community, SQLite, development mode). The automated tests use only `e2e/fixtures/cms-server.mjs`. Strapi in production mode, other databases and cloud upload providers were not tried.
+- **Publishing an old article or announcement again moves it to the top.** Both lists sort by `publishedAt`, which Strapi sets on every publish, so a small correction also changes the date shown.
 - **Unknown or malformed blocks are skipped silently** rather than failing the page.
 - **Articles and docs open without a loading skeleton**, because a missing slug must answer a real 404 and a `loading.tsx` above the page would start the response as a 200 first. The skeleton covers the list pages only (`(content)/(lists)/loading.tsx`). Next sends that 404 as an empty document (status, title and `noindex`) and draws the not-found page in the browser, so it is blank without JavaScript.
 - **No cover images, localisation, draft preview or search.** Body images work; articles have no cover field.

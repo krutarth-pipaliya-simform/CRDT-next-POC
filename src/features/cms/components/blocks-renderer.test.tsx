@@ -43,6 +43,24 @@ it("keeps every mark on a piece of text", () => {
     expect(screen.getByText("plain").closest("strong")).toBeNull();
 });
 
+it("keeps line breaks typed inside a block", () => {
+    const container = show(
+        {
+            type: "paragraph",
+            children: [text("Line one\nLine two", { bold: true })],
+        },
+        { type: "quote", children: [text("Said\r\ntwice")] },
+        { type: "code", children: [text("a\nb")] },
+    );
+    expect(container.querySelector("strong")?.innerHTML).toBe(
+        "Line one<br>Line two",
+    );
+    expect(container.querySelector("blockquote span")?.innerHTML).toBe(
+        "Said<br>twice",
+    );
+    expect(container.querySelector("pre code")?.innerHTML).toBe("a\nb");
+});
+
 it("links only to safe addresses", () => {
     show({
         type: "paragraph",
@@ -77,21 +95,83 @@ it("keeps the page's own title the only first-level heading", () => {
     ]);
 });
 
-it("nests lists, numbered or not", () => {
-    const item = (value: string) => ({
-        type: "list-item",
-        children: [text(value)],
-    });
-    const container = show({
-        type: "list",
-        format: "ordered",
-        children: [
+const item = (value: string) => ({
+    type: "list-item",
+    children: [text(value)],
+});
+const list = (format: "ordered" | "unordered", ...children: unknown[]) => ({
+    type: "list",
+    format,
+    children,
+});
+const itemsOf = (el: Element | null) => [...(el?.children ?? [])];
+
+it("puts an inner list inside the item it follows, at every level", () => {
+    const container = show(
+        list(
+            "ordered",
             item("One"),
-            { type: "list", format: "unordered", children: [item("Inner")] },
-        ],
-    });
-    expect(container.querySelector("ol > li")).toHaveTextContent("One");
-    expect(container.querySelector("ol > ul > li")).toHaveTextContent("Inner");
+            list(
+                "unordered",
+                item("Inner"),
+                list("ordered", item("Deep")),
+                item("Inner again"),
+            ),
+            list("ordered", item("Second inner list")),
+            item("Two"),
+        ),
+    );
+    const outer = container.querySelector("ol");
+    const [one, two, ...others] = itemsOf(outer);
+    expect(others).toEqual([]);
+    expect([...one!.children].map((el) => el.tagName)).toEqual([
+        "SPAN",
+        "UL",
+        "OL",
+    ]);
+    expect(two).toHaveTextContent(/^Two$/);
+    expect(
+        container.querySelector("ol > li > ul > li > ol > li"),
+    ).toHaveTextContent(/^Deep$/);
+    expect(itemsOf(one!.querySelector("ul"))).toHaveLength(2);
+    // Only items directly inside a list.
+    expect(container.querySelectorAll(":is(ol, ul) > :not(li)")).toHaveLength(
+        0,
+    );
+    // Numbered by the browser: nothing overrides it.
+    expect(container.querySelector("li[value]")).toBeNull();
+});
+
+it.each(["ordered", "unordered"] as const)(
+    "gives an inner list with no item before it an unmarked one (%s)",
+    (format) => {
+        const container = show(
+            list(format, list("unordered", item("Inner")), item("First")),
+        );
+        const [holder, first] = itemsOf(container.querySelector("ol, ul"));
+        expect(holder!.tagName).toBe("LI");
+        expect(holder).toHaveClass("list-none");
+        expect(holder!.querySelector("ul > li")).toHaveTextContent("Inner");
+        expect(first).toHaveTextContent("First");
+        // Numbered 0, so the first real item is still number 1.
+        expect(holder!.getAttribute("value")).toBe(
+            format === "ordered" ? "0" : null,
+        );
+        expect(first).not.toHaveAttribute("value");
+    },
+);
+
+it("keeps the line of an empty item above its inner list", () => {
+    const container = show(
+        list("ordered", item(""), list("ordered", item("Inner")), item("")),
+    );
+    const [withList, alone] = itemsOf(container.querySelector("ol"));
+    expect([...withList!.children].map((el) => el.tagName)).toEqual([
+        "SPAN",
+        "BR",
+        "OL",
+    ]);
+    expect(alone!.querySelector("br")).toBeNull();
 });
 
 it("shows quotes, and code as plain text", () => {
