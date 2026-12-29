@@ -7,11 +7,16 @@ import type { LineSeriesOption } from "echarts";
 
 import {
     ActivityChart,
+    MemberGrowthChart,
     StatusDonut,
 } from "@/features/dashboard/components/chart-widgets";
 import type { EChartProps } from "@/features/dashboard/components/echart";
 import { readChartPalette } from "@/features/dashboard/lib/chart-theme";
-import type { ActivityPoint, StatusSlice } from "@/features/dashboard/types";
+import type {
+    ActivityPoint,
+    MemberGrowthPoint,
+    StatusSlice,
+} from "@/features/dashboard/types";
 
 let drawn: EChartProps | undefined;
 jest.mock("@/features/dashboard/components/echart", () => ({
@@ -127,6 +132,80 @@ describe("ActivityChart", () => {
         ).map((path) => path.getAttribute("stroke-dasharray"));
         expect(new Set(patterns).size).toBe(2);
         chart.dispose();
+    });
+});
+
+describe("the zoom slider's dates", () => {
+    const days = Array.from({ length: 30 }, (_, index) => ({
+        date: `2026-12-${String(index + 1).padStart(2, "0")}`,
+        label: `Dec ${index + 1}`,
+    }));
+    const activity: ActivityPoint[] = days.map((day) => ({
+        ...day,
+        tasksCreated: 4,
+        tasksCompleted: 2,
+        documents: 1,
+        messages: 3,
+    }));
+    const growth: MemberGrowthPoint[] = days.map((day, index) => ({
+        ...day,
+        joined: 1,
+        total: index + 1,
+    }));
+    const WIDTH = 340;
+    // Three letters of the 10px font, whose letters are 0.6em wide. Without a
+    // canvas ECharts takes 1em, so only the label's inner end is right.
+    const LABEL_WIDTH = 18;
+
+    /** Left and right end of both dates, with `off` switched off in the legend. */
+    function dateEnds(off: string[]) {
+        const { chart } = draw(drawn?.option, WIDTH, 300);
+        for (const name of off) {
+            chart.dispatchAction({ type: "legendToggleSelect", name });
+        }
+        // The slider shows its dates while the pointer is over it.
+        const ends = chart
+            .getZr()
+            .storage.getDisplayList(true, true)
+            .filter((shape) => /^Dec$/.test(String(shape.style?.text ?? "")))
+            .map((shape) => {
+                const box = shape.getBoundingRect().clone();
+                box.applyTransform(shape.transform ?? null);
+                return shape.style?.textAlign === "right"
+                    ? {
+                          left: box.x + box.width - LABEL_WIDTH,
+                          right: box.x + box.width,
+                      }
+                    : { left: box.x, right: box.x + LABEL_WIDTH };
+            });
+        chart.dispose();
+        return ends;
+    }
+
+    it.each([
+        ["activity, every line on", "activity", []],
+        [
+            "activity, every line off",
+            "activity",
+            ["Tasks created", "Tasks completed", "Documents", "Messages"],
+        ],
+        ["member growth, both on", "growth", []],
+        ["member growth without Joined", "growth", ["Joined"]],
+        ["member growth without Members", "growth", ["Members"]],
+    ])("fit inside a phone-sized chart: %s", (_name, which, off) => {
+        render(
+            which === "activity" ? (
+                <ActivityChart points={activity} />
+            ) : (
+                <MemberGrowthChart points={growth} />
+            ),
+        );
+        const ends = dateEnds(off);
+        expect(ends).toHaveLength(2);
+        for (const { left, right } of ends) {
+            expect(left).toBeGreaterThanOrEqual(0);
+            expect(right).toBeLessThanOrEqual(WIDTH);
+        }
     });
 });
 

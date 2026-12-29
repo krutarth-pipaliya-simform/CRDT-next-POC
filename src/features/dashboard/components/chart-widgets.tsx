@@ -14,6 +14,7 @@ import type {
 } from "../types";
 import {
     CATEGORY_SLIDER_SPACE,
+    SLIDER_LABEL_SPACE,
     SLIDER_SPACE,
     baseChartStyles,
     categoryZoom,
@@ -199,10 +200,8 @@ export function ActivityChart({ points }: ActivityChartProps) {
             },
             grid: {
                 top: ACTIVITY_LEGEND_SPACE.oneRow,
-                left: 4,
-                // The line runs edge to edge (boundaryGap: false), so the last
-                // date label is centred on the right edge; leave it room.
-                right: 24,
+                left: SLIDER_LABEL_SPACE,
+                right: SLIDER_LABEL_SPACE,
                 bottom: SLIDER_SPACE,
                 containLabel: true,
             },
@@ -704,8 +703,8 @@ export function MemberGrowthChart({ points }: MemberGrowthChartProps) {
             },
             grid: {
                 top: 44,
-                left: 4,
-                right: 4,
+                left: SLIDER_LABEL_SPACE,
+                right: SLIDER_LABEL_SPACE,
                 bottom: SLIDER_SPACE,
                 containLabel: true,
             },
