@@ -1,9 +1,13 @@
+/** Far longer than real addresses; parsing a huge one can freeze the tab. */
+const MAX_LENGTH = 8_000;
+
 const LINK_PROTOCOLS = new Set(["http:", "https:", "mailto:", "tel:"]);
 const IMAGE_PROTOCOLS = new Set(["http:", "https:"]);
 
 /** `mailto:`, `javascript:` and so on; `localhost:3000` is a host and port. */
 const SCHEME = /^[a-z][a-z0-9+.-]*:(?!\d+(?:[/?#]|$))/i;
-const EMAIL = /^[^\s@/:?#]+@[^\s@/:?#]+\.[^\s@/:?#]+$/;
+/** Stops at the first dot it can, so a long run of dots is read only once. */
+const EMAIL = /^[^\s@/:?#]+@[^\s@/:?#][^\s@/:?#.]*\.[^\s@/:?#]+$/;
 
 /** Any origin that cannot be real, to resolve site paths against. */
 const PROBE_ORIGIN = "https://site-relative.invalid";
@@ -51,6 +55,7 @@ function isSitePath(value: string): boolean {
  */
 export function normalizeLinkUrl(input: string): string | null {
     const value = input.trim();
+    if (value.length > MAX_LENGTH) return null;
     if (isSitePath(value)) return value;
     if (EMAIL.test(value)) return `mailto:${value}`;
 
@@ -61,6 +66,7 @@ export function normalizeLinkUrl(input: string): string | null {
 /** The same for an image address: http(s) or a path on this site only. */
 export function normalizeImageUrl(input: string): string | null {
     const value = input.trim();
+    if (value.length > MAX_LENGTH) return null;
     if (value.startsWith("/") && isSitePath(value)) return value;
 
     const url = SCHEME.test(value) ? parse(value) : parseBareHost(value);
