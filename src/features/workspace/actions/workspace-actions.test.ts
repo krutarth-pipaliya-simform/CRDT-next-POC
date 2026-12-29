@@ -206,6 +206,7 @@ describe("deleteWorkspaceAction", () => {
             where: { id: "w1" },
         });
         expect(deleteUploadFolder).toHaveBeenCalledWith(["chat", "w1"]);
+        expect(deleteUploadFolder).toHaveBeenCalledWith(["documents", "w1"]);
         expect(revalidatePath).toHaveBeenCalledWith("/dashboard", "layout");
     });
 

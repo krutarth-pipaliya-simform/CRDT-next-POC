@@ -83,9 +83,12 @@ describe("readUpload", () => {
         expect(reportError).not.toHaveBeenCalled();
     });
 
-    it("treats a name too long to exist as missing", async () => {
+    it.each([
+        ["a name too long to exist", "ENAMETOOLONG"],
+        ["a folder", "EISDIR"],
+    ])("treats %s as missing", async (_name, code) => {
         mockFs.readFile.mockRejectedValue(
-            Object.assign(new Error("long"), { code: "ENAMETOOLONG" }),
+            Object.assign(new Error("no file"), { code }),
         );
         await expect(readUpload(["a", "b.txt"])).resolves.toBeNull();
         expect(reportError).not.toHaveBeenCalled();

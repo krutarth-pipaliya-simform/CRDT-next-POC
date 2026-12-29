@@ -47,6 +47,11 @@ test.describe("Writing in the document editor (FR-8, FR-9)", () => {
 
     test.afterEach(async () => {
         await db.workspace.deleteMany({ where: { id: workspaceId } });
+        // Deleted behind the app's back, so its images would pile up.
+        await rm(path.join("storage/uploads/documents", workspaceId), {
+            recursive: true,
+            force: true,
+        });
         await db.user.deleteMany({ where: { id: { in: [ada.id, bob.id] } } });
     });
 
@@ -175,34 +180,74 @@ test.describe("Writing in the document editor (FR-8, FR-9)", () => {
         };
 
         const src = await image.getAttribute("src");
-        try {
-            await expectEverything();
-            await page
-                .getByRole("button", { name: "Save", exact: true })
-                .click();
-            // The last thing typed is stored, and every block with it.
-            await expect
-                .poll(storedContent, { timeout: 15000 })
-                .toContain("Catering");
-            const stored = await storedContent();
-            for (const block of [
-                "heading",
-                "bulletlist",
-                "tasklist",
-                "codeblock",
-                "image",
-                "table",
-            ]) {
-                expect(stored).toContain(`<${block}`);
-            }
-
-            await page.reload();
-            await expectEverything();
-        } finally {
-            // The app keeps document images; this one would pile up.
-            const file = src?.replace("/api/uploads/", "");
-            if (file) await rm(path.join("storage/uploads", file));
+        await expectEverything();
+        await page.getByRole("button", { name: "Save", exact: true }).click();
+        // The last thing typed is stored, and every block with it.
+        await expect
+            .poll(storedContent, { timeout: 15000 })
+            .toContain("Catering");
+        const stored = await storedContent();
+        for (const block of [
+            "heading",
+            "bulletlist",
+            "tasklist",
+            "codeblock",
+            "image",
+            "table",
+        ]) {
+            expect(stored).toContain(`<${block}`);
         }
+
+        await page.reload();
+        await expectEverything();
+        expect(src).toContain(`/api/uploads/documents/${workspaceId}/`);
+    });
+
+    test("keeps an image after its document, and deletes it with the workspace", async ({
+        page,
+    }) => {
+        await signIn(page, ada.email);
+        await openEditor(page);
+        await page
+            .getByRole("button", { name: "Insert image", exact: true })
+            .click();
+        const dialog = page.getByRole("dialog", { name: "Insert image" });
+        await dialog.locator('input[type="file"]').setInputFiles({
+            name: "map.png",
+            mimeType: "image/png",
+            buffer: PNG_BYTES,
+        });
+        await dialog.getByLabel("Alt text").fill("Venue map");
+        await dialog.getByRole("button", { name: "Insert image" }).click();
+        const src = await page
+            .locator(".ProseMirror")
+            .getByRole("img", { name: "Venue map" })
+            .getAttribute("src");
+        if (!src) throw new Error("The image has no address.");
+        await page.getByRole("button", { name: "Save", exact: true }).click();
+        await expect.poll(storedContent, { timeout: 15000 }).toContain(src);
+
+        const status = async () => (await page.request.get(src)).status();
+
+        // Someone may have copied it elsewhere, so it outlives its document.
+        await page.goto(`/${workspaceId}/documents`);
+        await page.getByRole("button", { name: "Delete Launch notes" }).click();
+        await page
+            .getByRole("dialog")
+            .getByRole("button", { name: "Delete document" })
+            .click();
+        await expect
+            .poll(() => db.document.count({ where: { workspaceId } }))
+            .toBe(0);
+        expect(await status()).toBe(200);
+
+        await page.goto(`/${workspaceId}/settings`);
+        await page.getByRole("button", { name: "Delete Workspace" }).click();
+        await page
+            .getByRole("button", { name: "Yes, Delete Permanently" })
+            .click();
+        await expect(page).toHaveURL("/dashboard");
+        expect(await status()).toBe(404);
     });
 
     test("merges two people typing at once and shows each the other's cursor", async ({
