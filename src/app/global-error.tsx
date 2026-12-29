@@ -1,13 +1,19 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 
 import { PaddockButton } from "@/components/paddock/paddock-button";
 import { PaddockRoot } from "@/components/paddock/paddock-root";
 import { paddockButtonClasses } from "@/components/paddock/paddock-styles";
+import { InlineScript } from "@/components/theme/inline-script";
 import { AccessDenied } from "@/features/auth/components/access-denied";
 import { reportBoundaryError } from "@/lib/report-error";
-import { THEME_INIT_SCRIPT } from "@/lib/theme";
+import {
+    THEME_INIT_SCRIPT,
+    applyTheme,
+    readStoredPreference,
+    resolveTheme,
+} from "@/lib/theme";
 
 import "./globals.css";
 
@@ -23,6 +29,16 @@ export interface GlobalErrorProps {
  * back to the system stack; everything else is the Paddock night panel.
  */
 export default function GlobalError({ error, retry }: GlobalErrorProps) {
+    // This page replaces the document in the browser, where the head script
+    // never runs and there is no ThemeProvider, so apply the theme before paint.
+    useLayoutEffect(() => {
+        try {
+            applyTheme(resolveTheme(readStoredPreference()));
+        } catch {
+            // Nothing is left to catch an error here; the page stays light.
+        }
+    }, []);
+
     useEffect(() => {
         console.error(error);
         reportBoundaryError(error, "global-error-boundary");
@@ -32,9 +48,7 @@ export default function GlobalError({ error, retry }: GlobalErrorProps) {
         <html lang="en" data-theme="light" suppressHydrationWarning>
             <head>
                 <title>Something went wrong · Converge</title>
-                <script
-                    dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }}
-                />
+                <InlineScript html={THEME_INIT_SCRIPT} />
             </head>
             <body>
                 <PaddockRoot className="flex items-center justify-center p-6">

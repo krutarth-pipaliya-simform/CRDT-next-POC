@@ -10,9 +10,13 @@ import {
 import { createContext } from "react";
 
 import {
+    DARK_QUERY,
     DEFAULT_THEME_PREFERENCE,
     THEME_STORAGE_KEY,
+    applyTheme,
     isThemePreference,
+    readStoredPreference,
+    resolveTheme,
     type ResolvedTheme,
     type ThemePreference,
 } from "@/lib/theme";
@@ -31,8 +35,6 @@ export interface ThemeContextValue extends ThemeState {
 }
 
 export const ThemeContext = createContext<ThemeContextValue | null>(null);
-
-const DARK_QUERY = "(prefers-color-scheme: dark)";
 
 /**
  * What the server renders. It is a distinct object identity, which is also how
@@ -53,35 +55,6 @@ let state: ThemeState = SERVER_STATE;
 let initialized = false;
 const listeners = new Set<() => void>();
 
-function systemTheme(): ResolvedTheme {
-    return window.matchMedia(DARK_QUERY).matches ? "dark" : "light";
-}
-
-function resolve(preference: ThemePreference): ResolvedTheme {
-    return preference === "system" ? systemTheme() : preference;
-}
-
-function readStoredPreference(): ThemePreference {
-    try {
-        const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
-        return isThemePreference(stored) ? stored : DEFAULT_THEME_PREFERENCE;
-    } catch {
-        // Storage can be blocked outright; fall back to following the OS.
-        return DEFAULT_THEME_PREFERENCE;
-    }
-}
-
-/**
- * Write the theme to the document immediately, outside React's render cycle.
- *
- * Consumers that read the resolved tokens back out of the cascade during render
- * (the ECharts widgets) would otherwise see the previous theme for one render,
- * because an effect runs after the render it belongs to.
- */
-function applyTheme(theme: ResolvedTheme): void {
-    document.documentElement.setAttribute("data-theme", theme);
-}
-
 function publish(next: ThemeState): void {
     if (
         next.preference === state.preference &&
@@ -99,7 +72,7 @@ function getSnapshot(): ThemeState {
     if (!initialized) {
         initialized = true;
         const preference = readStoredPreference();
-        state = { preference, resolvedTheme: resolve(preference) };
+        state = { preference, resolvedTheme: resolveTheme(preference) };
     }
     return state;
 }
@@ -116,7 +89,10 @@ function subscribe(listener: () => void): () => void {
     // Follow the OS while the preference is `system`.
     const onMediaChange = () => {
         if (state.preference !== "system") return;
-        publish({ preference: "system", resolvedTheme: systemTheme() });
+        publish({
+            preference: "system",
+            resolvedTheme: resolveTheme("system"),
+        });
     };
 
     // Keep other tabs in step.
@@ -125,7 +101,7 @@ function subscribe(listener: () => void): () => void {
         const preference = isThemePreference(event.newValue)
             ? event.newValue
             : DEFAULT_THEME_PREFERENCE;
-        publish({ preference, resolvedTheme: resolve(preference) });
+        publish({ preference, resolvedTheme: resolveTheme(preference) });
     };
 
     media.addEventListener("change", onMediaChange);
@@ -158,7 +134,7 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
     }, []);
 
     const setPreference = useCallback((preference: ThemePreference) => {
-        publish({ preference, resolvedTheme: resolve(preference) });
+        publish({ preference, resolvedTheme: resolveTheme(preference) });
         try {
             window.localStorage.setItem(THEME_STORAGE_KEY, preference);
         } catch {
