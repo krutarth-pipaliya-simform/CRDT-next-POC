@@ -5,8 +5,9 @@ import { randomUUID } from "crypto";
 import { auth } from "@/features/auth/lib/auth";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { sniffAttachment } from "@/features/chat/lib/sniff-attachment";
+import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
-import { saveUpload } from "@/lib/upload-storage";
+import { deleteUpload, saveUpload } from "@/lib/upload-storage";
 import type { ChatAttachmentSignature } from "@/schemas/chat";
 
 /**
@@ -93,7 +94,21 @@ export async function uploadDocumentImageAction(
         // name must not be guessable.
         const filename = `doc-${randomUUID()}.${allowed.extension}`;
 
-        const url = await saveUpload(["documents", filename], buffer);
+        // In the workspace's own folder, which `deleteWorkspaceAction` removes.
+        const url = await saveUpload(
+            ["documents", workspaceId, filename],
+            buffer,
+        );
+        const workspace = await db.workspace.findUnique({
+            where: { id: workspaceId },
+            select: { id: true },
+        });
+        if (!workspace) {
+            // Deleted meanwhile, and its folder with it: nothing else would
+            // ever remove this file.
+            await deleteUpload(url);
+            return { success: false, error: "This workspace no longer exists" };
+        }
 
         return {
             success: true,

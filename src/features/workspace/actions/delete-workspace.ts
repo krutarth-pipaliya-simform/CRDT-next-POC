@@ -105,9 +105,10 @@ export async function deleteWorkspaceAction(
             };
         }
         await cancelLateBilling(workspaceId, deleted.billing);
-        // The messages are gone with the workspace; their attachments are
-        // files on disk that no row points at any more.
+        // The messages and documents are gone with the workspace; their
+        // files are still on disk, where no row points at them any more.
         await deleteUploadFolder(["chat", workspaceId]);
+        await deleteUploadFolder(["documents", workspaceId]);
 
         revalidatePath("/dashboard", "layout");
     } catch (error) {

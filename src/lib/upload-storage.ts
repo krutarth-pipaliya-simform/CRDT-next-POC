@@ -32,8 +32,8 @@ export function resolveUploadPath(segments: string[]): string | null {
 }
 
 /**
- * Whether there is simply nothing at that path. Nothing can be stored under a
- * name that is too long, and anyone can ask for one.
+ * Whether there is simply no file at that path. Nothing can be stored under a
+ * name that is too long, and anyone can ask for one, or for a folder.
  */
 function isMissingFile(error: unknown): boolean {
     return (
@@ -41,6 +41,7 @@ function isMissingFile(error: unknown): boolean {
         "code" in error &&
         (error.code === "ENOENT" ||
             error.code === "ENOTDIR" ||
+            error.code === "EISDIR" ||
             error.code === "ENAMETOOLONG")
     );
 }
