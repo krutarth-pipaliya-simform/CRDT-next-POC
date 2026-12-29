@@ -54,7 +54,10 @@ describe("an image from the page's own user", () => {
         });
         const [[folder, name], bytes] = jest.mocked(saveUpload).mock.calls[0];
         expect(folder).toBe("documents");
-        expect(name).toMatch(/^doc-[a-z0-9-]+\.gif$/);
+        // A random UUID: the served address is the image's only protection.
+        expect(name).toMatch(
+            /^doc-[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}\.gif$/,
+        );
         expect(Buffer.from(bytes).toString()).toBe("GIF89a");
     });
 

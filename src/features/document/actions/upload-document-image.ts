@@ -1,5 +1,7 @@
 "use server";
 
+import { randomUUID } from "crypto";
+
 import { auth } from "@/features/auth/lib/auth";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { sniffAttachment } from "@/features/chat/lib/sniff-attachment";
@@ -87,7 +89,9 @@ export async function uploadDocumentImageAction(
             };
         }
 
-        const filename = `doc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${allowed.extension}`;
+        // Anyone with the address can open the image, signed in or not, so the
+        // name must not be guessable.
+        const filename = `doc-${randomUUID()}.${allowed.extension}`;
 
         const url = await saveUpload(["documents", filename], buffer);
 
