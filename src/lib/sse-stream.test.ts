@@ -53,6 +53,8 @@ describe("createSseResponse", () => {
         expect(response.headers.get("Content-Type")).toContain(
             "text/event-stream",
         );
+        // A kept connection would hold up a stopping server.
+        expect(response.headers.get("Connection")).toBe("close");
         expect(await readChunk(reader)).toBe(
             formatSseEvent("ready", { ok: true }),
         );
@@ -100,6 +102,49 @@ describe("createSseResponse", () => {
         expect(await readChunk(reader)).toBeNull();
         jest.advanceTimersByTime(5000);
         expect(onHeartbeat).not.toHaveBeenCalled();
+    });
+
+    describe("when the server is asked to stop", () => {
+        const before = globalThis.sseOpenStreams;
+        let once: jest.SpyInstance;
+        beforeEach(() => {
+            globalThis.sseOpenStreams = undefined;
+            once = jest.spyOn(process, "once").mockReturnThis();
+        });
+        afterEach(() => {
+            globalThis.sseOpenStreams = before;
+            once.mockRestore();
+        });
+        /** What the process would run on SIGTERM. */
+        const stop = () => {
+            expect(once).toHaveBeenCalledTimes(1);
+            expect(once.mock.calls[0][0]).toBe("SIGTERM");
+            once.mock.calls[0][1]();
+        };
+
+        it("ends every open stream", async () => {
+            const streams = [open(), open()];
+            for (const { reader } of streams) await readChunk(reader);
+
+            stop();
+
+            for (const { reader, unsubscribe } of streams) {
+                expect(await readChunk(reader)).toBeNull();
+                expect(unsubscribe).toHaveBeenCalledTimes(1);
+            }
+        });
+
+        it("opens no more, also when none was open at that moment", async () => {
+            const { reader, controller } = open();
+            await readChunk(reader);
+            controller.abort();
+
+            stop();
+
+            const late = open();
+            expect(await readChunk(late.reader)).toBeNull();
+            expect(late.channel()).toBeNull();
+        });
     });
 
     it("tears down when the reader cancels without an abort", async () => {
