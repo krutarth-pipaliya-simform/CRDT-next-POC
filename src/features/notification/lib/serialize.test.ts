@@ -21,6 +21,19 @@ describe("toNotificationPayload", () => {
         expect(payload.actor).toBeNull();
     });
 
+    it("does not take a name that starts with @ for an email address", () => {
+        const title = "@ada@home joined the workspace";
+        expect(toNotificationPayload({ ...base, title }).title).toBe(title);
+    });
+
+    it("stays fast on a title that is a long run of @", () => {
+        // An ending the pattern refuses, so that it has to try every position.
+        const title = `${"@".repeat(100_000)} x`;
+        const start = performance.now();
+        expect(toNotificationPayload({ ...base, title }).title).toBe(title);
+        expect(performance.now() - start).toBeLessThan(1000);
+    });
+
     it("serialises a read date", () => {
         const payload = toNotificationPayload({
             ...base,
