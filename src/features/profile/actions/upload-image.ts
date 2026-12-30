@@ -44,6 +44,29 @@ export type RemoveProfilePictureResult =
           data?: never;
       };
 
+const PICTURE_CHANGED = {
+    success: false,
+    error: "Your picture was changed at the same time. Try again.",
+    code: "CONFLICT",
+} as const;
+
+/**
+ * Points the account at `next` only while it still points at `current`. Two
+ * requests at once would otherwise both delete the same old file, and the
+ * picture that one of them overwrote would stay public for good.
+ */
+async function swapPicture(
+    userId: string,
+    current: string | null,
+    next: string | null,
+): Promise<boolean> {
+    const { count } = await db.user.updateMany({
+        where: { id: userId, image: current },
+        data: { image: next },
+    });
+    return count === 1;
+}
+
 export async function uploadProfilePicture(
     prevState: unknown,
     formData: FormData,
@@ -84,7 +107,7 @@ export async function uploadProfilePicture(
             where: { id: session.user.id },
             select: { image: true },
         });
-        const oldImageUrl = user?.image || null;
+        const oldImageUrl = user?.image ?? null;
 
         // Anyone with the address can open the picture, so the name must not
         // be guessable, or give away the user's id.
@@ -94,10 +117,10 @@ export async function uploadProfilePicture(
         const imageUrl = await saveUpload(["profiles", filename], buffer);
 
         // Update the user's profile to reference the new image
-        await db.user.update({
-            where: { id: session.user.id },
-            data: { image: imageUrl },
-        });
+        if (!(await swapPicture(session.user.id, oldImageUrl, imageUrl))) {
+            await deleteUpload(imageUrl);
+            return PICTURE_CHANGED;
+        }
 
         // Verify that the upload completed successfully (implied if we reach here without throwing)
         // Delete the old image from storage
@@ -129,12 +152,11 @@ export async function removeProfilePicture(): Promise<RemoveProfilePictureResult
             where: { id: session.user.id },
             select: { image: true },
         });
-        const oldImageUrl = user?.image || null;
+        const oldImageUrl = user?.image ?? null;
 
-        await db.user.update({
-            where: { id: session.user.id },
-            data: { image: null },
-        });
+        if (!(await swapPicture(session.user.id, oldImageUrl, null))) {
+            return PICTURE_CHANGED;
+        }
 
         // Delete the old image from storage
         await deleteUpload(oldImageUrl);

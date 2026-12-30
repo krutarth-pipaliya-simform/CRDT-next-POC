@@ -54,6 +54,7 @@ beforeEach(() => {
     jest.mocked(getNotificationsForUser).mockResolvedValue({
         notifications: [],
         unreadCount: 0,
+        unreadByWorkspace: {},
     });
     jest.mocked(getActivityEventsForUser).mockResolvedValue([]);
     db.task.findMany.mockResolvedValue([]);

@@ -36,6 +36,7 @@ beforeEach(() => {
     jest.mocked(getWorkspaceRole).mockResolvedValue("MEMBER");
     db.task.findUnique.mockResolvedValue(makeTask());
     db.task.update.mockResolvedValue(makeTask());
+    db.task.findMany.mockResolvedValue([]);
     published.mockReset();
     stop = boardBus.subscribe("w1", published);
 });
@@ -129,6 +130,45 @@ describe.each(WRITES)("%s", (_name, write) => {
         expect(await write()).toMatchObject({ code: "NOT_FOUND" });
         expect(db.task.update).not.toHaveBeenCalled();
         expect(published).not.toHaveBeenCalled();
+    });
+});
+
+describe("into a gap that is used up", () => {
+    const top = makeTask({ id: "top", position: 1024 });
+    const crowded = makeTask({ id: "x-crowded", position: 1024 });
+
+    it("a move goes between its neighbours and says who made room", async () => {
+        const after = makeTask({ id: "x-crowded", position: 3072 });
+        db.task.findMany
+            .mockResolvedValueOnce([crowded, top])
+            .mockResolvedValueOnce([after]);
+        const result = await moveTaskAction({
+            taskId: "t1",
+            userId: "u1",
+            status: "TODO",
+            position: 1024,
+            aboveId: "top",
+        });
+        expect(db.task.update.mock.calls[0][0].data.position).toBe(2048);
+        expect(result).toMatchObject({ success: true, shifted: [after] });
+        expect(published.mock.calls).toEqual([
+            [{ taskId: "t1", shiftedIds: ["x-crowded"] }],
+        ]);
+    });
+
+    it("a status change makes room as well", async () => {
+        db.task.findMany.mockResolvedValue([
+            top,
+            { ...crowded, position: 1024 + 2 ** -20 },
+        ]);
+        db.task.findUnique.mockResolvedValue(
+            makeTask({ status: "TODO", position: 1024 }),
+        );
+        await updateTaskAction({ taskId: "t1", userId: "u1", status: "DONE" });
+        expect(db.task.update.mock.calls[0][0].data.position).toBe(2048);
+        expect(published.mock.calls).toEqual([
+            [{ taskId: "t1", shiftedIds: ["x-crowded"] }],
+        ]);
     });
 });
 

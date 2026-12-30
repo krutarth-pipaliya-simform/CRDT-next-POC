@@ -23,7 +23,7 @@ interface StubRequest {
 interface StubSubscription {
     id: string;
     customer: string;
-    items: { data: { id: string }[] };
+    items: { data: { id: string; current_period_end: number }[] };
 }
 
 /**
@@ -352,9 +352,14 @@ test.describe("Buying, changing and cancelling a plan", () => {
             },
         ]);
         // The prorated invoice shows in the history Enterprise unlocks.
-        await expect(page.getByTestId("invoice-history")).toContainText(
-            "$37.00",
-        );
+        const invoices = page.getByTestId("invoice-history");
+        await expect(invoices).toContainText("$37.00");
+        // For the rest of the period, not the moment it was made.
+        const periodEnd = new Intl.DateTimeFormat("en-US", {
+            dateStyle: "medium",
+            timeZone: "UTC",
+        }).format(subscription.items.data[0].current_period_end * 1000);
+        await expect(invoices).toContainText(`– ${periodEnd}`);
 
         await page.getByRole("button", { name: "Switch to Pro" }).click();
         await expect(dialog).toContainText("becomes a credit");

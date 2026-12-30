@@ -34,6 +34,14 @@ export interface NotificationPayload {
     } | null;
 }
 
+/** Unread notifications as the server counted them, not from a loaded page. */
+export interface UnreadCounts {
+    /** Across every workspace. */
+    unreadCount: number;
+    /** By workspace id; a workspace without any is absent. */
+    unreadByWorkspace: Record<string, number>;
+}
+
 export const NOTIFICATION_TYPE_LABELS: Record<NotificationType, string> = {
     TASK_ASSIGNED: "Task assigned",
     TASK_COMPLETED: "Task completed",

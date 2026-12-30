@@ -2,10 +2,15 @@ import { devtools } from "zustand/middleware";
 import { createStore } from "zustand/vanilla";
 
 import { dropDeleted, settledBefore } from "@/lib/reconcile-snapshot";
+import { reportCallFailure } from "@/lib/report-error";
 
 import { markAllNotificationsReadAction } from "../actions/mark-all-notifications-read";
 import { markNotificationReadAction } from "../actions/mark-notification-read";
-import { ACTIVITY_FEED_LIMIT, type NotificationPayload } from "../types";
+import {
+    ACTIVITY_FEED_LIMIT,
+    type NotificationPayload,
+    type UnreadCounts,
+} from "../types";
 
 export type StreamStatus = "connecting" | "live" | "offline";
 
@@ -18,35 +23,37 @@ export type StreamStatus = "connecting" | "live" | "offline";
  */
 export const NOTIFICATION_STORE_LIMIT = ACTIVITY_FEED_LIMIT * 10;
 
-export interface NotificationState {
+export interface NotificationState extends UnreadCounts {
     /** Whose inbox this is: who the page was opened as. Null: signed out. */
     userId: string | null;
     /** Newest first. Seeded from the server, then fed by the SSE stream. */
     notifications: NotificationPayload[];
-    /** Unread across every workspace, as last reported by the server. */
-    unreadCount: number;
     status: StreamStatus;
 }
 
 export interface NotificationActions {
     /**
      * Adopt a server-rendered list: each row is added, or replaces the copy
-     * held here. Rows the stream delivered since stay. `unreadCount` is only
-     * passed by whoever knows the global total.
+     * held here. Rows the stream delivered since stay. `unread` is only
+     * passed by whoever knows the global counts.
      */
     mergeFromServer: (
         notifications: NotificationPayload[],
-        unreadCount?: number,
+        unread?: UnreadCounts,
     ) => void;
     /**
      * Adopt the server-rendered inbox as the truth for the window it covers:
      * like `mergeFromServer`, but rows inside that window the server no
      * longer has (deleted with their task, document or workspace) are dropped.
      */
-    reconcileFromServer: (snapshot: InboxSnapshot, unreadCount: number) => void;
+    reconcileFromServer: (
+        snapshot: InboxSnapshot,
+        unread: UnreadCounts,
+    ) => void;
     /** A notification pushed over the stream. */
     receive: (notification: NotificationPayload) => void;
     setStatus: (status: StreamStatus) => void;
+    /** A failed request is undone; a mark the server refused is kept. */
     markRead: (notificationId: string) => Promise<void>;
     /** Mark everything read, or only one workspace's. */
     markAllRead: (workspaceId?: string) => Promise<void>;
@@ -99,10 +106,51 @@ export function reconcileNotifications(
     return mergeNotifications(kept, snapshot.notifications, limit);
 }
 
-export interface NotificationSeed {
+/** Adds to one workspace's count and to the total, neither below zero. */
+function addUnread(
+    { unreadCount, unreadByWorkspace }: UnreadCounts,
+    workspaceId: string,
+    change: number,
+): UnreadCounts {
+    const here = unreadByWorkspace[workspaceId] ?? 0;
+    return {
+        unreadCount: Math.max(0, unreadCount + change),
+        unreadByWorkspace: {
+            ...unreadByWorkspace,
+            [workspaceId]: Math.max(0, here + change),
+        },
+    };
+}
+
+type SetInbox = (
+    update: (state: NotificationState) => Partial<NotificationState>,
+    replace: false | undefined,
+    name: string,
+) => void;
+
+/** Returns `counts` with what went from `before` to `lowered` added back. */
+function addBack(
+    counts: UnreadCounts,
+    before: UnreadCounts,
+    lowered: UnreadCounts,
+): UnreadCounts {
+    const unreadByWorkspace = { ...counts.unreadByWorkspace };
+    for (const [id, count] of Object.entries(before.unreadByWorkspace)) {
+        unreadByWorkspace[id] =
+            (unreadByWorkspace[id] ?? 0) +
+            count -
+            (lowered.unreadByWorkspace[id] ?? 0);
+    }
+    return {
+        unreadCount:
+            counts.unreadCount + before.unreadCount - lowered.unreadCount,
+        unreadByWorkspace,
+    };
+}
+
+export interface NotificationSeed extends UnreadCounts {
     userId: string | null;
     notifications: NotificationPayload[];
-    unreadCount: number;
 }
 
 /**
@@ -120,23 +168,96 @@ export function createNotificationStore(seed: NotificationSeed) {
     // server refused is not here, so the server's copy then wins.
     const confirmedReads = new Map<string, string>();
 
-    const keepConfirmedReads = (
-        rows: NotificationPayload[],
-        unreadCount: number | undefined,
-    ) => {
-        let outdated = 0;
+    // Counts the server's totals adopted so far. They replace the optimistic
+    // ones, so a failed mark older than them must not correct them.
+    let totalsAdopted = 0;
+
+    const keepConfirmedReads = (rows: NotificationPayload[]) => {
+        const outdated: NotificationPayload[] = [];
         const notifications = rows.map((item) => {
             const readAt = confirmedReads.get(item.id);
             if (item.readAt !== null || !readAt) return item;
-            outdated += 1;
+            outdated.push(item);
             return { ...item, readAt };
         });
+        return { notifications, outdated };
+    };
+
+    /** A server-rendered list and its counts, less the reads they missed. */
+    const adopt = (rows: NotificationPayload[], unread?: UnreadCounts) => {
+        const { notifications, outdated } = keepConfirmedReads(rows);
+        if (!unread) return { notifications, unread };
+        totalsAdopted += 1;
         return {
             notifications,
-            unreadCount:
-                unreadCount === undefined
-                    ? undefined
-                    : Math.max(0, unreadCount - outdated),
+            unread: outdated.reduce<UnreadCounts>(
+                (counts, item) => addUnread(counts, item.workspaceId, -1),
+                unread,
+            ),
+        };
+    };
+
+    /**
+     * Shows rows as read, with the counts that go with it, before the server
+     * has answered.
+     */
+    const markOptimistically = (
+        set: SetInbox,
+        before: NotificationState,
+        name: string,
+        readAt: string,
+        inScope: (item: NotificationPayload) => boolean,
+        lower: (counts: UnreadCounts) => UnreadCounts,
+    ) => {
+        const totalsBefore = totalsAdopted;
+        const marked = new Set<NotificationPayload>();
+        const notifications = before.notifications.map((item) => {
+            if (item.readAt !== null || !inScope(item)) return item;
+            const read = { ...item, readAt };
+            marked.add(read);
+            return read;
+        });
+        const lowered = lower(before);
+        set(() => ({ notifications, ...lowered }), undefined, name);
+
+        return {
+            confirm: (unread: UnreadCounts) => {
+                // Rows already shown as read too: that mark may yet fail.
+                for (const item of before.notifications) {
+                    if (inScope(item)) confirmedReads.set(item.id, readAt);
+                }
+                totalsAdopted += 1;
+                set(
+                    (s) => ({
+                        // Again: an older list may have come between
+                        notifications: keepConfirmedReads(s.notifications)
+                            .notifications,
+                        ...unread,
+                    }),
+                    undefined,
+                    `${name}/server`,
+                );
+            },
+            /**
+             * Takes back only what this call did. A row the server sent
+             * since is another object and stays, and so do counts it sent.
+             */
+            undo: () => {
+                set(
+                    (s) => ({
+                        notifications: s.notifications.map((item) =>
+                            marked.has(item) && !confirmedReads.has(item.id)
+                                ? { ...item, readAt: null }
+                                : item,
+                        ),
+                        ...(totalsBefore === totalsAdopted
+                            ? addBack(s, before, lowered)
+                            : {}),
+                    }),
+                    undefined,
+                    `${name}/undo`,
+                );
+            },
         };
     };
 
@@ -146,28 +267,26 @@ export function createNotificationStore(seed: NotificationSeed) {
                 userId: seed.userId,
                 notifications: mergeNotifications([], seed.notifications),
                 unreadCount: seed.unreadCount,
+                unreadByWorkspace: seed.unreadByWorkspace,
                 status: "connecting",
 
-                mergeFromServer: (rows, total) => {
-                    const fresh = keepConfirmedReads(rows, total);
+                mergeFromServer: (rows, unread) => {
+                    const fresh = adopt(rows, unread);
                     set(
                         (s) => ({
                             notifications: mergeNotifications(
                                 s.notifications,
                                 fresh.notifications,
                             ),
-                            unreadCount: fresh.unreadCount ?? s.unreadCount,
+                            ...fresh.unread,
                         }),
                         undefined,
                         "mergeFromServer",
                     );
                 },
 
-                reconcileFromServer: (snapshot, total) => {
-                    const fresh = keepConfirmedReads(
-                        snapshot.notifications,
-                        total,
-                    );
+                reconcileFromServer: (snapshot, unread) => {
+                    const fresh = adopt(snapshot.notifications, unread);
                     set(
                         (s) => ({
                             notifications: reconcileNotifications(
@@ -177,7 +296,7 @@ export function createNotificationStore(seed: NotificationSeed) {
                                     notifications: fresh.notifications,
                                 },
                             ),
-                            unreadCount: fresh.unreadCount ?? s.unreadCount,
+                            ...fresh.unread,
                         }),
                         undefined,
                         "reconcileFromServer",
@@ -199,9 +318,13 @@ export function createNotificationStore(seed: NotificationSeed) {
                                     s.notifications,
                                     [notification],
                                 ),
-                                unreadCount: notification.readAt
-                                    ? s.unreadCount
-                                    : s.unreadCount + 1,
+                                ...(notification.readAt
+                                    ? {}
+                                    : addUnread(
+                                          s,
+                                          notification.workspaceId,
+                                          1,
+                                      )),
                             };
                         },
                         undefined,
@@ -214,101 +337,80 @@ export function createNotificationStore(seed: NotificationSeed) {
                     const target = get().notifications.find(
                         (item) => item.id === notificationId,
                     );
-                    const readAt = new Date().toISOString();
-                    set(
-                        (s) => ({
-                            notifications: s.notifications.map((item) =>
-                                item.id === notificationId && !item.readAt
-                                    ? { ...item, readAt }
-                                    : item,
-                            ),
-                        }),
-                        undefined,
-                        "markRead",
-                    );
-
                     if (target && target.readAt !== null) return;
 
-                    // A row the store does not hold may already be read, so
-                    // only the server's answer below may lower the count.
-                    if (target) {
-                        set(
-                            (s) => ({
-                                unreadCount: Math.max(0, s.unreadCount - 1),
-                            }),
-                            undefined,
-                            "markRead/count",
-                        );
-                    }
+                    const readAt = new Date().toISOString();
+                    const mark = markOptimistically(
+                        set,
+                        get(),
+                        "markRead",
+                        readAt,
+                        (item) => item.id === notificationId,
+                        // A row the store does not hold may already be read,
+                        // so only the server's answer may lower the counts.
+                        (counts) =>
+                            target
+                                ? addUnread(counts, target.workspaceId, -1)
+                                : counts,
+                    );
 
-                    const result = await markNotificationReadAction({
-                        notificationId,
-                        userId: get().userId,
-                    });
-                    if (result.success) {
-                        confirmedReads.set(notificationId, readAt);
-                        set(
-                            (s) => ({
-                                // Again: an older list may have come between
-                                notifications: keepConfirmedReads(
-                                    s.notifications,
-                                    undefined,
-                                ).notifications,
-                                unreadCount: result.data.unreadCount,
-                            }),
-                            undefined,
-                            "markRead/server",
+                    try {
+                        const result = await markNotificationReadAction({
+                            notificationId,
+                            userId: get().userId,
+                        });
+                        if (result.success) {
+                            // Also when the store does not hold the row (yet).
+                            confirmedReads.set(notificationId, readAt);
+                            mark.confirm(result.data);
+                        } else if (result.code === "failed") mark.undo();
+                    } catch (error) {
+                        reportCallFailure(
+                            "[notification] mark read call failed",
+                            error,
                         );
+                        mark.undo();
                     }
                 },
 
                 markAllRead: async (workspaceId) => {
-                    const readAt = new Date().toISOString();
-                    const inScope = (item: NotificationPayload) =>
-                        item.readAt === null &&
-                        (workspaceId === undefined ||
-                            item.workspaceId === workspaceId);
-
-                    const cleared = get().notifications.filter(inScope);
-
-                    set(
-                        (s) => ({
-                            notifications: s.notifications.map((item) =>
-                                inScope(item) ? { ...item, readAt } : item,
-                            ),
-                            // A workspace-scoped clear leaves other
-                            // workspaces' unread intact.
-                            unreadCount:
-                                workspaceId === undefined
-                                    ? 0
-                                    : Math.max(
-                                          0,
-                                          s.unreadCount - cleared.length,
-                                      ),
-                        }),
-                        undefined,
+                    const mark = markOptimistically(
+                        set,
+                        get(),
                         "markAllRead",
+                        new Date().toISOString(),
+                        (item) =>
+                            workspaceId === undefined ||
+                            item.workspaceId === workspaceId,
+                        // A workspace-scoped clear leaves other workspaces'
+                        // unread intact.
+                        (counts) =>
+                            workspaceId === undefined
+                                ? { unreadCount: 0, unreadByWorkspace: {} }
+                                : addUnread(
+                                      counts,
+                                      workspaceId,
+                                      -(
+                                          counts.unreadByWorkspace[
+                                              workspaceId
+                                          ] ?? 0
+                                      ),
+                                  ),
                     );
 
-                    const result = await markAllNotificationsReadAction({
-                        userId: get().userId,
-                        ...(workspaceId ? { workspaceId } : {}),
-                    });
-                    if (result.success) {
-                        for (const { id } of cleared) {
-                            confirmedReads.set(id, readAt);
-                        }
-                        set(
-                            (s) => ({
-                                notifications: keepConfirmedReads(
-                                    s.notifications,
-                                    undefined,
-                                ).notifications,
-                                unreadCount: result.data.unreadCount,
-                            }),
-                            undefined,
-                            "markAllRead/server",
+                    try {
+                        const result = await markAllNotificationsReadAction({
+                            userId: get().userId,
+                            ...(workspaceId ? { workspaceId } : {}),
+                        });
+                        if (result.success) mark.confirm(result.data);
+                        else if (result.code === "failed") mark.undo();
+                    } catch (error) {
+                        reportCallFailure(
+                            "[notification] mark all read call failed",
+                            error,
                         );
+                        mark.undo();
                     }
                 },
             }),
