@@ -14,6 +14,8 @@ export interface ModalDialogBindings {
     ref: RefObject<HTMLDialogElement | null>;
     onCancel: (event: SyntheticEvent<HTMLDialogElement>) => void;
     onClose: () => void;
+    onMouseDownCapture: (event: MouseEvent<HTMLDialogElement>) => void;
+    onMouseUpCapture: (event: MouseEvent<HTMLDialogElement>) => void;
     onClick: (event: MouseEvent<HTMLDialogElement>) => void;
 }
 
@@ -35,6 +37,8 @@ export function useModalDialog(
     const ref = useRef<HTMLDialogElement>(null);
     const returnFocusTo = useRef<HTMLElement | null>(null);
     const openRef = useRef(open);
+    // Whether the current press began or ended on the content.
+    const touchedContent = useRef(false);
 
     useScrollLock(open);
 
@@ -89,11 +93,26 @@ export function useModalDialog(
                 }
             });
         },
+        // A drag between the content and the backdrop (selecting text, say)
+        // also ends in a click on the dialog, their common ancestor, so note
+        // where the press began and ended. Other buttons never click.
+        onMouseDownCapture: (event) => {
+            if (event.button !== 0) return;
+            touchedContent.current = event.target !== event.currentTarget;
+        },
+        onMouseUpCapture: (event) => {
+            if (event.button !== 0) return;
+            touchedContent.current ||= event.target !== event.currentTarget;
+        },
         // The backdrop is part of the <dialog> box, so a click whose target is
         // the dialog itself landed outside the content. The second half of a
         // double click (`detail` 2) belongs to the button that opened it.
         onClick: (event) => {
-            if (event.target === event.currentTarget && event.detail < 2) {
+            if (
+                event.target === event.currentTarget &&
+                event.detail < 2 &&
+                !touchedContent.current
+            ) {
                 onRequestClose();
             }
         },
