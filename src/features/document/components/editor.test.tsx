@@ -14,6 +14,9 @@ jest.mock("../hooks/use-document-collab", () => ({
 jest.mock("../actions/upload-document-image", () => ({
     uploadDocumentImageAction: jest.fn(),
 }));
+jest.mock("../actions/discard-document-image", () => ({
+    discardDocumentImageAction: jest.fn(),
+}));
 
 it("stays the opener's page when a refresh brings another user", () => {
     const ada = { id: "u1", name: "Ada" };
@@ -101,7 +104,10 @@ it("inserts no image when the page became read-only during its upload", async ()
         jest.mocked(uploadDocumentImageAction).mockReturnValue(
             new Promise((resolve) => {
                 finish = () =>
-                    resolve({ success: true, data: { url: "/a.png" } });
+                    resolve({
+                        success: true,
+                        data: { url: "/a.png", receipt: "r" },
+                    });
             }),
         );
         fireEvent.click(screen.getByRole("button", { name: "Insert image" }));

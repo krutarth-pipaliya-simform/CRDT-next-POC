@@ -57,3 +57,9 @@ export type CreateDocumentInput = z.infer<typeof createDocumentSchema>;
 export type UpdateDocumentInput = z.infer<typeof updateDocumentSchema>;
 export type DeleteDocumentInput = z.infer<typeof deleteDocumentSchema>;
 export type SaveDocumentStateInput = z.infer<typeof saveDocumentStateSchema>;
+
+/** An upload to take back: what `uploadDocumentImageAction` answered. */
+export const discardDocumentImageSchema = z.object({
+    url: z.string().max(500),
+    receipt: z.string().max(200),
+});

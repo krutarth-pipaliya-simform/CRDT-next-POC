@@ -1,6 +1,7 @@
 "use client";
 
 import {
+    useEffect,
     useId,
     useRef,
     useState,
@@ -17,6 +18,7 @@ import { PillTabs, pillTabIds } from "@/components/paddock/pill-tabs";
 import { cn } from "@/lib/cn";
 import { reportCallFailure } from "@/lib/report-error";
 
+import { discardDocumentImageAction } from "../actions/discard-document-image";
 import { uploadDocumentImageAction } from "../actions/upload-document-image";
 import { normalizeImageUrl } from "../lib/editor-urls";
 
@@ -51,6 +53,13 @@ export function ImageDialog({
     // Counts cancels (closing, removing the image): the result of a file read
     // or an upload that began before the latest one must be ignored.
     const cancelsRef = useRef(0);
+    // Leaving the page cancels too: the editor to insert into is gone.
+    useEffect(
+        () => () => {
+            cancelsRef.current += 1;
+        },
+        [],
+    );
     // The actions sit in the dialog footer, outside the <form>.
     const formId = useId();
     const { tabId, panelId } = pillTabIds("image-dialog", tab);
@@ -149,7 +158,16 @@ export function ImageDialog({
                 formData.append("userId", userId);
 
                 const res = await uploadDocumentImageAction(formData);
-                if (cancelsRef.current !== cancels) return;
+                if (cancelsRef.current !== cancels) {
+                    // Stored after all, and no document will show it. If this
+                    // fails the file stays, which harms nobody.
+                    if (res.success) {
+                        await discardDocumentImageAction(res.data).catch(
+                            () => {},
+                        );
+                    }
+                    return;
+                }
                 if (res.success) {
                     onInsert({
                         src: res.data.url,
