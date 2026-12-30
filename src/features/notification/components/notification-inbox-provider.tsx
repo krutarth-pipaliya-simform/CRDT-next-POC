@@ -32,6 +32,7 @@ export async function NotificationInboxProvider({
             userId={session?.user?.id ?? null}
             initialNotifications={snapshot.notifications}
             initialUnreadCount={inbox.unreadCount}
+            initialUnreadByWorkspace={inbox.unreadByWorkspace}
             inboxAsOf={snapshot.asOf}
             inboxComplete={snapshot.complete}
         >

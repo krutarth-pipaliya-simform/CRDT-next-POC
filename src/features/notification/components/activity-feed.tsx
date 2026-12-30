@@ -43,6 +43,10 @@ export function ActivityFeed({
     const store = useNotificationStoreApi();
     const stored = useNotificationStore((s) => s.notifications);
     const unreadCount = useNotificationStore((s) => s.unreadCount);
+    // The server's count: this page lists only the latest rows.
+    const workspaceUnread = useNotificationStore(
+        (s) => s.unreadByWorkspace[workspaceId] ?? 0,
+    );
     const status = useNotificationStore((s) => s.status);
     const markRead = useNotificationStore((s) => s.markRead);
     const markAllRead = useNotificationStore((s) => s.markAllRead);
@@ -66,9 +70,6 @@ export function ActivityFeed({
             ),
         [initialActivity, stored, workspaceId],
     );
-    const workspaceUnread = workspaceActivity.filter(
-        (item) => item.readAt === null,
-    ).length;
 
     const handleRead = useCallback(
         (notificationId: string) => {

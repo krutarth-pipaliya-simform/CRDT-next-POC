@@ -52,4 +52,5 @@ export const inboxFrameSchema = z.object({
     asOf: z.string(),
     complete: z.boolean(),
     unreadCount: z.number().int().nonnegative(),
+    unreadByWorkspace: z.record(z.string(), z.number().int().nonnegative()),
 });

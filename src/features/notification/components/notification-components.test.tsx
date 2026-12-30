@@ -39,9 +39,12 @@ jest.mock(
     () => ({ markAllNotificationsReadAction: jest.fn() }),
 );
 
-const answer = (unreadCount: number) => ({
+const answer = (elsewhere: number) => ({
     success: true as const,
-    data: { unreadCount },
+    data: {
+        unreadCount: elsewhere,
+        unreadByWorkspace: { w2: elsewhere },
+    },
 });
 
 beforeEach(() => {
@@ -55,12 +58,14 @@ function withInbox(
     children: React.ReactNode,
     notifications: NotificationPayload[],
     unread = notifications.length,
+    unreadByWorkspace: Record<string, number> = {},
 ) {
     return render(
         <NotificationStoreProvider
             userId="u1"
             initialNotifications={notifications}
             initialUnreadCount={unread}
+            initialUnreadByWorkspace={unreadByWorkspace}
         >
             {children}
         </NotificationStoreProvider>,
@@ -169,10 +174,12 @@ describe("ActivityFeed", () => {
     });
 
     it("shows this workspace only, and counts the rest", async () => {
-        withInbox(<ActivityFeed workspaceId="w1" initialActivity={[here]} />, [
-            here,
-            elsewhere,
-        ]);
+        withInbox(
+            <ActivityFeed workspaceId="w1" initialActivity={[here]} />,
+            [here, elsewhere],
+            2,
+            { w1: 1, w2: 1 },
+        );
         expect(screen.getByText("Here")).toBeInTheDocument();
         expect(screen.queryByText("Elsewhere")).toBeNull();
         expect(
@@ -193,6 +200,40 @@ describe("ActivityFeed", () => {
             await screen.findByRole("heading", { name: "All caught up" }),
         ).toBeInTheDocument();
         expect(screen.getByText(/1 unread in other/)).toBeInTheDocument();
+    });
+
+    it("counts what is unread beyond the loaded page, and keeps count", async () => {
+        const rows = Array.from({ length: 50 }, (_, i) =>
+            makeNotificationPayload({ id: `r${i}`, title: `Row ${i}.` }),
+        );
+        withInbox(
+            <>
+                <NotificationBell />
+                <ActivityFeed workspaceId="w1" initialActivity={rows} />
+            </>,
+            rows.slice(0, 12),
+            60,
+            { w1: 60 },
+        );
+        const unread = (count: number) =>
+            screen.findByRole("heading", { name: `${count} unread` });
+        await unread(60);
+        expect(screen.queryByText(/unread in other/)).toBeNull();
+
+        act(() => {
+            emit("notification", makeNotificationPayload({ id: "new" }));
+            emit("notification", elsewhere);
+        });
+        await unread(61);
+        expect(screen.getByText(/^1 unread in other/)).toBeInTheDocument();
+
+        jest.mocked(markNotificationReadAction).mockResolvedValue({
+            success: true,
+            data: { unreadCount: 61, unreadByWorkspace: { w1: 60, w2: 1 } },
+        });
+        await userEvent.click(screen.getByRole("button", { name: /Row 3\./ }));
+        await unread(60);
+        expect(screen.getByText(/^1 unread in other/)).toBeInTheDocument();
     });
 
     it("says what will show up here when it is empty", () => {
