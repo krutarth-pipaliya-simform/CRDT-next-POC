@@ -208,6 +208,12 @@ describe("the profile page", () => {
         expect(passed.picture.initials).toBe("AM");
     });
 
+    it("keeps an emoji whole in the initials", async () => {
+        db.user.findUnique.mockResolvedValue({ ...user, name: "😀 Bob" });
+        await show(open());
+        expect(passed.picture.initials).toBe("😀B");
+    });
+
     it("manages without a name or a password", async () => {
         db.user.findUnique.mockResolvedValue({
             ...user,

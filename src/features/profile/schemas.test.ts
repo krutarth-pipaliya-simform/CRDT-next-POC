@@ -56,6 +56,23 @@ describe("updatePasswordSchema", () => {
     });
 });
 
+describe("a password over the 72 bytes that bcrypt reads", () => {
+    const long = "🔐".repeat(18) + "a";
+    const change = (currentPassword: string, newPassword: string) =>
+        updatePasswordSchema.safeParse({
+            currentPassword,
+            newPassword,
+            confirmPassword: newPassword,
+        });
+
+    it("is refused as the new one, accepted as the current one", () => {
+        expect(change("old", long).error?.issues[0]?.message).toContain(
+            "Password is too long",
+        );
+        expect(change(long, "newpassword").success).toBe(true);
+    });
+});
+
 describe("profileSearchParamsSchema (open-redirect guard)", () => {
     const parse = (from: unknown) =>
         profileSearchParamsSchema.parse({ from }).from;

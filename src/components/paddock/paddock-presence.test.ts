@@ -40,6 +40,11 @@ describe("initialsOf", () => {
         expect(initialsOf("  ada   lovelace ", 2)).toBe("AL");
     });
 
+    it("keeps an emoji whole", () => {
+        expect(initialsOf("😀 Bob")).toBe("😀");
+        expect(initialsOf("😀 Bob", 2)).toBe("😀B");
+    });
+
     it("falls back to ? for an empty name", () => {
         expect(initialsOf("")).toBe("?");
         expect(initialsOf("   ", 2)).toBe("?");
