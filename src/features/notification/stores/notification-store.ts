@@ -1,6 +1,8 @@
 import { devtools } from "zustand/middleware";
 import { createStore } from "zustand/vanilla";
 
+import { dropDeleted, settledBefore } from "@/lib/reconcile-snapshot";
+
 import { markAllNotificationsReadAction } from "../actions/mark-all-notifications-read";
 import { markNotificationReadAction } from "../actions/mark-notification-read";
 import { ACTIVITY_FEED_LIMIT, type NotificationPayload } from "../types";
@@ -71,13 +73,6 @@ export function mergeNotifications(
         .slice(0, limit);
 }
 
-/**
- * Rows this close to the read are never dropped: their timestamp may predate
- * a commit the read did not see. A row really deleted that recently goes at
- * the next render.
- */
-export const RECONCILE_MARGIN_MS = 5_000;
-
 /** The bell's server-rendered inbox and the window it is complete for. */
 export interface InboxSnapshot {
     notifications: NotificationPayload[];
@@ -88,36 +83,19 @@ export interface InboxSnapshot {
 }
 
 /**
- * The server's inbox wins for the window it covers. A held row the snapshot
- * lacks is dropped when it is older than `asOf` less a margin (so it had
- * committed when the server read: `createdAt` is stamped before the insert)
- * and falls strictly inside the snapshot's range: newer than its oldest row
- * (a row tied with it may simply have been cut by the limit), or anywhere when
- * the snapshot is complete. Newer rows came over the stream after the read and
- * stay; older ones lie beyond the bell's window (another workspace's activity
- * history) and stay too.
+ * The server's inbox wins for the window it covers (see `dropDeleted`). Newer
+ * rows came over the stream after the read and stay; older ones lie beyond the
+ * bell's window (another workspace's activity history) and stay too.
  */
 export function reconcileNotifications(
     current: NotificationPayload[],
     snapshot: InboxSnapshot,
     limit: number = NOTIFICATION_STORE_LIMIT,
 ): NotificationPayload[] {
-    const onServer = new Set(snapshot.notifications.map((item) => item.id));
-    const oldest = snapshot.notifications.reduce<string | null>(
-        (min, item) =>
-            min === null || item.createdAt < min ? item.createdAt : min,
-        null,
-    );
-    const settled = Date.parse(snapshot.asOf) - RECONCILE_MARGIN_MS;
-    const covered = (item: NotificationPayload) =>
-        Date.parse(item.createdAt) < settled &&
-        (snapshot.complete ||
-            (oldest !== null &&
-                Date.parse(item.createdAt) > Date.parse(oldest)));
-
-    const kept = current.filter(
-        (item) => onServer.has(item.id) || !covered(item),
-    );
+    const kept = dropDeleted(current, snapshot.notifications, {
+        settled: settledBefore(snapshot.asOf),
+        complete: snapshot.complete,
+    });
     return mergeNotifications(kept, snapshot.notifications, limit);
 }
 

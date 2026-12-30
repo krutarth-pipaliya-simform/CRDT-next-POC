@@ -161,6 +161,10 @@ it("deletes the task and its activity in the locked transaction", async () => {
     expect(tx.task.delete).toHaveBeenCalledWith({ where: { id: "t1" } });
     expect(db.task.delete).not.toHaveBeenCalled();
     expect(jest.mocked(forgetActivity).mock.calls).toEqual([["w1", "t1", tx]]);
+    // In this order, or an event being recorded right now would stay.
+    expect(tx.task.delete.mock.invocationCallOrder[0]).toBeLessThan(
+        jest.mocked(forgetActivity).mock.invocationCallOrder[0],
+    );
 });
 
 describe("updateTaskAction with a base", () => {

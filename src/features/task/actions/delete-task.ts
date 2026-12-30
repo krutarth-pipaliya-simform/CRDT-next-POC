@@ -60,8 +60,8 @@ export async function deleteTaskAction(
         // Under the lock, so no other write is between reading the task and
         // saving it: that one then finds it gone instead of failing.
         await withBoardLock(task.workspaceId, async (tx) => {
-            await forgetActivity(task.workspaceId, taskId, tx);
             await tx.task.delete({ where: { id: taskId } });
+            await forgetActivity(task.workspaceId, taskId, tx);
         });
 
         boardBus.publish(task.workspaceId, { taskId });
