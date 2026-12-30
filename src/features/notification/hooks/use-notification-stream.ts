@@ -100,12 +100,15 @@ export function useNotificationStream({
                     if (refreshOnNotification) refresh.schedule();
                 },
                 inbox: (data) => {
-                    const { unreadCount, ...snapshot } =
+                    const { unreadCount, unreadByWorkspace, ...snapshot } =
                         inboxFrameSchema.parse(data);
                     const { unknown, news } = compareWithStore();
                     const missed = snapshot.notifications.filter(unknown);
                     const toShow = missed.filter(news);
-                    reconcileFromServer(snapshot, unreadCount);
+                    reconcileFromServer(snapshot, {
+                        unreadCount,
+                        unreadByWorkspace,
+                    });
 
                     if (toShow.length > 0) onNotificationsRef.current?.(toShow);
                     if (missed.length > 0 && refreshOnNotification) {

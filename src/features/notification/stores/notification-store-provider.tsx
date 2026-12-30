@@ -36,6 +36,7 @@ export interface NotificationStoreProviderProps {
     userId: string | null;
     initialNotifications: NotificationPayload[];
     initialUnreadCount: number;
+    initialUnreadByWorkspace: Record<string, number>;
     /**
      * When the server read the inbox, and whether it held every row. With
      * these, a later server render also removes rows the server deleted;
@@ -56,6 +57,7 @@ export function NotificationStoreProvider({
     userId,
     initialNotifications,
     initialUnreadCount,
+    initialUnreadByWorkspace,
     inboxAsOf,
     inboxComplete = false,
     children,
@@ -65,6 +67,7 @@ export function NotificationStoreProvider({
             userId,
             notifications: initialNotifications,
             unreadCount: initialUnreadCount,
+            unreadByWorkspace: initialUnreadByWorkspace,
         }),
     );
     const seededRef = useRef(
@@ -84,6 +87,10 @@ export function NotificationStoreProvider({
         );
         if (signature === seededRef.current) return;
         seededRef.current = signature;
+        const unread = {
+            unreadCount: initialUnreadCount,
+            unreadByWorkspace: initialUnreadByWorkspace,
+        };
         if (inboxAsOf) {
             store.getState().reconcileFromServer(
                 {
@@ -91,17 +98,16 @@ export function NotificationStoreProvider({
                     asOf: inboxAsOf,
                     complete: inboxComplete,
                 },
-                initialUnreadCount,
+                unread,
             );
             return;
         }
-        store
-            .getState()
-            .mergeFromServer(initialNotifications, initialUnreadCount);
+        store.getState().mergeFromServer(initialNotifications, unread);
     }, [
         inboxAsOf,
         inboxComplete,
         initialNotifications,
+        initialUnreadByWorkspace,
         initialUnreadCount,
         store,
         userId,
