@@ -161,11 +161,11 @@ it("shows the newest messages, oldest first", async () => {
         { ...row, id: "new" },
         { ...row, id: "old" },
     ]);
-    const messages = await getWorkspaceMessages("w1", 2);
+    const messages = await getWorkspaceMessages("w1");
     expect(messages.map(({ id }) => id)).toEqual(["old", "new"]);
     expect(db.message.findMany.mock.calls[0][0]).toMatchObject({
         orderBy: { createdAt: "desc" },
-        take: 2,
+        take: 50,
     });
     expect(messages[0].author.name).toBe("Unnamed member 1234");
 });
@@ -225,6 +225,39 @@ describe("getPublicWorkspaces", () => {
             skip: 12,
             take: 6,
         });
+    });
+
+    it.each([4, 2_000_000_000, 1e20, Infinity])(
+        "shows the last page for page %p",
+        async (page) => {
+            expect(await getPublicWorkspaces({ page })).toMatchObject({
+                currentPage: 3,
+            });
+            expect(db.workspace.findMany.mock.calls[0][0].skip).toBe(12);
+        },
+    );
+
+    it.each([
+        ["_", "\\_"],
+        ["100%", "100\\%"],
+        ["a\\b", "a\\\\b"],
+        ["a\0b", "ab"],
+    ])("searches for %j literally", async (query, contains) => {
+        await getPublicWorkspaces({ query });
+        const where = {
+            visibility: "PUBLIC",
+            name: { contains, mode: "insensitive" },
+        };
+        expect(db.workspace.count).toHaveBeenCalledWith({ where });
+        expect(db.workspace.findMany.mock.calls[0][0]).toMatchObject({ where });
+    });
+
+    it("orders workspaces made at the same time by id", async () => {
+        await getPublicWorkspaces();
+        expect(db.workspace.findMany.mock.calls[0][0].orderBy).toEqual([
+            { createdAt: "desc" },
+            { id: "desc" },
+        ]);
     });
 
     it("counts what it searches", async () => {

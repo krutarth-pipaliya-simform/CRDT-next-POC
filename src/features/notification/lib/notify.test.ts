@@ -1,4 +1,7 @@
-import { notify } from "@/features/notification/lib/notify";
+import {
+    forgetNotifications,
+    notify,
+} from "@/features/notification/lib/notify";
 import { queuePush } from "@/features/push/lib/send-push";
 import { notificationBus } from "@/lib/notification-bus";
 import { reportError } from "@/lib/report-error";
@@ -116,6 +119,59 @@ describe("notify", () => {
         await notify({ ...BASE, recipientIds: ["u1", "u2"] });
 
         expect(queuePush).toHaveBeenCalledWith(rows);
+    });
+
+    it.each(["task", "document"] as const)(
+        "remembers which %s it is about, and locks it until it is written",
+        async (kind) => {
+            db.$queryRaw.mockResolvedValue([{}]);
+            const rows = [createdRow("u1")];
+            db.notification.createManyAndReturn.mockResolvedValue(rows);
+
+            await notify({
+                ...BASE,
+                recipientIds: ["u1"],
+                target: { kind, id: "x1" },
+            });
+
+            const [{ data }] =
+                db.notification.createManyAndReturn.mock.calls[0];
+            expect(data[0].targetId).toBe("x1");
+            const [sql, id] = db.$queryRaw.mock.calls[0];
+            expect(sql.join("?").toLowerCase()).toContain(`from "${kind}"`);
+            expect(sql.join("?")).toContain("FOR KEY SHARE");
+            expect(id).toBe("x1");
+            expect(queuePush).toHaveBeenCalledWith(rows);
+        },
+    );
+
+    it("tells nobody about a task that was deleted meanwhile", async () => {
+        db.$queryRaw.mockResolvedValue([]);
+        db.notification.createManyAndReturn.mockResolvedValue([
+            createdRow("gone-u1"),
+        ]);
+        const received = jest.fn();
+        const off = notificationBus.subscribe("gone-u1", received);
+
+        await notify({
+            ...BASE,
+            recipientIds: ["gone-u1"],
+            target: { kind: "task", id: "t1" },
+        });
+
+        expect(db.notification.deleteMany).toHaveBeenCalledWith({
+            where: { id: { in: ["n-gone-u1"] } },
+        });
+        expect(received).not.toHaveBeenCalled();
+        expect(jest.mocked(queuePush).mock.calls.flat(2)).toEqual([]);
+        off();
+    });
+
+    it("forgets what was said about one task in its workspace", async () => {
+        await forgetNotifications("w1", "t1");
+        expect(db.notification.deleteMany).toHaveBeenCalledWith({
+            where: { workspaceId: "w1", targetId: "t1" },
+        });
     });
 
     it("never fails the caller: errors are reported and swallowed", async () => {

@@ -12,6 +12,9 @@ import { useWorkspaceChat } from "@/features/chat/hooks/use-workspace-chat";
 jest.mock("@/features/chat/actions/send-message", () => ({
     sendMessageAction: jest.fn(),
 }));
+jest.mock("@/features/chat/actions/refresh-messages", () => ({
+    refreshMessagesAction: jest.fn(),
+}));
 jest.mock("@/features/chat/actions/mark-chat-read", () => ({
     markChatReadAction: jest.fn().mockResolvedValue({ success: false }),
 }));

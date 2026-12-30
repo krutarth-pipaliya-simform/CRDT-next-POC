@@ -5,9 +5,13 @@ import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
 import { markNotificationReadSchema } from "@/schemas/notification";
 
+import { queryUnread, toUnreadCounts } from "../lib/unread-counts";
+import type { UnreadCounts } from "../types";
+
+/** The code `failed` is a server problem; without it the call was refused. */
 export type MarkNotificationReadResult =
-    | { success: true; data: { unreadCount: number } }
-    | { success: false; error: string };
+    | { success: true; data: UnreadCounts }
+    | { success: false; error: string; code?: "failed" };
 
 export async function markNotificationReadAction(
     input: unknown,
@@ -44,13 +48,15 @@ export async function markNotificationReadAction(
             data: { readAt: new Date() },
         });
 
-        const unreadCount = await db.notification.count({
-            where: { recipientId, readAt: null },
-        });
+        const unread = toUnreadCounts(await queryUnread(recipientId));
 
-        return { success: true, data: { unreadCount } };
+        return { success: true, data: unread };
     } catch (error) {
         reportError("[notification] mark read failed", error);
-        return { success: false, error: "Failed to mark notification as read" };
+        return {
+            success: false,
+            error: "Failed to mark notification as read",
+            code: "failed",
+        };
     }
 }

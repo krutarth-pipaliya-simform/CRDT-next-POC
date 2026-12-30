@@ -64,6 +64,13 @@ export const syncTaskSchema = createTaskSchema.extend({
     userId: pageUserIdSchema,
 });
 
+/**
+ * Beyond this a float no longer holds the small gaps between cards. Real
+ * boards stay far inside it.
+ */
+const POSITION_LIMIT = 2 ** 40;
+const taskPositionSchema = z.number().min(-POSITION_LIMIT).max(POSITION_LIMIT);
+
 export const updateTaskSchema = z.object({
     userId: pageUserIdSchema,
     taskId: z.string().min(1, "Task ID is required"),
@@ -81,7 +88,7 @@ export const updateTaskSchema = z.object({
     priority: taskPrioritySchema.optional(),
     assigneeId: storableText().nullable().optional(),
     dueDate: dueDateSchema.nullable().optional(),
-    position: z.number().optional(),
+    position: taskPositionSchema.optional(),
     /**
      * The changed fields as the form first read them. A field someone else
      * changed since is refused instead of overwritten.
@@ -103,7 +110,10 @@ export const moveTaskSchema = z.object({
     userId: pageUserIdSchema,
     taskId: z.string().min(1, "Task ID is required"),
     status: taskStatusSchema,
-    position: z.number(),
+    /** Where the sender's board shows it; the neighbours below decide. */
+    position: taskPositionSchema,
+    aboveId: z.string().optional(),
+    belowId: z.string().optional(),
 });
 
 export const setTaskPrioritySchema = z.object({

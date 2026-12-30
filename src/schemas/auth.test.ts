@@ -89,6 +89,40 @@ describe("registerSchema", () => {
     });
 });
 
+describe("the 72 bytes of a password that bcrypt reads", () => {
+    const message = expect.stringContaining("Password is too long");
+    const set = (password: string) => [
+        registerSchema.safeParse({ name: "Ada", email: "a@b.co", password }),
+        resetPasswordSchema.safeParse({
+            token: "a".repeat(64),
+            password,
+            confirmPassword: password,
+        }),
+    ];
+
+    it.each(["x".repeat(72), "🔐".repeat(18)])("accepts %s", (password) => {
+        expect(set(password).every((result) => result.success)).toBe(true);
+    });
+
+    it.each(["x".repeat(73), "🔐".repeat(18) + "a"])(
+        "refuses %s for a new password",
+        (password) => {
+            for (const result of set(password)) {
+                expect(result.error?.issues[0]?.message).toEqual(message);
+            }
+        },
+    );
+
+    it("still signs in with a longer one from before the limit", () => {
+        expect(
+            loginSchema.safeParse({
+                email: "a@b.co",
+                password: "x".repeat(100),
+            }).success,
+        ).toBe(true);
+    });
+});
+
 describe("forgotPasswordSchema", () => {
     it("requires a valid email", () => {
         expect(forgotPasswordSchema.safeParse({ email: "x" }).success).toBe(

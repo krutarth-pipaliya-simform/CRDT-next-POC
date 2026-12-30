@@ -68,6 +68,35 @@ function claimClientId(
     return true;
 }
 
+const roomTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/**
+ * Frees `room` if it is empty `roomIdleMs` from now; every socket that closes
+ * starts the wait again. y-websocket itself frees rooms only when it stores
+ * them. Whether anyone is in is checked when the wait ends, in the same tick
+ * as the removal, and joining is synchronous too, so nobody can be left with
+ * a removed document. Clients keep their copy, and whoever comes back first
+ * fills the new room from it.
+ */
+function freeRoomWhenIdle(room: string): void {
+    clearTimeout(roomTimers.get(room));
+    const timer = setTimeout(() => {
+        roomTimers.delete(room);
+        const doc = (
+            docs as Map<
+                string,
+                { conns: Map<WebSocket, unknown>; destroy: () => void }
+            >
+        ).get(room);
+        if (!doc || doc.conns.size > 0) return;
+        docs.delete(room);
+        doc.destroy();
+    }, envConfig.roomIdleMs);
+    // Must not keep a stopping server alive.
+    timer.unref();
+    roomTimers.set(room, timer);
+}
+
 function rejectUpgrade(socket: Duplex, status: number, reason: string): void {
     // `end` flushes the response before closing; `destroy` could cut it off.
     // Destroyed after that, because a client that never closes its side would
@@ -79,12 +108,13 @@ function rejectUpgrade(socket: Duplex, status: number, reason: string): void {
 }
 
 /**
- * Drops every incoming message `accept` refuses before y-websocket sees it.
+ * Hands y-websocket what `accept` makes of each incoming message; null drops
+ * the message.
  * Must run before `setupWSConnection`, which registers the message listener.
  */
 function filterIncoming(
     conn: WebSocket,
-    accept: (message: Uint8Array) => boolean,
+    accept: (message: Uint8Array) => Uint8Array | null,
 ): void {
     const on = conn.on.bind(conn) as (
         event: string,
@@ -94,8 +124,8 @@ function filterIncoming(
     conn.on = ((event: string, listener: (...args: unknown[]) => void) => {
         if (event !== "message") return on(event, listener);
         return on(event, (data: unknown, ...rest: unknown[]) => {
-            if (!accept(new Uint8Array(data as ArrayBuffer))) return;
-            listener(data, ...rest);
+            const accepted = accept(new Uint8Array(data as ArrayBuffer));
+            if (accepted) listener(accepted, ...rest);
         });
     }) as WebSocket["on"];
 }
@@ -110,7 +140,7 @@ function filterIncoming(
  *
  * Read-only clients keep their reads (sync step 1) and awareness but lose
  * document changes (`isReadOnlyMessage`), and every connection may publish
- * only its own client's awareness (`createAwarenessGuard`).
+ * only its own client's awareness, well-formed (`createAwarenessGuard`).
  */
 export function joinRoom(
     conn: WebSocket,
@@ -145,25 +175,32 @@ export function joinRoom(
     };
 
     connectionUsers.set(conn, grant.userId);
-    const mayPublish = createAwarenessGuard(room, grant.userId, (clientId) =>
-        claimClientId(room, conn, clientId),
+    const checkAwareness = createAwarenessGuard(
+        room,
+        grant.userId,
+        (clientId) => claimClientId(room, conn, clientId),
     );
 
     filterIncoming(conn, (message) => {
-        if (expired) return false;
+        if (expired) return null;
 
         const token = readTicketMessage(message);
         if (token !== null) {
             renew(token);
-            return false;
+            return null;
         }
-        return (
-            grant.expiresAt > Date.now() &&
-            (!grant.readOnly || isReadOnlyMessage(message)) &&
-            mayPublish(message)
-        );
+        if (
+            grant.expiresAt <= Date.now() ||
+            (grant.readOnly && !isReadOnlyMessage(message))
+        ) {
+            return null;
+        }
+        return checkAwareness(message, grant.readOnly);
     });
-    conn.on("close", () => clearTimeout(timer));
+    conn.on("close", () => {
+        clearTimeout(timer);
+        freeRoomWhenIdle(room);
+    });
 
     setupWSConnection(conn, req, { docName: room, gc: true });
     closeAtExpiry();

@@ -168,8 +168,8 @@ export function filterTasks(
     tasks: TaskWithAssignee[],
     query: string,
 ): TaskWithAssignee[] {
-    if (!query.trim()) return tasks;
-    const needle = query.toLowerCase();
+    const needle = query.trim().toLowerCase();
+    if (!needle) return tasks;
     return tasks.filter(
         (t) =>
             t.title.toLowerCase().includes(needle) ||

@@ -116,6 +116,51 @@ test.describe("Workspace activity stream (FR-13)", () => {
         await actor.context().close();
     });
 
+    test("an open feed drops a deleted task's title when it reconnects", async ({
+        browser,
+    }) => {
+        const task = await db.task.create({
+            data: { title: `Deleted Task ${stamp}`, workspaceId },
+        });
+        const about = { workspaceId, targetId: task.id };
+        await db.activityEvent.create({
+            data: {
+                ...about,
+                kind: "TASK_CREATED",
+                actorId: adminId,
+                subject: task.title,
+            },
+        });
+        const page = await signIn(
+            browser,
+            `activity_watcher_${stamp}@example.com`,
+        );
+        await page.goto(`/${workspaceId}/activity`);
+        const feed = page.getByTestId("team-activity");
+        await expect(feed).toContainText("live", { timeout: 15000 });
+        await expect(feed).toContainText(task.title);
+
+        await db.$transaction([
+            db.task.delete({ where: { id: task.id } }),
+            db.activityEvent.deleteMany({ where: about }),
+        ]);
+
+        // A page in the background lets go of its stream after a while.
+        const setHidden = (hidden: boolean) =>
+            page.evaluate((value) => {
+                Object.defineProperty(document, "hidden", {
+                    configurable: true,
+                    value,
+                });
+                document.dispatchEvent(new Event("visibilitychange"));
+            }, hidden);
+        await setHidden(true);
+        await expect(feed).toContainText("connecting", { timeout: 15000 });
+        await setHidden(false);
+        await expect(feed).not.toContainText(task.title, { timeout: 15000 });
+        await page.context().close();
+    });
+
     test("the stream refuses someone who cannot open the workspace", async ({
         browser,
     }) => {

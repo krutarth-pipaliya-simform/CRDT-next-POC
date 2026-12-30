@@ -30,15 +30,27 @@ describe("freePosition", () => {
         });
 
     it("keeps a position nobody has", async () => {
-        mockDb.task.findFirst.mockResolvedValue(null);
-        expect(await drop()).toBe(10);
+        mockDb.task.findMany.mockResolvedValue([]);
+        expect(await drop()).toEqual({ position: 10 });
+        expect(mockDb.$executeRaw).not.toHaveBeenCalled();
     });
 
     it("goes between the card that has it and the next one", async () => {
-        mockDb.task.findFirst
-            .mockResolvedValueOnce({ id: "t2" })
-            .mockResolvedValueOnce({ position: 20 });
-        expect(await drop()).toBe(15);
+        mockDb.task.findMany.mockResolvedValue([
+            { id: "t3", position: 20 },
+            { id: "t2", position: 10 },
+        ]);
+        expect(await drop()).toEqual({ position: 15 });
+    });
+
+    it("moves the cards below down when there is no room", async () => {
+        mockDb.task.findMany.mockResolvedValue([
+            { id: "t2", position: 10 },
+            { id: "t3", position: 10 + 2 ** -40 },
+        ]);
+        expect(await drop()).toEqual({ position: 1034, shiftedIds: ["t3"] });
+        const [, ids, positions] = mockDb.$executeRaw.mock.calls[0];
+        expect([ids, positions]).toEqual([["t3"], [2058]]);
     });
 });
 

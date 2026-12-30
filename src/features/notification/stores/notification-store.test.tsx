@@ -34,6 +34,11 @@ const markAll = jest.mocked(markAllNotificationsReadAction);
 const n = (id: string, createdAt: string, extra = {}) =>
     makeNotificationPayload({ id, createdAt, ...extra });
 
+const unread = (w1: number) => ({
+    unreadCount: w1,
+    unreadByWorkspace: { w1 },
+});
+
 describe("mergeNotifications", () => {
     it("sorts newest first and lets incoming rows replace base rows", () => {
         const merged = mergeNotifications(
@@ -76,6 +81,7 @@ describe("createNotificationStore", () => {
             n("b", "2026-01-01T00:00:00Z", { workspaceId: "w2" }),
         ],
         unreadCount: 2,
+        unreadByWorkspace: { w1: 1, w2: 1 },
     });
 
     it("starts connecting, seeded and sorted", () => {
@@ -120,7 +126,7 @@ describe("createNotificationStore", () => {
             "stream",
         );
 
-        store.getState().mergeFromServer([], 9);
+        store.getState().mergeFromServer([], unread(9));
         expect(store.getState().unreadCount).toBe(9);
     });
 
@@ -134,7 +140,7 @@ describe("createNotificationStore", () => {
         it("optimistically marks read, decrements, then adopts the server total", async () => {
             markOne.mockResolvedValue({
                 success: true,
-                data: { unreadCount: 7 },
+                data: unread(7),
             });
             const store = createNotificationStore(seed());
 
@@ -159,7 +165,7 @@ describe("createNotificationStore", () => {
                 notifications: [
                     n("a", "2026-01-01T00:00:00Z", { readAt: "r" }),
                 ],
-                unreadCount: 0,
+                ...unread(0),
             });
             await store.getState().markRead("a");
             expect(markOne).not.toHaveBeenCalled();
@@ -171,7 +177,7 @@ describe("createNotificationStore", () => {
             const store = createNotificationStore({
                 userId: "u1",
                 notifications: [n("a", "2026-01-01T00:00:00Z")],
-                unreadCount: 0,
+                ...unread(0),
             });
             await store.getState().markRead("a");
             expect(store.getState().unreadCount).toBe(0);
@@ -182,7 +188,7 @@ describe("createNotificationStore", () => {
         it("clears everything and zeroes the total", async () => {
             markAll.mockResolvedValue({
                 success: true,
-                data: { unreadCount: 0 },
+                data: unread(0),
             });
             const store = createNotificationStore(seed());
 
@@ -198,7 +204,7 @@ describe("createNotificationStore", () => {
         it("clears one workspace and leaves the others unread", async () => {
             markAll.mockResolvedValue({
                 success: true,
-                data: { unreadCount: 1 },
+                data: unread(1),
             });
             const store = createNotificationStore(seed());
 
@@ -238,7 +244,7 @@ describe("a server list older than a read", () => {
         createNotificationStore({
             userId: "u1",
             notifications: stale.notifications,
-            unreadCount: 2,
+            ...unread(2),
         });
     const readRows = (store: ReturnType<typeof seeded>) =>
         store
@@ -249,24 +255,24 @@ describe("a server list older than a read", () => {
     it("does not turn it unread again, during or after the request", async () => {
         const store = seeded();
         markOne.mockImplementation(async () => {
-            store.getState().reconcileFromServer(stale, 2);
-            return { success: true, data: { unreadCount: 1 } };
+            store.getState().reconcileFromServer(stale, unread(2));
+            return { success: true, data: unread(1) };
         });
         await store.getState().markRead("a");
         expect(readRows(store)).toEqual(["a"]);
         expect(store.getState().unreadCount).toBe(1);
 
-        store.getState().reconcileFromServer(stale, 2);
-        store.getState().mergeFromServer(stale.notifications, 2);
+        store.getState().reconcileFromServer(stale, unread(2));
+        store.getState().mergeFromServer(stale.notifications, unread(2));
         expect(readRows(store)).toEqual(["a"]);
         expect(store.getState().unreadCount).toBe(1);
     });
 
     it("does not undo mark all read", async () => {
         const store = seeded();
-        markAll.mockResolvedValue({ success: true, data: { unreadCount: 0 } });
+        markAll.mockResolvedValue({ success: true, data: unread(0) });
         await store.getState().markAllRead();
-        store.getState().reconcileFromServer(stale, 2);
+        store.getState().reconcileFromServer(stale, unread(2));
         expect(readRows(store)).toEqual(["b", "a"]);
         expect(store.getState().unreadCount).toBe(0);
     });
@@ -275,9 +281,156 @@ describe("a server list older than a read", () => {
         const store = seeded();
         markOne.mockResolvedValue({ success: false, error: "no" });
         await store.getState().markRead("a");
-        store.getState().reconcileFromServer(stale, 2);
+        store.getState().reconcileFromServer(stale, unread(2));
         expect(readRows(store)).toEqual([]);
         expect(store.getState().unreadCount).toBe(2);
+    });
+});
+
+describe("a mark whose request fails", () => {
+    const rows = [
+        n("a", "2026-01-02T00:00:00Z"),
+        n("b", "2026-01-01T00:00:00Z", { workspaceId: "w2" }),
+    ];
+    // More is unread than the store holds.
+    const counts = { unreadCount: 7, unreadByWorkspace: { w1: 5, w2: 2 } };
+    const seeded = () =>
+        createNotificationStore({
+            userId: "u1",
+            notifications: rows,
+            ...counts,
+        });
+    type Store = ReturnType<typeof seeded>;
+    const shown = (store: Store) => {
+        const { notifications, unreadCount, unreadByWorkspace } =
+            store.getState();
+        return {
+            unreadIds: notifications.filter((x) => !x.readAt).map((x) => x.id),
+            unreadCount,
+            unreadByWorkspace,
+        };
+    };
+    const lost = (meanwhile: () => void) => async () => {
+        meanwhile();
+        throw new TypeError("Failed to fetch");
+    };
+    const marks: [string, (store: Store) => Promise<void>][] = [
+        ["one", (store) => store.getState().markRead("a")],
+        ["a workspace", (store) => store.getState().markAllRead("w1")],
+        ["everything", (store) => store.getState().markAllRead()],
+    ];
+    let warn: jest.SpyInstance;
+    beforeEach(() => {
+        warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    });
+    afterEach(() => warn.mockRestore());
+
+    const failWith = (meanwhile: () => void) => {
+        markOne.mockImplementation(lost(meanwhile));
+        markAll.mockImplementation(lost(meanwhile));
+    };
+
+    it.each(marks)("is undone: %s", async (_name, mark) => {
+        failWith(() => {});
+        const store = seeded();
+        const pending = mark(store);
+        expect(shown(store).unreadIds).not.toContain("a");
+        await expect(pending).resolves.toBeUndefined();
+        expect(shown(store)).toEqual({ unreadIds: ["a", "b"], ...counts });
+    });
+
+    it.each(marks)("keeps one that arrived since: %s", async (_name, mark) => {
+        const store = seeded();
+        failWith(() =>
+            store.getState().receive(n("new", "2026-01-03T00:00:00Z")),
+        );
+        await mark(store);
+        expect(shown(store)).toEqual({
+            unreadIds: ["new", "a", "b"],
+            unreadCount: 8,
+            unreadByWorkspace: { w1: 6, w2: 2 },
+        });
+    });
+
+    it.each(marks)("leaves a newer inbox alone: %s", async (_name, mark) => {
+        const store = seeded();
+        // The server had handled the mark of "a"; only its answer was lost.
+        const newer = { unreadCount: 5, unreadByWorkspace: { w1: 3, w2: 2 } };
+        failWith(() =>
+            store.getState().reconcileFromServer(
+                {
+                    notifications: [
+                        { ...rows[0], readAt: "2026-01-04T00:00:00Z" },
+                        rows[1],
+                    ],
+                    asOf: "2026-01-05T00:00:00Z",
+                    complete: false,
+                },
+                newer,
+            ),
+        );
+        await mark(store);
+        expect(shown(store)).toEqual({ unreadIds: ["b"], ...newer });
+    });
+
+    it.each(["first", "last"])(
+        "does not outlast mark all read when it fails %s",
+        async (when) => {
+            const store = seeded();
+            let failOne = () => {};
+            markOne.mockImplementation(
+                () =>
+                    new Promise((_resolve, reject) => {
+                        failOne = () =>
+                            reject(new TypeError("Failed to fetch"));
+                    }),
+            );
+            let answerAll = () => {};
+            markAll.mockImplementation(
+                () =>
+                    new Promise((resolve) => {
+                        answerAll = () =>
+                            resolve({ success: true, data: unread(1) });
+                    }),
+            );
+            const one = store.getState().markRead("a");
+            const all = store.getState().markAllRead();
+            store.getState().receive(n("new", "2026-01-03T00:00:00Z"));
+            if (when === "first") {
+                failOne();
+                await one;
+                answerAll();
+                await all;
+            } else {
+                answerAll();
+                await all;
+                failOne();
+                await one;
+            }
+            expect(shown(store)).toEqual({ unreadIds: ["new"], ...unread(1) });
+        },
+    );
+
+    it.each(marks)("is undone when the server failed: %s", async (_n, mark) => {
+        const answer = {
+            success: false,
+            error: "Failed",
+            code: "failed",
+        } as const;
+        markOne.mockResolvedValue(answer);
+        markAll.mockResolvedValue(answer);
+        const store = seeded();
+        await mark(store);
+        expect(shown(store)).toEqual({ unreadIds: ["a", "b"], ...counts });
+    });
+
+    it("can be tried again", async () => {
+        const store = seeded();
+        failWith(() => {});
+        await store.getState().markRead("a");
+        markOne.mockResolvedValue({ success: true, data: unread(4) });
+        await store.getState().markRead("a");
+        expect(shown(store)).toEqual({ unreadIds: ["b"], ...unread(4) });
     });
 });
 
@@ -306,6 +459,7 @@ describe("NotificationStoreProvider", () => {
                     userId="u1"
                     initialNotifications={initial}
                     initialUnreadCount={unread}
+                    initialUnreadByWorkspace={{ w1: unread }}
                 >
                     {children}
                 </NotificationStoreProvider>
@@ -336,6 +490,7 @@ describe("NotificationStoreProvider", () => {
                 userId="u1"
                 initialNotifications={items}
                 initialUnreadCount={unread}
+                initialUnreadByWorkspace={{ w1: unread }}
             >
                 <Probe />
             </NotificationStoreProvider>
@@ -368,6 +523,7 @@ describe("NotificationStoreProvider", () => {
                 userId={userId}
                 initialNotifications={[n(id, "2026-01-02T00:00:00Z")]}
                 initialUnreadCount={unread}
+                initialUnreadByWorkspace={{ w1: unread }}
                 inboxAsOf="2026-01-03T00:00:00Z"
                 inboxComplete
             >
@@ -395,6 +551,7 @@ describe("NotificationStoreProvider", () => {
                 userId={userId}
                 initialNotifications={[]}
                 initialUnreadCount={0}
+                initialUnreadByWorkspace={{ w1: 0 }}
             >
                 <Probe />
             </NotificationStoreProvider>
@@ -541,6 +698,7 @@ describe("NotificationStoreProvider reconciliation", () => {
                 userId="u1"
                 initialNotifications={first}
                 initialUnreadCount={2}
+                initialUnreadByWorkspace={{ w1: 2 }}
                 inboxAsOf="2026-01-10T00:00:00Z"
                 inboxComplete
             >
@@ -552,6 +710,7 @@ describe("NotificationStoreProvider reconciliation", () => {
                 userId="u1"
                 initialNotifications={[first[0]!]}
                 initialUnreadCount={1}
+                initialUnreadByWorkspace={{ w1: 1 }}
                 inboxAsOf="2026-01-10T00:01:00Z"
                 inboxComplete
             >

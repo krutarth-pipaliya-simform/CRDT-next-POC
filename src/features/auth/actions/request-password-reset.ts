@@ -3,7 +3,10 @@
 import { devOnlyLink } from "@/features/auth/lib/dev-link";
 import { sendPasswordResetEmail } from "@/features/auth/lib/email";
 import { findUserByEmail } from "@/features/auth/lib/find-user";
-import { createPasswordResetToken } from "@/features/auth/lib/password-reset-tokens";
+import {
+    createPasswordResetToken,
+    discardPasswordResetToken,
+} from "@/features/auth/lib/password-reset-tokens";
 import { reportError } from "@/lib/report-error";
 import { getAppUrl } from "@/lib/url";
 import { forgotPasswordSchema } from "@/schemas/auth";
@@ -51,7 +54,12 @@ export async function requestPasswordResetAction(
 
         const appUrl = await getAppUrl();
         const resetUrl = `${appUrl}/reset-password?token=${issued.token}`;
-        await sendPasswordResetEmail(user.email, resetUrl);
+        try {
+            await sendPasswordResetEmail(user.email, resetUrl);
+        } catch (error) {
+            await discardPasswordResetToken(issued.token);
+            throw error;
+        }
 
         return {
             success: true,

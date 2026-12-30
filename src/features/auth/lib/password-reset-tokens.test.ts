@@ -3,11 +3,13 @@ import crypto from "crypto";
 import {
     consumePasswordResetToken,
     createPasswordResetToken,
+    discardPasswordResetToken,
     getPasswordResetTokenStatus,
 } from "@/features/auth/lib/password-reset-tokens";
 import { db, resetDb } from "@/test/mock-db";
 
 jest.mock("@/lib/db", () => jest.requireActual("@/test/mock-db"));
+jest.mock("@/lib/report-error", () => ({ reportError: jest.fn() }));
 
 const sha256 = (value: string) =>
     crypto.createHash("sha256").update(value).digest("hex");
@@ -66,6 +68,20 @@ describe("createPasswordResetToken", () => {
 
         const result = await createPasswordResetToken("a@b.co");
         expect(result.status).toBe("created");
+    });
+});
+
+describe("discardPasswordResetToken", () => {
+    it("deletes only that token, not a newer one", async () => {
+        await discardPasswordResetToken("raw");
+        expect(db.verificationToken.deleteMany).toHaveBeenCalledWith({
+            where: { token: sha256("raw") },
+        });
+    });
+
+    it("never throws", async () => {
+        db.verificationToken.deleteMany.mockRejectedValue(new Error("down"));
+        await expect(discardPasswordResetToken("raw")).resolves.toBeUndefined();
     });
 });
 

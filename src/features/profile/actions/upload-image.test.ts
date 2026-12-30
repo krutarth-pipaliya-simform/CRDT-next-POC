@@ -28,6 +28,7 @@ beforeEach(() => {
     resetDb();
     jest.mocked(saveUpload).mockReset();
     signInAs("u1");
+    db.user.updateMany.mockResolvedValue({ count: 1 });
 });
 
 describe("uploadProfilePicture", () => {
@@ -37,7 +38,7 @@ describe("uploadProfilePicture", () => {
             code: "INVALID_CONTENT",
         });
         expect(saveUpload).not.toHaveBeenCalled();
-        expect(db.user.update).not.toHaveBeenCalled();
+        expect(db.user.updateMany).not.toHaveBeenCalled();
     });
 
     it("stores a JPEG that is named .png as a JPEG", async () => {
@@ -52,7 +53,7 @@ describe("uploadProfilePicture", () => {
             "/api/uploads/profiles/x.png",
         );
         await expect(upload(PNG)).resolves.toMatchObject({ success: true });
-        expect(db.user.update).toHaveBeenCalledTimes(1);
+        expect(db.user.updateMany).toHaveBeenCalledTimes(1);
         // A random UUID: the served address is the picture's only protection.
         expect(jest.mocked(saveUpload).mock.calls[0]?.[0][1]).toMatch(
             /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}\.png$/,
