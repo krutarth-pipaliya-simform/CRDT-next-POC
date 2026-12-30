@@ -7,7 +7,10 @@ import {
 import { createDocumentAction } from "@/features/document/actions/create-document";
 import { deleteDocumentAction } from "@/features/document/actions/delete-document";
 import { updateDocumentAction } from "@/features/document/actions/update-document";
-import { notify } from "@/features/notification/lib/notify";
+import {
+    forgetNotifications,
+    notify,
+} from "@/features/notification/lib/notify";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { signInAs, signOutSession } from "@/test/mock-auth";
 import { db, resetDb } from "@/test/mock-db";
@@ -25,7 +28,10 @@ jest.mock("@/features/activity/lib/record-activity", () => ({
     recordActivity: jest.fn(),
     forgetActivity: jest.fn(),
 }));
-jest.mock("@/features/notification/lib/notify", () => ({ notify: jest.fn() }));
+jest.mock("@/features/notification/lib/notify", () => ({
+    notify: jest.fn(),
+    forgetNotifications: jest.fn(),
+}));
 
 beforeEach(() => {
     resetDb();
@@ -50,6 +56,7 @@ function expectNothingWritten() {
         notify,
         recordActivity,
         forgetActivity,
+        forgetNotifications,
         revalidatePath,
     ]) {
         expect(write).not.toHaveBeenCalled();
@@ -153,11 +160,13 @@ it("only touches a document of the workspace the role was checked in", async () 
     });
     expect(revalidatePath).toHaveBeenCalledWith("/w1/documents/d1");
     expect(db.document.delete).toHaveBeenCalledWith({ where });
-    expect(forgetActivity).toHaveBeenCalledWith("w1", "d1");
-    // In this order, or an event being recorded right now would stay.
-    expect(db.document.delete.mock.invocationCallOrder[0]).toBeLessThan(
-        jest.mocked(forgetActivity).mock.invocationCallOrder[0],
-    );
+    for (const forget of [forgetActivity, forgetNotifications]) {
+        expect(forget).toHaveBeenCalledWith("w1", "d1");
+        // In this order, or a row being written right now would stay.
+        expect(db.document.delete.mock.invocationCallOrder[0]).toBeLessThan(
+            jest.mocked(forget).mock.invocationCallOrder[0],
+        );
+    }
 });
 
 it("does not rename a document that is gone", async () => {

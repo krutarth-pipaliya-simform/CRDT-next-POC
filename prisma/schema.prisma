@@ -293,6 +293,8 @@ model Notification {
   workspaceId String
   recipientId String
   actorId     String?
+  /// The task or document id, so deleting it can delete its notifications.
+  targetId    String?
   readAt      DateTime?
   createdAt   DateTime         @default(now())
 
@@ -303,6 +305,7 @@ model Notification {
   @@index([recipientId, readAt])
   @@index([recipientId, createdAt])
   @@index([workspaceId, recipientId, createdAt])
+  @@index([workspaceId, targetId])
 }
 
 /// One browser that receives system notifications (Web Push, FR-22). The

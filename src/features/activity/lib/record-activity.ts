@@ -2,6 +2,7 @@ import type { ActivityKind, Prisma } from "@prisma/client";
 
 import { activityBus } from "@/lib/activity-bus";
 import { db } from "@/lib/db";
+import { lockTarget, type EventTarget } from "@/lib/lock-target";
 import { reportError } from "@/lib/report-error";
 
 import { ACTIVITY_SELECT, toActivityPayload } from "./serialize";
@@ -19,24 +20,13 @@ export interface RecordActivityInput {
     targetId?: string | null;
 }
 
-/**
- * Whether the event's task or document is still there. Locks its row, so a
- * delete waits until the event is committed and then removes it too.
- */
-async function targetExists(
-    tx: Prisma.TransactionClient,
-    { kind, targetId }: RecordActivityInput,
-): Promise<boolean> {
-    if (!targetId) return true;
-    const rows =
-        kind === "DOCUMENT_CREATED"
-            ? await tx.$queryRaw<
-                  unknown[]
-              >`SELECT 1 FROM "Document" WHERE "id" = ${targetId} FOR KEY SHARE`
-            : await tx.$queryRaw<
-                  unknown[]
-              >`SELECT 1 FROM "Task" WHERE "id" = ${targetId} FOR KEY SHARE`;
-    return rows.length > 0;
+/** The event's task or document, if it is about one. */
+function targetOf({ kind, targetId }: RecordActivityInput): EventTarget | null {
+    if (!targetId) return null;
+    return {
+        kind: kind === "DOCUMENT_CREATED" ? "document" : "task",
+        id: targetId,
+    };
 }
 
 /**
@@ -51,8 +41,7 @@ export async function recordActivity(
 ): Promise<void> {
     try {
         const event = await db.$transaction(async (tx) => {
-            // Before the target's lock: this locks the workspace, and deleting
-            // a workspace takes the two in the same order.
+            // Before the target's lock, see `lockTarget`.
             const row = await tx.activityEvent.create({
                 data: {
                     workspaceId: input.workspaceId,
@@ -65,7 +54,8 @@ export async function recordActivity(
                 },
                 select: ACTIVITY_SELECT,
             });
-            if (await targetExists(tx, input)) return row;
+            const target = targetOf(input);
+            if (!target || (await lockTarget(tx, target))) return row;
             await tx.activityEvent.delete({ where: { id: row.id } });
             return null;
         });
@@ -81,7 +71,7 @@ export async function recordActivity(
 /**
  * The query that deletes every event about a task or document. Run it in the
  * same transaction as the delete and after it, so that an event being recorded
- * meanwhile is seen (see `targetExists`) and a deleted title never outlives
+ * meanwhile is seen (see `lockTarget`) and a deleted title never outlives
  * its subject in the feed: pass `client` inside an interactive transaction.
  */
 export function forgetActivity(

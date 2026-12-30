@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 import { forgetActivity } from "@/features/activity/lib/record-activity";
+import { forgetNotifications } from "@/features/notification/lib/notify";
 import { createTaskAction } from "@/features/task/actions/create-task";
 import { deleteTaskAction } from "@/features/task/actions/delete-task";
 import { moveTaskAction } from "@/features/task/actions/move-task";
@@ -25,7 +26,10 @@ jest.mock("@/features/activity/lib/record-activity", () => ({
     recordActivity: jest.fn(),
     forgetActivity: jest.fn(),
 }));
-jest.mock("@/features/notification/lib/notify", () => ({ notify: jest.fn() }));
+jest.mock("@/features/notification/lib/notify", () => ({
+    notify: jest.fn(),
+    forgetNotifications: jest.fn(),
+}));
 
 const published = jest.fn();
 let stop = () => {};
@@ -190,7 +194,7 @@ it.each([
     },
 );
 
-it("deletes the task and its activity in the locked transaction", async () => {
+it("deletes the task, its activity and its notifications in the locked transaction", async () => {
     // Its own client, so a query outside the transaction is seen.
     const tx = { $executeRaw: jest.fn(), task: { delete: jest.fn() } };
     db.$transaction.mockImplementation((run) => run(tx));
@@ -200,11 +204,13 @@ it("deletes the task and its activity in the locked transaction", async () => {
     expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
     expect(tx.task.delete).toHaveBeenCalledWith({ where: { id: "t1" } });
     expect(db.task.delete).not.toHaveBeenCalled();
-    expect(jest.mocked(forgetActivity).mock.calls).toEqual([["w1", "t1", tx]]);
-    // In this order, or an event being recorded right now would stay.
-    expect(tx.task.delete.mock.invocationCallOrder[0]).toBeLessThan(
-        jest.mocked(forgetActivity).mock.invocationCallOrder[0],
-    );
+    for (const forget of [forgetActivity, forgetNotifications]) {
+        expect(jest.mocked(forget).mock.calls).toEqual([["w1", "t1", tx]]);
+        // In this order, or a row being written right now would stay.
+        expect(tx.task.delete.mock.invocationCallOrder[0]).toBeLessThan(
+            jest.mocked(forget).mock.invocationCallOrder[0],
+        );
+    }
 });
 
 describe("updateTaskAction with a base", () => {

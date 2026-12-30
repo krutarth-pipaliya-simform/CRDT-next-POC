@@ -83,6 +83,7 @@ async function announceCreatedTask(
             workspaceId,
             actorId,
             recipientIds: [task.assignee.userId],
+            target: { kind: "task", id: task.id },
         });
     }
 
