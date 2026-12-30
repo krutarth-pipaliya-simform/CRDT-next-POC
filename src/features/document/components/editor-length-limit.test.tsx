@@ -14,6 +14,9 @@ jest.mock("../hooks/use-document-collab", () => ({
 jest.mock("../actions/upload-document-image", () => ({
     uploadDocumentImageAction: jest.fn(),
 }));
+jest.mock("../actions/discard-document-image", () => ({
+    discardDocumentImageAction: jest.fn(),
+}));
 
 const LIMIT = 100_000;
 

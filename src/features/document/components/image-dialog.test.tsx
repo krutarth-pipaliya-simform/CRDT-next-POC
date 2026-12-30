@@ -9,14 +9,23 @@ import {
     waitFor,
 } from "@testing-library/react";
 
+import { discardDocumentImageAction } from "@/features/document/actions/discard-document-image";
 import { uploadDocumentImageAction } from "@/features/document/actions/upload-document-image";
 import { ImageDialog } from "@/features/document/components/image-dialog";
 
 jest.mock("@/features/document/actions/upload-document-image", () => ({
     uploadDocumentImageAction: jest.fn(),
 }));
+jest.mock("@/features/document/actions/discard-document-image", () => ({
+    discardDocumentImageAction: jest.fn(),
+}));
 
 const upload = jest.mocked(uploadDocumentImageAction);
+const discard = jest.mocked(discardDocumentImageAction);
+
+beforeEach(() => {
+    discard.mockResolvedValue({ success: true });
+});
 
 beforeAll(() => {
     // jsdom has no modal dialogs
@@ -29,9 +38,9 @@ beforeAll(() => {
 });
 
 function open() {
-    const onInsert = jest.fn();
+    const onInsert = jest.fn(() => true);
     const onClose = jest.fn();
-    const { container } = render(
+    const { container, unmount } = render(
         <ImageDialog
             open
             onClose={onClose}
@@ -40,7 +49,7 @@ function open() {
             userId="u1"
         />,
     );
-    return { onInsert, onClose, container };
+    return { onInsert, onClose, container, unmount };
 }
 
 const submit = () =>
@@ -80,7 +89,7 @@ it("inserts nothing when the upload cannot reach the server", async () => {
 it("inserts the stored file's address", async () => {
     upload.mockResolvedValue({
         success: true,
-        data: { url: "/api/uploads/documents/a.png" },
+        data: { url: "/api/uploads/documents/a.png", receipt: "r" },
     });
     const { onInsert, container } = open();
     await pickFile(container);
@@ -92,6 +101,27 @@ it("inserts the stored file's address", async () => {
         }),
     );
     expect(upload.mock.lastCall?.[0].get("userId")).toBe("u1");
+    expect(discard).not.toHaveBeenCalled();
+});
+
+it("takes the file back when the page is left during its upload", async () => {
+    let finish = () => {};
+    upload.mockReturnValue(
+        new Promise((resolve) => {
+            finish = () =>
+                resolve({
+                    success: true,
+                    data: { url: "/a.png", receipt: "r" },
+                });
+        }),
+    );
+    const { container, onInsert, unmount } = open();
+    await pickFile(container);
+    submit();
+    unmount();
+    await act(async () => finish());
+    expect(onInsert).not.toHaveBeenCalled();
+    expect(discard).toHaveBeenCalledWith({ url: "/a.png", receipt: "r" });
 });
 
 it("refuses an image address that is not one", () => {
@@ -123,7 +153,7 @@ describe("closing the dialog during an upload", () => {
                 fail = reject;
             }),
         );
-        const onInsert = jest.fn();
+        const onInsert = jest.fn(() => true);
         const onClose = jest.fn();
         const dialog = (isOpen: boolean) => (
             <ImageDialog
@@ -157,14 +187,31 @@ describe("closing the dialog during an upload", () => {
 
     const stored: UploadResult = {
         success: true,
-        data: { url: "/api/uploads/documents/a.png" },
+        data: { url: "/api/uploads/documents/a.png", receipt: "r" },
     };
 
-    it("inserts nothing", async () => {
+    it("inserts nothing and takes the stored file back", async () => {
         const { finish, onInsert, onClose } = await closeWhileUploading();
         await finish(stored);
         expect(onInsert).not.toHaveBeenCalled();
         expect(onClose).not.toHaveBeenCalled();
+        expect(discard.mock.calls).toEqual([
+            [{ url: "/api/uploads/documents/a.png", receipt: "r" }],
+        ]);
+    });
+
+    it("has nothing to take back when the server refused the file", async () => {
+        const { finish } = await closeWhileUploading();
+        await finish({ success: false, error: "Not really a PNG." });
+        expect(discard).not.toHaveBeenCalled();
+    });
+
+    it("stays quiet when taking the file back fails", async () => {
+        discard.mockRejectedValue(new TypeError("Failed to fetch"));
+        const { finish, reopen } = await closeWhileUploading();
+        reopen();
+        await finish(stored);
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
 
     it("leaves a reopened dialog alone when the upload succeeds", async () => {
@@ -233,7 +280,11 @@ it("inserts nothing when the image is removed during its upload", async () => {
     let finish = () => {};
     upload.mockReturnValue(
         new Promise((resolve) => {
-            finish = () => resolve({ success: true, data: { url: "/a.png" } });
+            finish = () =>
+                resolve({
+                    success: true,
+                    data: { url: "/a.png", receipt: "r" },
+                });
         }),
     );
     const { container, onInsert, onClose } = open();

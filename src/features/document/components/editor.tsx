@@ -429,13 +429,13 @@ export function CollaborativeEditor({
                 onInsert={(data) => {
                     // Ask the editor, not this render: the page may have
                     // become read-only while the image was uploading.
-                    if (editor?.isEditable) {
-                        editor
-                            .chain()
-                            .focus()
-                            .setImage({ src: data.src, alt: data.alt })
-                            .run();
-                    }
+                    if (!editor?.isEditable) return false;
+                    editor
+                        .chain()
+                        .focus()
+                        .setImage({ src: data.src, alt: data.alt })
+                        .run();
+                    return true;
                 }}
             />
         </div>
