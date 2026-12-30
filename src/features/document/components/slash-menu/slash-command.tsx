@@ -206,6 +206,21 @@ export const getSuggestionItems = ({
     );
 };
 
+/**
+ * False in a code block or inline code, where "/" is part of the code. Reads
+ * the state it is given: `editor.state` is still the one before the change.
+ */
+const isOutsideCode: NonNullable<SuggestionOptions<CommandItem>["allow"]> = ({
+    state,
+    range,
+}) => {
+    let isCode = Boolean(state.doc.resolve(range.from).parent.type.spec.code);
+    state.doc.nodesBetween(range.from, range.to, (node) => {
+        if (node.marks.some((mark) => mark.type.spec.code)) isCode = true;
+    });
+    return !isCode;
+};
+
 export const createSlashCommandExtension = (onOpenImageDialog?: () => void) => {
     return Extension.create({
         name: "slashCommand",
@@ -234,6 +249,7 @@ export const createSlashCommandExtension = (onOpenImageDialog?: () => void) => {
                 Suggestion<CommandItem>({
                     editor: this.editor,
                     ...this.options.suggestion,
+                    allow: isOutsideCode,
                     items: ({ query }) =>
                         getSuggestionItems({ query, onOpenImageDialog }),
                     render: createSlashMenuRenderer,

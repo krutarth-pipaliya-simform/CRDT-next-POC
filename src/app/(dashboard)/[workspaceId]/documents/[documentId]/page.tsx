@@ -6,6 +6,7 @@ import { getCollabTicketAction } from "@/features/collab/actions/get-collab-tick
 import { CollaborativeEditor } from "@/features/document/components/editor-wrapper";
 import { getDocument } from "@/features/document/queries/get-document";
 import { verifyWorkspaceRole } from "@/features/workspace/lib/rbac";
+import { personLabel } from "@/lib/person-label";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -46,7 +47,10 @@ export default async function DocumentEditorPage({
                 canEdit={role !== "GUEST"}
                 currentUser={{
                     id: session.user.id,
-                    name: me?.name || "Anonymous Collaborator",
+                    name: personLabel({
+                        id: session.user.id,
+                        name: me?.name,
+                    }),
                     image: me?.image,
                 }}
             />

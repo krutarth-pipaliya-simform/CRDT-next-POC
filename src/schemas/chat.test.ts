@@ -9,6 +9,7 @@ import {
     getMessagesSchema,
     isChatImageType,
     markChatReadSchema,
+    refreshMessagesSchema,
     MESSAGE_MAX_LENGTH,
     sendMessageSchema,
 } from "@/schemas/chat";
@@ -94,6 +95,21 @@ describe("sendMessageSchema", () => {
         expect(sendMessageSchema.parse({ ...ids }).body).toBe("");
     });
 
+    it("counts and keeps a line break as one character", () => {
+        const typed = "a\n".repeat(MESSAGE_MAX_LENGTH / 2 - 1) + "ab";
+        const sent = typed.replaceAll("\n", "\r\n");
+
+        expect(sendMessageSchema.parse({ ...ids, body: sent }).body).toBe(
+            typed,
+        );
+        expect(
+            sendMessageSchema.safeParse({ ...ids, body: `${sent}c` }).success,
+        ).toBe(false);
+        expect(sendMessageSchema.parse({ ...ids, body: "a\rb" }).body).toBe(
+            "a\nb",
+        );
+    });
+
     it("caps the body length", () => {
         expect(
             sendMessageSchema.safeParse({
@@ -165,6 +181,32 @@ describe("CRDT payload schemas", () => {
                     attachment: { url, name: "a", type: "image/png", size: 1 },
                 }).success,
             ).toBe(false);
+        }
+    });
+
+    it.each([
+        "2020-01-01T00:00Z",
+        "2020-01-01T00:00:00Z",
+        "0000-01-01T00:00:00.000Z",
+        "9999-01-01T00:00:00.000Z",
+    ])("rejects %s, which the server never writes", (time) => {
+        expect(
+            chatBroadcastSchema.safeParse({ ...base, createdAt: time }).success,
+        ).toBe(false);
+        expect(
+            refreshMessagesSchema.safeParse({
+                workspaceId: "w",
+                userId: "u",
+                since: time,
+            }).success,
+        ).toBe(false);
+    });
+
+    it("rejects ids that no message has", () => {
+        for (const id of ["a\0b", "x".repeat(65)]) {
+            expect(chatBroadcastSchema.safeParse({ ...base, id }).success).toBe(
+                false,
+            );
         }
     });
 

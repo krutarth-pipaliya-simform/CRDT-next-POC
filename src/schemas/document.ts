@@ -53,6 +53,15 @@ export const saveDocumentStateSchema = z.object({
         ),
 });
 
+export const missingDocumentUpdateSchema = z.object({
+    id: z.string().min(1, "Document ID is required"),
+    workspaceId: z.string().min(1, "Workspace ID is required"),
+    /** Who opened the page; refused when someone else is logged in by now. */
+    userId: pageUserIdSchema,
+    /** What the page has: one short entry per editing session, never text. */
+    stateVectorBase64: z.string().min(1).max(1_000_000),
+});
+
 export type CreateDocumentInput = z.infer<typeof createDocumentSchema>;
 export type UpdateDocumentInput = z.infer<typeof updateDocumentSchema>;
 export type DeleteDocumentInput = z.infer<typeof deleteDocumentSchema>;

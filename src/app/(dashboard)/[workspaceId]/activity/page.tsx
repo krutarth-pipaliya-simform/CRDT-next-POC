@@ -28,6 +28,7 @@ export default async function ActivityPage({ params }: ActivityPageProps) {
         notFound();
     }
 
+    const asOf = new Date().toISOString();
     const [events, activity] = await Promise.all([
         getActivityEvents(workspaceId),
         getWorkspaceActivity(workspaceId, ACTIVITY_FEED_LIMIT),
@@ -52,6 +53,7 @@ export default async function ActivityPage({ params }: ActivityPageProps) {
                     <TeamActivityFeed
                         workspaceId={workspaceId}
                         initialEvents={events}
+                        asOf={asOf}
                     />
                 </div>
 

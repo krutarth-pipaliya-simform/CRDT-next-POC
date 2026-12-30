@@ -11,12 +11,19 @@ beforeEach(() => {
     resetDb();
 });
 
+/** The parameters and SQL of the one query that locks the target. */
+function lockQuery() {
+    const [sql, ...values] = db.$queryRaw.mock.calls[0];
+    return { sql: sql.join("?"), values };
+}
+
 describe("recordActivity", () => {
     it("stores the event and publishes it to the workspace's stream", async () => {
         const received: unknown[] = [];
         const unsubscribe = activityBus.subscribe("w1", (payload) =>
             received.push(payload),
         );
+        db.$queryRaw.mockResolvedValue([{}]);
         db.activityEvent.create.mockResolvedValue({
             id: "e1",
             kind: "DOCUMENT_CREATED",
@@ -57,6 +64,27 @@ describe("recordActivity", () => {
                 createdAt: "2026-01-01T00:00:00.000Z",
             }),
         ]);
+    });
+
+    it.each([
+        ["TASK_CREATED" as const, '"Task"'],
+        ["DOCUMENT_CREATED" as const, '"Document"'],
+    ])("keeps no %s whose target is gone", async (kind, table) => {
+        const listener = jest.fn();
+        const unsubscribe = activityBus.subscribe("w1", listener);
+        db.activityEvent.create.mockResolvedValue({ id: "e1" });
+        db.$queryRaw.mockResolvedValue([]);
+        await recordActivity({ workspaceId: "w1", kind, targetId: "t1" });
+        unsubscribe();
+
+        expect(lockQuery().sql).toContain(`FROM ${table}`);
+        expect(lockQuery().sql).toContain("FOR KEY SHARE");
+        expect(lockQuery().values).toEqual(["t1"]);
+        expect(db.activityEvent.delete).toHaveBeenCalledWith({
+            where: { id: "e1" },
+        });
+        expect(listener).not.toHaveBeenCalled();
+        expect(reportError).not.toHaveBeenCalled();
     });
 
     it("reports and swallows a failure", async () => {

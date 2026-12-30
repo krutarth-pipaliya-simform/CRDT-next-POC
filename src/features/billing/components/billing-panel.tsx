@@ -13,7 +13,6 @@ import {
     type SettleActionOptions,
 } from "@/features/pwa/lib/action-failure";
 import { cn } from "@/lib/cn";
-import { formatCalendarDate } from "@/lib/format-time";
 import type {
     PaidPlanValue,
     SubscriptionPlanValue,
@@ -24,6 +23,7 @@ import { changeSubscriptionPlanAction } from "../actions/change-subscription-pla
 import { createCheckoutSessionAction } from "../actions/create-checkout-session";
 import { createPortalSessionAction } from "../actions/create-portal-session";
 import { setCancelAtPeriodEndAction } from "../actions/set-cancel-at-period-end";
+import { formatBillingDate } from "../lib/format-billing-date";
 import { outstandingPayment } from "../lib/outstanding-payment";
 import { PLANS, PLAN_ORDER, isUpgrade } from "../lib/plans";
 import type { WorkspaceSubscription } from "../types";
@@ -137,7 +137,7 @@ export function BillingPanel({
         checkoutOutcome === "success"
             ? describeCheckout(subscription, checkoutPlan)
             : null;
-    const renewsOn = formatCalendarDate(subscription.currentPeriodEnd);
+    const renewsOn = formatBillingDate(subscription.currentPeriodEnd);
     const longerRanges = PLANS.PRO.analyticsRanges
         .filter((range) => !PLANS.FREE.analyticsRanges.includes(range))
         .map((range) => range.replace("d", ""))

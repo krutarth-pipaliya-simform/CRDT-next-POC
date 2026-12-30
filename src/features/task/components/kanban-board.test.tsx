@@ -106,6 +106,8 @@ describe("moving a card", () => {
             userId: "u1",
             status: "DONE",
             position: expect.any(Number),
+            aboveId: undefined,
+            belowId: undefined,
         });
         await act(async () =>
             answer({ success: true, data: { ...A, status: "DONE" } }),
@@ -126,6 +128,21 @@ describe("moving a card", () => {
             .calls[0] as [{ status: string; position: number }];
         expect(status).toBe("TODO");
         expect(position).toBeGreaterThan(B.position);
+    });
+
+    it("names its neighbours and shows the cards that made room", async () => {
+        const D = makeTask({ id: "d", title: "Delta", position: 2048.5 });
+        jest.mocked(moveTaskAction).mockResolvedValue({
+            success: true,
+            data: { ...A, position: 3072 },
+            shifted: [{ ...D, position: 4096 }],
+        });
+        render(board({ tasks: [A, B, D] }));
+        await drag("a", "b");
+        expect(moveTaskAction).toHaveBeenCalledWith(
+            expect.objectContaining({ aboveId: "b", belowId: "d" }),
+        );
+        expect(cards("TODO")).toEqual(["Beta", "Alpha", "Delta"]);
     });
 
     it("puts it back and says why when the server refuses", async () => {
@@ -211,6 +228,27 @@ it("filters the cards, and clears the filter", async () => {
     await userEvent.click(screen.getByLabelText("Clear search query"));
     expect(cards("TODO")).toEqual(["Alpha", "Beta"]);
     expect(screen.queryByText("No task matches your search")).toBeNull();
+});
+
+it("ignores spaces around the search and leaves them in the field", async () => {
+    render(board());
+    const field = screen.getByLabelText("Filter tasks");
+    await userEvent.type(field, "beta ");
+    expect(cards("TODO")).toEqual(["Beta"]);
+    expect(field).toHaveValue("beta ");
+});
+
+it("treats a search of only spaces as no search", async () => {
+    jest.mocked(moveTaskAction).mockResolvedValue({
+        success: true,
+        data: { ...A, status: "DONE" },
+    });
+    render(board());
+    await userEvent.type(screen.getByLabelText("Filter tasks"), "  ");
+    expect(cards("TODO")).toEqual(["Alpha", "Beta"]);
+    expect(screen.queryByText("No task matches your search")).toBeNull();
+    await drag("a", "DONE");
+    expect(cards("DONE")).toEqual(["Alpha"]);
 });
 
 it("opens the form for the column whose button was pressed", async () => {

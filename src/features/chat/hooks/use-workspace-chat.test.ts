@@ -12,6 +12,9 @@ import { useWorkspaceChat } from "@/features/chat/hooks/use-workspace-chat";
 jest.mock("@/features/chat/actions/send-message", () => ({
     sendMessageAction: jest.fn(),
 }));
+jest.mock("@/features/chat/actions/refresh-messages", () => ({
+    refreshMessagesAction: jest.fn(),
+}));
 jest.mock("@/features/chat/actions/mark-chat-read", () => ({
     markChatReadAction: jest.fn().mockResolvedValue({ success: false }),
 }));
@@ -183,4 +186,29 @@ describe("useWorkspaceChat unsent messages", () => {
         expect(send).toHaveBeenCalledTimes(2);
         expect(result.current.messages.map((m) => m.body)).toEqual(["one"]);
     });
+});
+
+it("leaves no timer behind when the page is left", () => {
+    const before = jest.getTimerCount();
+    const { unmount } = renderHook(() =>
+        useWorkspaceChat({
+            workspaceId: "w1",
+            initialMessages,
+            initialReadReceipts,
+            currentUser,
+            canPost: true,
+            isViewingLatest: false,
+            collabTicket: {
+                token: "t",
+                userId: "u1",
+                lifetimeMs: 100_000,
+                readOnly: false,
+            },
+        }),
+    );
+    expect(jest.getTimerCount()).toBeGreaterThan(before);
+    unmount();
+    // A closed socket's reconnect timer runs once and finds nothing to do
+    jest.advanceTimersByTime(60_000);
+    expect(jest.getTimerCount()).toBe(before);
 });

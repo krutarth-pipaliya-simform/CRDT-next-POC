@@ -92,16 +92,41 @@ function createSubscription(customer, price, metadata) {
     return subscription;
 }
 
-function addInvoice(customer, amount) {
+/** One line of a plan switched mid-period: a credit or a charge for the rest. */
+const prorationLine = (subscription, amount, period) => ({
+    id: newId("il"),
+    object: "line_item",
+    amount,
+    currency: "usd",
+    period,
+    parent: {
+        type: "invoice_item_details",
+        invoice_item_details: {
+            invoice_item: newId("ii"),
+            proration: true,
+            proration_details: null,
+            subscription,
+        },
+        subscription_item_details: null,
+    },
+});
+
+/**
+ * As in Stripe, `period_start` and `period_end` say when items were collected
+ * for the invoice; the time it charges for is on its lines.
+ */
+function addInvoice(customer, amount, lines) {
     const created = now();
+    const id = newId("in");
     invoices.push({
-        id: newId("in"),
+        id,
         object: "invoice",
         number: `FIX-${String(invoices.length + 1).padStart(4, "0")}`,
         customer,
         created,
         period_start: created,
-        period_end: created + MONTH,
+        period_end: created,
+        lines: list(`/v1/invoices/${id}/lines`, lines),
         amount_due: amount,
         amount_paid: amount,
         currency: "usd",
@@ -163,7 +188,11 @@ function updateSubscription(id, params) {
         }
         item.price.id = params["items[0][price]"];
         if (params.proration_behavior === "always_invoice") {
-            addInvoice(subscription.customer, 3700);
+            const rest = { start: now(), end: item.current_period_end };
+            addInvoice(subscription.customer, 3700, [
+                prorationLine(id, 4900, rest),
+                prorationLine(id, -1200, rest),
+            ]);
         }
     }
     if ("cancel_at" in params && "cancel_at_period_end" in params) {
@@ -271,6 +300,9 @@ function handleApi(method, path, params) {
             session.url = null;
             return session;
         }
+    }
+    if (route === "GET invoices" && second === "lines") {
+        return invoices.find((invoice) => invoice.id === first).lines;
     }
     if (route === "GET invoices") {
         return listFor(path, [...invoices], params);

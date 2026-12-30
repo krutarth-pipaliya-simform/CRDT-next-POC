@@ -12,6 +12,7 @@ import {
 import { ArrowRight, FileText, Paperclip, X } from "lucide-react";
 
 import { cn } from "@/lib/cn";
+import { isComposing } from "@/lib/is-composing";
 import {
     CHAT_ATTACHMENT_ACCEPT,
     chatAttachmentSchema,
@@ -19,6 +20,7 @@ import {
 } from "@/schemas/chat";
 
 import { formatFileSize } from "../lib/format-file-size";
+import { hasPastedText } from "../lib/has-pasted-text";
 
 export interface MessageComposerProps {
     onSend: (body: string, file: File | null) => void;
@@ -41,8 +43,8 @@ function hasFiles(event: DragEvent<HTMLElement>): boolean {
  * carry the test hooks, attach a file, or be disabled. Enter sends,
  * Shift+Enter starts a new line, and the whole box takes the focus ring while
  * the textarea has focus. One file can ride along with a message: picked with
- * the paperclip, dropped on the box, or pasted. It is checked against the
- * same allow-list and size cap the server enforces before anything uploads.
+ * the paperclip, dropped on the box, or pasted (text that comes with a picture
+ * of itself, as from Word or Excel, stays text). It is checked against the same allow-list and size cap the server enforces before anything uploads.
  */
 export function MessageComposer({
     onSend,
@@ -110,7 +112,7 @@ export function MessageComposer({
 
     const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
         const pasted = event.clipboardData.files[0];
-        if (!pasted) return;
+        if (!pasted || hasPastedText(event.clipboardData)) return;
 
         event.preventDefault();
         attach(pasted);
@@ -153,7 +155,7 @@ export function MessageComposer({
 
     const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
         // Enter sends; Shift+Enter inserts a newline
-        if (event.key === "Enter" && !event.shiftKey) {
+        if (event.key === "Enter" && !event.shiftKey && !isComposing(event)) {
             event.preventDefault();
             submit();
         }

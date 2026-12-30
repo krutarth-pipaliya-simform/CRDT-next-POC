@@ -106,6 +106,21 @@ export const chatAttachmentSchema = z
         `That file type can't be shared. Allowed: ${CHAT_ATTACHMENT_TYPES_LABEL}.`,
     );
 
+/** How many messages the shared room keeps, and one refresh may ask about. */
+export const CHAT_BROADCAST_LIMIT = 300;
+
+/**
+ * A message's time exactly as the server writes it. Looser forms parse too,
+ * but the database refuses some of them (no seconds, the year 0).
+ */
+const chatTimestampSchema = z.iso.datetime().refine((value) => {
+    const date = new Date(value);
+    const year = date.getUTCFullYear();
+    return year >= 1970 && year <= 2100 && date.toISOString() === value;
+}, "Invalid message time");
+
+const chatMessageIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+
 export const sendMessageSchema = z.object({
     workspaceId: z.string().min(1, "Workspace ID is required"),
     /** Who opened the page; refused when someone else is logged in by now. */
@@ -120,6 +135,8 @@ export const sendMessageSchema = z.object({
         .optional(),
     body: z
         .string()
+        // FormData sends every line break as \r\n; count and store what was typed
+        .overwrite((value) => value.replace(/\r\n?/g, "\n"))
         .trim()
         .max(
             MESSAGE_MAX_LENGTH,
@@ -127,6 +144,22 @@ export const sendMessageSchema = z.object({
         )
         .default(""),
     file: chatAttachmentSchema.optional(),
+});
+
+export const refreshMessagesSchema = z.object({
+    workspaceId: z.string().min(1, "Workspace ID is required"),
+    /** Who opened the page; refused when someone else is logged in by now. */
+    userId: pageUserIdSchema,
+    /**
+     * The oldest message the page has from the database; without it, the
+     * latest page of history.
+     */
+    since: chatTimestampSchema.optional(),
+    /** Messages the page has only from the room, which any member can write. */
+    unconfirmedIds: z
+        .array(chatMessageIdSchema)
+        .max(CHAT_BROADCAST_LIMIT)
+        .default([]),
 });
 
 export const markChatReadSchema = z.object({
@@ -163,9 +196,9 @@ const chatAttachmentPayloadSchema = z.object({
 });
 
 export const chatBroadcastSchema = z.object({
-    id: z.string().min(1),
+    id: chatMessageIdSchema,
     body: z.string(),
-    createdAt: z.iso.datetime(),
+    createdAt: chatTimestampSchema,
     author: chatAuthorSchema,
     // Entries written before file sharing existed carry no attachment field
     attachment: chatAttachmentPayloadSchema

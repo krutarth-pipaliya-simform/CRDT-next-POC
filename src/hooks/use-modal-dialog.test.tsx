@@ -89,6 +89,42 @@ describe("useModalDialog", () => {
         expect(onRequestClose).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+        ["from the content to the backdrop", "name", "dialog"],
+        ["from the backdrop to the content", "dialog", "name"],
+    ])("stays open after a drag %s", (_, from, to) => {
+        const onRequestClose = jest.fn();
+        render(<Harness open onRequestClose={onRequestClose} />);
+        const dialog = screen.getByTestId("dialog");
+        const element = (name: string) =>
+            name === "dialog" ? dialog : screen.getByLabelText(name);
+
+        // The browser clicks the nearest element around both ends.
+        fireEvent.mouseDown(element(from));
+        fireEvent.mouseUp(element(to));
+        fireEvent.click(dialog);
+        expect(onRequestClose).not.toHaveBeenCalled();
+
+        // The next press on the backdrop is a new one.
+        fireEvent.mouseDown(dialog);
+        fireEvent.mouseUp(dialog);
+        fireEvent.click(dialog);
+        expect(onRequestClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("ignores another button pressed during a drag", () => {
+        const onRequestClose = jest.fn();
+        render(<Harness open onRequestClose={onRequestClose} />);
+        const dialog = screen.getByTestId("dialog");
+
+        fireEvent.mouseDown(screen.getByLabelText("name"));
+        fireEvent.mouseDown(dialog, { button: 2 });
+        fireEvent.mouseUp(dialog, { button: 2 });
+        fireEvent.mouseUp(dialog);
+        fireEvent.click(dialog);
+        expect(onRequestClose).not.toHaveBeenCalled();
+    });
+
     it("stays open on the second half of the double click that opened it", () => {
         const onRequestClose = jest.fn();
         render(<Harness open onRequestClose={onRequestClose} />);

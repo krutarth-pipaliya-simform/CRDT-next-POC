@@ -37,6 +37,8 @@ export function SlashMenuList({ items, command, ref }: SlashMenuListProps) {
 
     useImperativeHandle(ref, () => ({
         onKeyDown: ({ event }: { event: KeyboardEvent }) => {
+            // Text such as "/tmp" is not a command: its keys are the editor's.
+            if (items.length === 0) return false;
             if (event.key === "ArrowUp") {
                 setSelectedIndex(
                     (prev) => (prev + items.length - 1) % items.length,
@@ -58,18 +60,7 @@ export function SlashMenuList({ items, command, ref }: SlashMenuListProps) {
         },
     }));
 
-    if (items.length === 0) {
-        return (
-            <div
-                className={cn(
-                    PANEL,
-                    "px-4 py-3 text-[0.8125rem] text-paddock-subtle",
-                )}
-            >
-                No matching commands
-            </div>
-        );
-    }
+    if (items.length === 0) return null;
 
     return (
         <div

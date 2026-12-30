@@ -66,6 +66,28 @@ describe("signCollabTicket", () => {
         expect(ticket).toMatchObject({ lifetimeMs: 300_000, readOnly: false });
     });
 
+    it("carries the name and picture, cut to what fits a URL", () => {
+        const signed = (person: { name: string; image: string | null }) =>
+            decode(
+                signCollabTicket(
+                    {
+                        room: "chat:ws1",
+                        userId: "u1",
+                        access: "read-only",
+                        person,
+                    },
+                    { now, secret: "k" },
+                ).token,
+            ).body;
+
+        expect(signed({ name: "Zoë 李", image: "/api/uploads/a.png" })).toEqual(
+            expect.objectContaining({ n: "Zoë 李", i: "/api/uploads/a.png" }),
+        );
+        expect(
+            signed({ name: "x".repeat(200), image: "y".repeat(600) }),
+        ).toEqual(expect.objectContaining({ n: "x".repeat(100), i: null }));
+    });
+
     it("marks read-only grants", () => {
         const ticket = signCollabTicket(
             { room: "ws1:doc1", userId: "u1", access: "read-only" },

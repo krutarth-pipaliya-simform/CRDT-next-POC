@@ -90,4 +90,4 @@ export const CHAT_HISTORY_LIMIT = 50;
 export const READ_RECEIPT_DEBOUNCE_MS = 800;
 
 /** Upper bound on messages retained in the shared CRDT array. */
-export const CHAT_BROADCAST_LIMIT = 300;
+export { CHAT_BROADCAST_LIMIT } from "@/schemas/chat";

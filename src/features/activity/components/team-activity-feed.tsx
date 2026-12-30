@@ -18,6 +18,8 @@ import { ACTIVITY_KIND_ICONS, type ActivityPayload } from "../types";
 export interface TeamActivityFeedProps {
     workspaceId: string;
     initialEvents: ActivityPayload[];
+    /** When the server started reading `initialEvents`. */
+    asOf: string;
 }
 
 /** The connection state is a word as well as a dot, so it is never colour alone. */
@@ -116,8 +118,13 @@ function ActivityRow({ event }: { event: ActivityPayload }) {
 export function TeamActivityFeed({
     workspaceId,
     initialEvents,
+    asOf,
 }: TeamActivityFeedProps) {
-    const { events, status } = useActivityStream(workspaceId, initialEvents);
+    const { events, status } = useActivityStream(
+        workspaceId,
+        initialEvents,
+        asOf,
+    );
 
     return (
         <section
