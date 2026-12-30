@@ -1,8 +1,9 @@
 /**
  * @jest-environment jsdom
  */
-import { Editor } from "@tiptap/core";
+import { Editor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
+import { act, render, waitFor } from "@testing-library/react";
 
 import {
     createSlashCommandExtension,
@@ -68,6 +69,63 @@ it("closes when the slash is deleted", async () => {
     editor.commands.clearContent();
     await type("a");
     expect(menu()).toBeNull();
+});
+
+it.each([
+    ["a code block", "<pre><code>ls</code></pre>"],
+    ["inline code", "<p><code>ls</code></p>"],
+])("stays closed in %s", async (_, content) => {
+    editor.commands.setContent(content);
+    editor.commands.setTextSelection(3);
+    // Typed text takes the marks around it, unlike `insertContent`.
+    editor.view.dispatch(editor.state.tr.insertText(" /"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(editor.getText()).toBe("ls /");
+    expect(menu()).toBeNull();
+
+    const before = editor.getJSON().content?.[0].type;
+    press("Enter");
+    expect(editor.getText()).toContain("ls /");
+    expect(editor.getJSON().content?.[0].type).toBe(before);
+});
+
+it.each([
+    ["a heading", "<h2></h2>", 1],
+    ["a list", "<ul><li><p></p></li></ul>", 3],
+    ["a quote", "<blockquote><p></p></blockquote>", 2],
+    ["text after inline code", "<p><code>ls</code> and </p>", 8],
+])("opens in %s", async (_, content, caret) => {
+    editor.commands.setContent(content, false, { preserveWhitespace: "full" });
+    editor.commands.setTextSelection(caret);
+    await type("/");
+    expect(menu()).not.toBeNull();
+});
+
+describe("the commands shown", () => {
+    // Only an editor inside `EditorContent` draws the list itself.
+    beforeEach(() => {
+        render(<EditorContent editor={editor} />);
+    });
+
+    it("leaves the keys to the editor when no command matches", async () => {
+        await act(() => type("Look in /quot"));
+        await waitFor(() => expect(menu()).toHaveTextContent("Quote"));
+        await act(() => type("x"));
+        expect(menu()?.textContent).toBe("");
+
+        act(() => void press("Enter"));
+        expect(editor.getJSON().content).toHaveLength(2);
+        expect(editor.getText()).toContain("Look in /quotx");
+    });
+
+    it("comes back when the text matches a command again", async () => {
+        await act(() => type("/quotx"));
+        expect(menu()?.textContent).toBe("");
+        act(() => void editor.commands.deleteRange({ from: 6, to: 7 }));
+        await waitFor(() => expect(menu()).toHaveTextContent("Quote"));
+        act(() => void press("Enter"));
+        expect(editor.isActive("blockquote")).toBe(true);
+    });
 });
 
 it("filters Image like every other item", () => {

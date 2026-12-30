@@ -115,7 +115,7 @@ Every page of the product is built in Paddock: off-white paper, olive ink, one a
         - Links: a typed `example.com` is stored as `https://example.com/`, this computer's own addresses (`localhost:3000`, `*.localhost`, `127.0.0.1`, `[::1]`) as `http://`, and an email address as `mailto:`; anything but web, mail, phone or on-site addresses is refused (`src/features/document/lib/editor-urls.ts`).
         - Images: a file the server refuses shows its reason and inserts nothing (never a data URL, which every save would carry), and "Image URL" takes only web addresses.
         - Selection-aware floating bubble menu (`EditorBubbleMenu`) for instant inline formatting.
-        - Slash Command menu (`/` trigger) supporting keyboard navigation and instant block insertion. It opens above the line when there is no room below, and Escape closes it until the next `/`.
+        - Slash Command menu (`/` trigger) supporting keyboard navigation and instant block insertion. It opens above the line when there is no room below, and Escape closes it until the next `/`. It does not open in code, and it hides, leaving the keys to the editor, when no command matches (`/tmp`).
         - Contextual table controls for dynamic row/col insertion, deletion, and header toggling.
         - Live word and character counter in the editor status bar.
     - **Real-Time Multiplayer Collaboration (FR-9)**:
