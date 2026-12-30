@@ -1,6 +1,13 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import * as decoding from "lib0/decoding";
+import * as encoding from "lib0/encoding";
+import { z } from "zod";
+
+import {
+    chatAwarenessSchema,
+    documentAwarenessSchema,
+} from "./awareness-schema.js";
 
 // y-websocket's message types (bin/utils.cjs) and y-protocols' sync steps.
 const MESSAGE_SYNC = 0;
@@ -10,6 +17,9 @@ const SYNC_STEP_1 = 0;
 // Ours, not y-websocket's: a renewed ticket for the open socket. Sent by
 // `src/features/collab/lib/ticket-renewal.ts` in the app.
 const MESSAGE_TICKET = 100;
+
+/** A real state is under 1 KB, or about 3 KB with the longest picture URL. */
+const AWARENESS_MAX_BYTES = 16 * 1024;
 
 export interface CollabGrant {
     userId: string;
@@ -97,81 +107,120 @@ export function readTicketMessage(message: Uint8Array): string | null {
     return Buffer.from(message.subarray(1)).toString("latin1");
 }
 
-/** Whose awareness entry this is, by the field its kind of room publishes. */
-function awarenessUserId(room: string, state: unknown): unknown {
-    const { presence, user } = state as {
-        presence?: { userId?: unknown };
-        user?: { id?: unknown };
-    };
-    return room.startsWith("presence:") ? presence?.userId : user?.id;
+/** What one tab publishes in a presence room (`presenceStateSchema` in the app). */
+const presenceAwarenessSchema = z.object({
+    presence: z.object({
+        userId: z.string().min(1).max(64),
+        // The app knows the values; a new one needs no change here.
+        status: z.string().max(32),
+        statusAt: z.number().int().nonnegative(),
+        idle: z.boolean(),
+    }),
+});
+
+/**
+ * `userId`'s awareness state as it may be relayed in this kind of room, or
+ * null if it is malformed or names someone else. Unknown fields are left out.
+ * A read-only client has no cursor and is never typing; those are cleared,
+ * not refused, or a member who is made a guest while typing would vanish.
+ */
+function relayedState(
+    room: string,
+    userId: string,
+    readOnly: boolean,
+    state: unknown,
+): object | null {
+    if (room.startsWith("presence:")) {
+        const { data } = presenceAwarenessSchema.safeParse(state);
+        return data?.presence.userId === userId ? data : null;
+    }
+    if (room.startsWith("chat:")) {
+        const { data } = chatAwarenessSchema.safeParse(state);
+        if (data?.user.id !== userId) return null;
+        return readOnly ? { ...data, typing: { typingAt: 0 } } : data;
+    }
+    const { data } = documentAwarenessSchema.safeParse(state);
+    if (data?.user.id !== userId) return null;
+    return readOnly ? { ...data, cursor: null } : data;
 }
 
 /**
- * A per-connection check: each connection may publish awareness for one
- * client id only, the first it announces with the ticket's user in it (and
- * that `claim` grants), and only with that user's state (or null, when it
- * leaves). Any message that touches another client id or names someone else
- * is dropped whole.
+ * A per-connection check that returns the message to pass on, or null to drop
+ * it. Each connection may publish awareness for one client id only, the first
+ * it announces with the ticket's user in it (and that `claim` grants), and
+ * only with that user's state (or null, when it leaves). Any message that
+ * touches another client id, names someone else or holds a malformed state
+ * (`relayedState`) is dropped whole; the connection stays open.
  *
- * Two reasons. A client could otherwise take over a teammate's entry (reuse
- * their client id with a higher clock) or publish a state in their name. And
- * browsers echo: tabs of one browser hear each other over BroadcastChannel,
- * and y-websocket's client forwards what it hears to the server. y-websocket's
- * server ties a client id to the socket that names it first, so a tab's entry
- * could belong to its neighbour's socket and outlive the tab by the 30 s
- * awareness timeout. Dropping echoes costs nothing: the server already relays
- * each client's own update to everyone.
+ * Two reasons for the ownership rule. A client could otherwise take over a
+ * teammate's entry (reuse their client id with a higher clock) or publish a
+ * state in their name. And browsers echo: tabs of one browser hear each other
+ * over BroadcastChannel, and y-websocket's client forwards what it hears to
+ * the server. y-websocket's server ties a client id to the socket that names
+ * it first, so a tab's entry could belong to its neighbour's socket and
+ * outlive the tab by the 30 s awareness timeout. Dropping echoes costs
+ * nothing: the server already relays each client's own update to everyone.
  */
 export function createAwarenessGuard(
     room: string,
     userId: string,
     claim: (clientId: number) => boolean,
-): (message: Uint8Array) => boolean {
+): (message: Uint8Array, readOnly: boolean) => Uint8Array | null {
     let ownClientId: number | null = null;
 
-    return (message) => {
+    return (message, readOnly) => {
         try {
             const decoder = decoding.createDecoder(message);
             if (decoding.readVarUint(decoder) !== MESSAGE_AWARENESS) {
-                return true;
+                return message;
             }
+            if (message.length > AWARENESS_MAX_BYTES) return null;
 
             const update = decoding.createDecoder(
                 decoding.readVarUint8Array(decoder),
             );
             const count = decoding.readVarUint(update);
-            const entries: Array<{ clientId: number; own: boolean | null }> =
-                [];
+            const entries: Array<{
+                clientId: number;
+                clock: number;
+                state: object | null;
+            }> = [];
             for (let i = 0; i < count; i++) {
                 const clientId = decoding.readVarUint(update);
-                decoding.readVarUint(update); // clock
-                const state: unknown = JSON.parse(
+                const clock = decoding.readVarUint(update);
+                const sent: unknown = JSON.parse(
                     decoding.readVarString(update),
                 );
-                // null: the client leaving; true: this user's own state
-                entries.push({
-                    clientId,
-                    own:
-                        state === null
-                            ? null
-                            : awarenessUserId(room, state) === userId,
-                });
+                // null: the client leaving
+                const state =
+                    sent === null
+                        ? null
+                        : relayedState(room, userId, readOnly, sent);
+                if (sent !== null && state === null) return null;
+                entries.push({ clientId, clock, state });
             }
 
-            for (const entry of entries) {
-                if (entry.own === false) return false;
-                if (
-                    ownClientId === null &&
-                    entry.own === true &&
-                    claim(entry.clientId)
-                ) {
-                    ownClientId = entry.clientId;
+            const relayed = encoding.createEncoder();
+            encoding.writeVarUint(relayed, count);
+            for (const { clientId, clock, state } of entries) {
+                if (ownClientId === null && state !== null && claim(clientId)) {
+                    ownClientId = clientId;
                 }
-                if (entry.clientId !== ownClientId) return false;
+                if (clientId !== ownClientId) return null;
+                encoding.writeVarUint(relayed, clientId);
+                encoding.writeVarUint(relayed, clock);
+                encoding.writeVarString(relayed, JSON.stringify(state));
             }
-            return true;
+
+            const encoder = encoding.createEncoder();
+            encoding.writeVarUint(encoder, MESSAGE_AWARENESS);
+            encoding.writeVarUint8Array(
+                encoder,
+                encoding.toUint8Array(relayed),
+            );
+            return encoding.toUint8Array(encoder);
         } catch {
-            return false;
+            return null;
         }
     };
 }
