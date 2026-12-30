@@ -26,13 +26,19 @@ export interface CollabGrant {
     readOnly: boolean;
     /** Epoch ms; the socket closes then unless the ticket is renewed. */
     expiresAt: number;
+    /**
+     * The name and picture to show for this user. Missing in presence tickets
+     * and in those of an app older than this server.
+     */
+    person?: { name: string; image: string | null };
 }
 
 /**
  * Checks a ticket the app signed for one room (`src/lib/collab-token.ts` in
- * the app). Format: `base64url(JSON {r, u, a, e})` + `.` +
+ * the app). Format: `base64url(JSON {r, u, a, e, n?, i?})` + `.` +
  * `base64url(HMAC-SHA256(secret, first part))`, where `r` is the room, `u`
- * the user id, `a` "rw" or "ro" and `e` the expiry in epoch seconds.
+ * the user id, `a` "rw" or "ro", `e` the expiry in epoch seconds, `n` the
+ * user's name and `i` their picture URL or null.
  *
  * Returns null unless the signature matches, the ticket is for `room` and it
  * has not expired.
@@ -62,7 +68,7 @@ export function verifyCollabTicket(
     }
     if (typeof body !== "object" || body === null) return null;
 
-    const { r, u, a, e } = body as Record<string, unknown>;
+    const { r, u, a, e, n, i } = body as Record<string, unknown>;
     if (
         r !== room ||
         typeof u !== "string" ||
@@ -73,7 +79,14 @@ export function verifyCollabTicket(
         return null;
     }
 
-    return { userId: u, readOnly: a === "ro", expiresAt: e * 1000 };
+    return {
+        userId: u,
+        readOnly: a === "ro",
+        expiresAt: e * 1000,
+        ...(typeof n === "string" && {
+            person: { name: n, image: typeof i === "string" ? i : null },
+        }),
+    };
 }
 
 /**
@@ -118,16 +131,26 @@ const presenceAwarenessSchema = z.object({
     }),
 });
 
+/** `user` under the ticket's name and picture, whatever the client sent. */
+function asTicketed<T extends { user: object }>(
+    state: T,
+    person: CollabGrant["person"],
+): T {
+    if (!person) return state;
+    const { name, image } = person;
+    return { ...state, user: { ...state.user, name, avatarUrl: image } };
+}
+
 /**
- * `userId`'s awareness state as it may be relayed in this kind of room, or
- * null if it is malformed or names someone else. Unknown fields are left out.
+ * The awareness state as the grant's user may have it relayed in this kind of
+ * room, or null if it is malformed or names someone else. Unknown fields are
+ * left out, and the name and picture are the ticket's.
  * A read-only client has no cursor and is never typing; those are cleared,
  * not refused, or a member who is made a guest while typing would vanish.
  */
 function relayedState(
     room: string,
-    userId: string,
-    readOnly: boolean,
+    { userId, readOnly, person }: CollabGrant,
     state: unknown,
 ): object | null {
     if (room.startsWith("presence:")) {
@@ -137,11 +160,13 @@ function relayedState(
     if (room.startsWith("chat:")) {
         const { data } = chatAwarenessSchema.safeParse(state);
         if (data?.user.id !== userId) return null;
-        return readOnly ? { ...data, typing: { typingAt: 0 } } : data;
+        const named = asTicketed(data, person);
+        return readOnly ? { ...named, typing: { typingAt: 0 } } : named;
     }
     const { data } = documentAwarenessSchema.safeParse(state);
     if (data?.user.id !== userId) return null;
-    return readOnly ? { ...data, cursor: null } : data;
+    const named = asTicketed(data, person);
+    return readOnly ? { ...named, cursor: null } : named;
 }
 
 /**
@@ -163,12 +188,11 @@ function relayedState(
  */
 export function createAwarenessGuard(
     room: string,
-    userId: string,
     claim: (clientId: number) => boolean,
-): (message: Uint8Array, readOnly: boolean) => Uint8Array | null {
+): (message: Uint8Array, grant: CollabGrant) => Uint8Array | null {
     let ownClientId: number | null = null;
 
-    return (message, readOnly) => {
+    return (message, grant) => {
         try {
             const decoder = decoding.createDecoder(message);
             if (decoding.readVarUint(decoder) !== MESSAGE_AWARENESS) {
@@ -193,9 +217,7 @@ export function createAwarenessGuard(
                 );
                 // null: the client leaving
                 const state =
-                    sent === null
-                        ? null
-                        : relayedState(room, userId, readOnly, sent);
+                    sent === null ? null : relayedState(room, grant, sent);
                 if (sent !== null && state === null) return null;
                 entries.push({ clientId, clock, state });
             }

@@ -262,6 +262,45 @@ it("clears a guest's cursor and typing instead of hiding them", () => {
     });
 });
 
+it.each(["ws:doc", "chat:ws"])(
+    "shows a %s client under the ticket's name and picture, not its own",
+    (kind) => {
+        room = `${kind}-${++roomCount}`;
+        const mia = tab("mia");
+        const socket = join("mia");
+        const ticket = (person: { name: string; image: string | null }) =>
+            Uint8Array.from([
+                100,
+                ...Buffer.from(
+                    signCollabTicket(
+                        { room, userId: "mia", access: "read-write", person },
+                        { secret: "test-secret" },
+                    ).token,
+                ),
+            ]);
+
+        // Expiry is in whole seconds; an earlier one than the first is refused.
+        jest.advanceTimersByTime(1000);
+        // `stateOf` claims to be Ada, with Ada's picture.
+        socket.receive(ticket({ name: "Mia 李", image: null }));
+        socket.receive(mia.announce());
+        expect(look().stateOf(mia.id)?.user).toMatchObject({
+            id: "mia",
+            name: "Mia 李",
+            avatarUrl: null,
+        });
+
+        // A renewed ticket brings a changed name.
+        socket.receive(ticket({ name: "Mia Li", image: "/api/uploads/m.png" }));
+        mia.publish(stateOf("mia"));
+        socket.receive(mia.announce());
+        expect(look().stateOf(mia.id)?.user).toMatchObject({
+            name: "Mia Li",
+            avatarUrl: "/api/uploads/m.png",
+        });
+    },
+);
+
 it("keeps the server's awareness schema identical to the app's", () => {
     expect(
         readFileSync("server/src/services/awareness-schema.ts", "utf8"),

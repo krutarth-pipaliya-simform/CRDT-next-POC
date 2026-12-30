@@ -175,10 +175,8 @@ export function joinRoom(
     };
 
     connectionUsers.set(conn, grant.userId);
-    const checkAwareness = createAwarenessGuard(
-        room,
-        grant.userId,
-        (clientId) => claimClientId(room, conn, clientId),
+    const checkAwareness = createAwarenessGuard(room, (clientId) =>
+        claimClientId(room, conn, clientId),
     );
 
     filterIncoming(conn, (message) => {
@@ -195,7 +193,7 @@ export function joinRoom(
         ) {
             return null;
         }
-        return checkAwareness(message, grant.readOnly);
+        return checkAwareness(message, grant);
     });
     conn.on("close", () => {
         clearTimeout(timer);
