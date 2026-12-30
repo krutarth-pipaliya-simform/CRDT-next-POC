@@ -39,7 +39,7 @@ export const PendingCaret = Extension.create<{
     provider: WebsocketProvider | null;
 }>({
     name: "pendingCaret",
-    // Before CollaborationCursor (999), whose redraw this has to precede.
+    // Before CheckedCollaborationCursor (999), whose redraw this has to precede.
     priority: 1000,
 
     addOptions() {

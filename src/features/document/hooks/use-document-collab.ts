@@ -10,6 +10,7 @@ import { collabRooms, type CollabTicket } from "@/lib/collab-rooms";
 import { isOutdatedPageError } from "@/lib/network-error";
 import { getUserColor } from "@/lib/presence";
 import { reportCallFailure, reportError } from "@/lib/report-error";
+import { documentAwarenessSchema } from "@/schemas/awareness";
 import {
     DOCUMENT_STATE_MAX_BYTES,
     DOCUMENT_TOO_LARGE_ERROR,
@@ -465,57 +466,25 @@ export function useDocumentCollab({
             }> = [];
 
             states.forEach((state, clientId) => {
-                if (state.user) {
-                    const userId =
-                        typeof state.user.id === "string" && state.user.id
-                            ? state.user.id
-                            : clientId === provider.awareness.clientID
-                              ? currentUser.id
-                              : `user-${clientId}`;
-                    const userName =
-                        state.user.name || "Anonymous Collaborator";
-                    const color = state.user.color || getUserColor(userId);
-                    const avatarUrl = state.user.avatarUrl || null;
+                const parsed = documentAwarenessSchema.safeParse(state);
+                if (!parsed.success) return;
+                const { user, session } = parsed.data;
 
-                    users.push({
-                        id: userId,
-                        name: userName,
-                        color,
-                        avatarUrl,
-                        lastActive: Date.now(),
+                users.push({
+                    id: user.id,
+                    name: user.name || "Anonymous Collaborator",
+                    color: user.color ?? getUserColor(user.id),
+                    avatarUrl: user.avatarUrl ?? null,
+                    lastActive: Date.now(),
+                });
+
+                if (user.id === currentUser.id) {
+                    mySessions.push({
+                        clientId,
+                        sessionId: session?.sessionId ?? String(clientId),
+                        joinedAt: session?.joinedAt ?? 0,
+                        takeoverTimestamp: session?.takeoverTimestamp ?? 0,
                     });
-
-                    if (
-                        userId === currentUser.id ||
-                        state.user.id === currentUser.id
-                    ) {
-                        const sess =
-                            (state.session as
-                                | {
-                                      sessionId?: string;
-                                      joinedAt?: number;
-                                      takeoverTimestamp?: number;
-                                  }
-                                | undefined) || {};
-                        const sessId =
-                            typeof sess.sessionId === "string"
-                                ? sess.sessionId
-                                : String(clientId);
-                        const joinedAt =
-                            typeof sess.joinedAt === "number"
-                                ? sess.joinedAt
-                                : 0;
-                        const takeover =
-                            typeof sess.takeoverTimestamp === "number"
-                                ? sess.takeoverTimestamp
-                                : 0;
-                        mySessions.push({
-                            clientId,
-                            sessionId: sessId,
-                            joinedAt,
-                            takeoverTimestamp: takeover,
-                        });
-                    }
                 }
             });
 
