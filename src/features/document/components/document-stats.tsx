@@ -5,6 +5,10 @@ import { useEditorState, type Editor } from "@tiptap/react";
 
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 
+import { DOCUMENT_CHARACTER_LIMIT } from "../lib/character-limit";
+
+const formatCount = (count: number) => count.toLocaleString("en-US");
+
 export interface DocumentStatsProps {
     editor: Editor | null;
 }
@@ -15,7 +19,8 @@ const RECOUNT_DELAY_MS = 300;
 /**
  * Word and character counts. Counting walks the whole document, so it waits
  * for a pause in typing instead of running on every keystroke, and only this
- * line re-renders when it does.
+ * line re-renders when it does. It is not a live region on purpose: a screen
+ * reader would announce the counts at every pause.
  */
 export function DocumentStats({ editor }: DocumentStatsProps) {
     const doc = useEditorState({
@@ -37,7 +42,9 @@ export function DocumentStats({ editor }: DocumentStatsProps) {
 
     return (
         <span className="paddock-mono text-xs">
-            {words} words · {characters} characters
+            {formatCount(words)} words · {formatCount(characters)} characters
+            {characters >= DOCUMENT_CHARACTER_LIMIT &&
+                ` · Limit of ${formatCount(DOCUMENT_CHARACTER_LIMIT)} characters reached`}
         </span>
     );
 }
