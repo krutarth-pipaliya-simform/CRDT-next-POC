@@ -4,6 +4,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import * as Y from "yjs";
 
+import { discardDocumentImageAction } from "../actions/discard-document-image";
 import { uploadDocumentImageAction } from "../actions/upload-document-image";
 import { useDocumentCollab } from "../hooks/use-document-collab";
 import { CollaborativeEditor } from "./editor";
@@ -15,7 +16,7 @@ jest.mock("../actions/upload-document-image", () => ({
     uploadDocumentImageAction: jest.fn(),
 }));
 jest.mock("../actions/discard-document-image", () => ({
-    discardDocumentImageAction: jest.fn(),
+    discardDocumentImageAction: jest.fn().mockResolvedValue({ success: true }),
 }));
 
 it("stays the opener's page when a refresh brings another user", () => {
@@ -132,10 +133,13 @@ it("inserts no image when the page became read-only during its upload", async ()
     await screen.findByRole("button", { name: "Insert image" });
     await insertImage(() => {});
     expect(images()).toBe(1);
+    expect(discardDocumentImageAction).not.toHaveBeenCalled();
 
     await insertImage(() => {
         collab(true);
         rerender(page());
     });
     expect(images()).toBe(1);
+    // Nothing shows it, so it is not kept.
+    expect(discardDocumentImageAction).toHaveBeenCalledTimes(1);
 });

@@ -38,7 +38,7 @@ beforeAll(() => {
 });
 
 function open() {
-    const onInsert = jest.fn();
+    const onInsert = jest.fn(() => true);
     const onClose = jest.fn();
     const { container, unmount } = render(
         <ImageDialog
@@ -153,7 +153,7 @@ describe("closing the dialog during an upload", () => {
                 fail = reject;
             }),
         );
-        const onInsert = jest.fn();
+        const onInsert = jest.fn(() => true);
         const onClose = jest.fn();
         const dialog = (isOpen: boolean) => (
             <ImageDialog

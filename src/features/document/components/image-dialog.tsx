@@ -25,7 +25,8 @@ import { normalizeImageUrl } from "../lib/editor-urls";
 export interface ImageDialogProps {
     open: boolean;
     onClose: () => void;
-    onInsert: (data: { src: string; alt?: string }) => void;
+    /** Returns false when the document takes no edits any more. */
+    onInsert: (data: { src: string; alt?: string }) => boolean;
     workspaceId: string;
     /** Who opened the page; the upload is refused for anybody else. */
     userId: string;
@@ -169,11 +170,16 @@ export function ImageDialog({
                     return;
                 }
                 if (res.success) {
-                    onInsert({
+                    const isInserted = onInsert({
                         src: res.data.url,
                         alt: alt.trim() || selectedFile.name,
                     });
                     handleClose();
+                    if (!isInserted) {
+                        await discardDocumentImageAction(res.data).catch(
+                            () => {},
+                        );
+                    }
                     return;
                 }
                 setError(res.error);
