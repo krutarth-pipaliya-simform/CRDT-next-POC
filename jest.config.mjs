@@ -51,6 +51,11 @@ const config = {
     // being covered by Playwright, is not a reason.
     collectCoverageFrom: [
         "src/**/*.{ts,tsx}",
+        // The collab server, but only the files a test really loads: Jest leaves
+        // the others out, while Sonar scans the folder and counts them as 0%.
+        // Most need the server's own packages, which tests here cannot load;
+        // `config/env.ts` does not, and is replaced by a fake.
+        "server/src/**/*.ts",
 
         // Tests, their helpers and fakes.
         "!**/*.test.{ts,tsx}",

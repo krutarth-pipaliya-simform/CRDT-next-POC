@@ -18,8 +18,18 @@ export interface BlocksRendererProps {
 const LINK_CLASS =
     "text-paddock-ink underline decoration-paddock-lime decoration-2 underline-offset-4 hover:decoration-paddock-ink";
 
+/** Strapi's editor stores a line break inside a block as `\n` in the text. */
+function withLineBreaks(text: string): ReactNode {
+    const [first, ...rest] = text.split(/\r?\n/);
+    if (rest.length === 0) return text;
+    return [
+        first,
+        ...rest.flatMap((line, index) => [<br key={index} />, line]),
+    ];
+}
+
 function renderText(node: TextNode, key: number): ReactNode {
-    let content: ReactNode = node.text;
+    let content: ReactNode = withLineBreaks(node.text);
     if (node.code) {
         content = (
             <code className="paddock-mono rounded-sm bg-paddock-sheet px-1 py-0.5 text-[0.9em]">
@@ -61,27 +71,72 @@ function renderInline(nodes: InlineNode[]): ReactNode[] {
     });
 }
 
-function renderListChildren(children: ListBlock["children"]): ReactNode[] {
-    return children.map((child, index) => {
-        if (child.type === "list") return renderList(child, index);
-        return renderListItem(child, index);
-    });
+interface ListEntry {
+    /** Null for lists that come before any item. */
+    item: ListItemNode | null;
+    nested: ListBlock[];
 }
 
-function renderListItem(item: ListItemNode, key: number): ReactNode {
-    return <li key={key}>{renderInline(item.children)}</li>;
+/**
+ * Strapi stores an inner list as a sibling of the items. In HTML it belongs
+ * inside the item it follows, because a list may only contain `<li>`.
+ */
+function toListEntries(children: ListBlock["children"]): ListEntry[] {
+    const entries: ListEntry[] = [];
+    for (const child of children) {
+        const last = entries.at(-1);
+        if (child.type === "list-item") {
+            entries.push({ item: child, nested: [] });
+        } else if (last) {
+            last.nested.push(child);
+        } else {
+            entries.push({ item: null, nested: [child] });
+        }
+    }
+    return entries;
 }
 
-function renderList(list: ListBlock, key: number): ReactNode {
-    const className = "m-0 flex flex-col gap-1.5 pl-6";
-    return list.format === "ordered" ? (
-        <ol key={key} className={`${className} list-decimal`}>
-            {renderListChildren(list.children)}
-        </ol>
-    ) : (
-        <ul key={key} className={`${className} list-disc`}>
-            {renderListChildren(list.children)}
-        </ul>
+function renderList(list: ListBlock, key: number, isNested = false): ReactNode {
+    const ordered = list.format === "ordered";
+    const ListTag = ordered ? "ol" : "ul";
+    const marker = ordered ? "list-decimal" : "list-disc";
+    // The gap between items does not reach a list inside one of them.
+    const margin = isNested ? "m-0 mt-1.5 first:mt-0" : "m-0";
+
+    return (
+        <ListTag
+            key={key}
+            className={`${margin} flex flex-col gap-1.5 pl-6 ${marker}`}
+        >
+            {toListEntries(list.children).map(({ item, nested }, index) => {
+                const lists = nested.map((inner, innerIndex) =>
+                    renderList(inner, innerIndex, true),
+                );
+                if (item) {
+                    // Keeps the line of an empty item, or its number would
+                    // sit on the inner list's first line.
+                    const needsLine =
+                        lists.length > 0 && !plainText(item.children).trim();
+                    return (
+                        <li key={index}>
+                            {renderInline(item.children)}
+                            {needsLine ? <br /> : null}
+                            {lists}
+                        </li>
+                    );
+                }
+                // No marker, and number 0 so that the first real item is 1.
+                return (
+                    <li
+                        key={index}
+                        value={ordered ? 0 : undefined}
+                        className="list-none"
+                    >
+                        {lists}
+                    </li>
+                );
+            })}
+        </ListTag>
     );
 }
 

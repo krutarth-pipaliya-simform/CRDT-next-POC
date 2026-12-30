@@ -49,6 +49,21 @@ describe("registerSchema", () => {
         );
     });
 
+    it("refuses a name longer than the profile page allows", () => {
+        const input = { email: "a@b.co", password: "12345678" };
+        expect(
+            registerSchema.safeParse({ ...input, name: "x".repeat(50) })
+                .success,
+        ).toBe(true);
+        const long = registerSchema.safeParse({
+            ...input,
+            name: "x".repeat(51),
+        });
+        expect(long.error?.issues[0]?.message).toBe(
+            "Name must be at most 50 characters",
+        );
+    });
+
     it("enforces name and password minimums", () => {
         expect(
             registerSchema.safeParse({

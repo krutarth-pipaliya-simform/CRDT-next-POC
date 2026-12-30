@@ -7,6 +7,7 @@ import * as Y from "yjs";
 
 import { useCollabTicketRenewal } from "@/features/collab/hooks/use-collab-ticket-renewal";
 import { collabRooms, type CollabTicket } from "@/lib/collab-rooms";
+import { isOutdatedPageError } from "@/lib/network-error";
 import { getUserColor } from "@/lib/presence";
 import { reportCallFailure, reportError } from "@/lib/report-error";
 import {
@@ -104,6 +105,8 @@ export function useDocumentCollab({
     // The edit version the server refused for good; saving it again would only
     // be refused again, so autosave waits for another edit.
     const rejectedVersionRef = useRef<number>(-1);
+    // A new release no longer knows this page's actions; only a reload helps.
+    const isOutdatedRef = useRef<boolean>(false);
     // The document changed while another tab of this person was the editor.
     // That tab may have closed before saving, so this one saves if it takes over.
     const changedWhileReadOnlyRef = useRef<boolean>(false);
@@ -299,6 +302,7 @@ export function useDocumentCollab({
                     contentBase64: btoa(binaryString),
                 });
 
+                isOutdatedRef.current = false;
                 if (result.success) {
                     // Only what existed when the snapshot was taken is saved.
                     const caughtUp = changeVersionRef.current === version;
@@ -309,6 +313,17 @@ export function useDocumentCollab({
                     fail(result);
                 }
             } catch (err) {
+                // Before the offline check: the server did answer, and this
+                // page's live connection ends too, as its ticket cannot be
+                // renewed either.
+                if (isOutdatedPageError(err)) {
+                    isOutdatedRef.current = true;
+                    fail({
+                        code: "failed",
+                        error: "The app was updated. Reload the page to save your latest changes.",
+                    });
+                    return;
+                }
                 // The request never got an answer. Without a connection that
                 // is expected: the text is in IndexedDB, and the next sync or
                 // interval saves it.
@@ -423,7 +438,7 @@ export function useDocumentCollab({
                 setConnectionStatus("connecting");
             } else {
                 setConnectionStatus("disconnected");
-                setSaveState("offline");
+                if (!isOutdatedRef.current) setSaveState("offline");
             }
         };
 

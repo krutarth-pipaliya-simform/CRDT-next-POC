@@ -12,7 +12,7 @@ import {
  * person's email address ("a@b.co joined the workspace").
  */
 const LEADING_EMAIL =
-    /^\S+@\S+(?= (?:joined the workspace|mentioned you in chat)$)/;
+    /^[^\s@]+@\S+(?= (?:joined the workspace|mentioned you in chat)$)/;
 
 /**
  * Converts a database notification row into the JSON-safe shape shared by the SSE

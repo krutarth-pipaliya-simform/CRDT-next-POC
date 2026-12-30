@@ -32,6 +32,11 @@ describe("toActivityPayload", () => {
             }).detail;
         expect(detail("secret@x.co")).toBeNull();
         expect(detail("Ada Lovelace")).toBe("Ada Lovelace");
+
+        const start = performance.now();
+        const long = `${"@".repeat(100_000)} x`;
+        expect(detail(long)).toBe(long);
+        expect(performance.now() - start).toBeLessThan(1000);
     });
 });
 

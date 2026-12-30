@@ -59,7 +59,11 @@ export function DocumentList({
                 eyebrow={`${workspaceName} — Documents`}
                 serif="The"
                 heavy="Documents"
-                description="Anyone here can open the same document and type at the same time. Edits save themselves."
+                description={
+                    canCreate
+                        ? "Anyone here can open the same document and type at the same time. Edits save themselves."
+                        : "Open a document to read it. Members' edits appear in it as they type."
+                }
                 action={
                     canCreate ? (
                         <PaddockButton
@@ -122,8 +126,9 @@ export function DocumentList({
                             heavy="yet"
                         />
                         <p className="m-0 max-w-[52ch] text-paddock-subtle">
-                            Start one and share it with {workspaceName}.
-                            Everyone can write in it at the same time.
+                            {canCreate
+                                ? `Start one and share it with ${workspaceName}. Everyone can write in it at the same time.`
+                                : "Documents that members start will show up here."}
                         </p>
                         {canCreate ? (
                             <PaddockButton

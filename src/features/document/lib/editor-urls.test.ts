@@ -58,6 +58,22 @@ describe("normalizeLinkUrl", () => {
         expect(normalizeLinkUrl(typed)).toBeNull();
     });
 
+    it.each([
+        ["a long run of dots", `a@${".".repeat(100_000)}/`],
+        ["a long foreign host name", "ü.".repeat(100_000)],
+    ])("refuses %s, and fast", (_name, typed) => {
+        const start = performance.now();
+        expect(normalizeLinkUrl(typed)).toBeNull();
+        expect(normalizeImageUrl(typed)).toBeNull();
+        expect(performance.now() - start).toBeLessThan(500);
+    });
+
+    it("keeps a long address, such as a signed one", () => {
+        const url = `https://example.com/a?signature=${"f".repeat(4_000)}`;
+        expect(normalizeLinkUrl(url)).toBe(url);
+        expect(normalizeImageUrl(url)).toBe(url);
+    });
+
     it("never keeps a path that leaves the site once resolved", () => {
         expect(normalizeLinkUrl("/\\evil.example")).toBe(
             "https://evil.example/",

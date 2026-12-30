@@ -3,6 +3,7 @@ import { Geist_Mono, Newsreader, Schibsted_Grotesk } from "next/font/google";
 
 import { PaddockRoot } from "@/components/paddock/paddock-root";
 import { AppToaster } from "@/components/theme/app-toaster";
+import { InlineScript } from "@/components/theme/inline-script";
 import { ThemeProvider } from "@/components/theme/theme-provider";
 import { PwaShell } from "@/features/pwa/components/pwa-shell";
 import { APP_BACKGROUND, APP_NAME } from "@/features/pwa/lib/app-identity";
@@ -75,9 +76,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             <head>
                 {/* Runs while the HTML is parsed, before the first paint, so a
                     dark-mode visitor never sees a flash of the light default. */}
-                <script
-                    dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }}
-                />
+                <InlineScript html={THEME_INIT_SCRIPT} />
             </head>
             <body className="min-h-full flex flex-col max-w-full overflow-x-clip">
                 <ThemeProvider>

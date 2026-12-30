@@ -241,6 +241,29 @@ describe("useDocumentCollab saving", () => {
         expect(hook.current.saveState).toBe("saved");
     });
 
+    it("asks for a reload when a new release no longer knows the save", async () => {
+        jest.spyOn(console, "error").mockImplementation(() => {});
+        const hook = render();
+        await connect();
+        mockSave.mockRejectedValue(
+            Object.assign(new Error("not found on the server"), {
+                name: "UnrecognizedActionError",
+            }),
+        );
+        type(hook, "x");
+        await wait(5000);
+        expect(hook.current.saveState).toBe("failed");
+        expect(hook.current.saveError).toMatch(/reload the page/i);
+
+        // Its ticket cannot be renewed either, so the live room closes.
+        act(() => FakeProvider.last.drop());
+        expect(hook.current.saveState).toBe("failed");
+        type(hook, "y");
+        await wait(5000);
+        expect(hook.current.saveState).toBe("failed");
+        expect(hook.current.saveError).toMatch(/reload the page/i);
+    });
+
     it("does not repeat a refused save until something changes", async () => {
         const hook = render();
         await connect();
