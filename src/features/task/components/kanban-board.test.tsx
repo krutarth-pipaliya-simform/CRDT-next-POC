@@ -106,6 +106,8 @@ describe("moving a card", () => {
             userId: "u1",
             status: "DONE",
             position: expect.any(Number),
+            aboveId: undefined,
+            belowId: undefined,
         });
         await act(async () =>
             answer({ success: true, data: { ...A, status: "DONE" } }),
@@ -126,6 +128,21 @@ describe("moving a card", () => {
             .calls[0] as [{ status: string; position: number }];
         expect(status).toBe("TODO");
         expect(position).toBeGreaterThan(B.position);
+    });
+
+    it("names its neighbours and shows the cards that made room", async () => {
+        const D = makeTask({ id: "d", title: "Delta", position: 2048.5 });
+        jest.mocked(moveTaskAction).mockResolvedValue({
+            success: true,
+            data: { ...A, position: 3072 },
+            shifted: [{ ...D, position: 4096 }],
+        });
+        render(board({ tasks: [A, B, D] }));
+        await drag("a", "b");
+        expect(moveTaskAction).toHaveBeenCalledWith(
+            expect.objectContaining({ aboveId: "b", belowId: "d" }),
+        );
+        expect(cards("TODO")).toEqual(["Beta", "Alpha", "Delta"]);
     });
 
     it("puts it back and says why when the server refuses", async () => {

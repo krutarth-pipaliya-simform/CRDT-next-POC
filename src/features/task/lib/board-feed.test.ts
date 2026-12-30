@@ -51,6 +51,18 @@ describe("subscribeBoardFeed", () => {
         });
     });
 
+    it("sends a card and those that made room for it in one frame", async () => {
+        const channel = open();
+        await settle();
+        channel.send.mockClear();
+        boardBus.publish("w1", { taskId: "t1", shiftedIds: ["t2", "t3"] });
+        await settle();
+        expect(channel.send).toHaveBeenCalledTimes(1);
+        expect(db.task.findMany.mock.calls[1][0].where.id).toEqual({
+            in: ["t1", "t2", "t3"],
+        });
+    });
+
     it("reports a task that is gone as removed", async () => {
         const channel = open();
         await settle();

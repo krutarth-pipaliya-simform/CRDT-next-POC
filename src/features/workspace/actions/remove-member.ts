@@ -1,12 +1,12 @@
 "use server";
 
-import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
 import {
     announceDeparture,
     deleteMembership,
+    departureTransaction,
 } from "@/features/workspace/lib/delete-membership";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { revokeInvitationsAbove } from "@/features/workspace/lib/revoke-invitations";
@@ -14,7 +14,6 @@ import {
     CONFLICT_ERROR,
     isSerializationConflict,
 } from "@/features/workspace/lib/serialization-conflict";
-import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
 
 export async function removeMemberAction(
@@ -38,31 +37,28 @@ export async function removeMemberAction(
         const callerId = session.user.id;
         let removedUserId = "";
         let unassigned: string[] = [];
-        const outcome = await db.$transaction(
-            async (tx) => {
-                const caller = await tx.workspaceMember.findFirst({
-                    where: { workspaceId, userId: callerId, role: "ADMIN" },
-                    select: { id: true },
-                });
-                if (!caller) return "forbidden" as const;
+        const outcome = await departureTransaction(workspaceId, async (tx) => {
+            const caller = await tx.workspaceMember.findFirst({
+                where: { workspaceId, userId: callerId, role: "ADMIN" },
+                select: { id: true },
+            });
+            if (!caller) return "forbidden" as const;
 
-                const member = await tx.workspaceMember.findUnique({
-                    where: { id: targetMemberId },
-                });
-                if (!member || member.workspaceId !== workspaceId) {
-                    return "not-found" as const;
-                }
-                // Prevent admin from removing themselves
-                if (member.userId === callerId) return "self" as const;
+            const member = await tx.workspaceMember.findUnique({
+                where: { id: targetMemberId },
+            });
+            if (!member || member.workspaceId !== workspaceId) {
+                return "not-found" as const;
+            }
+            // Prevent admin from removing themselves
+            if (member.userId === callerId) return "self" as const;
 
-                // Any outstanding link would let them straight back in.
-                await revokeInvitationsAbove(tx, workspaceId, null);
-                removedUserId = member.userId;
-                unassigned = await deleteMembership(tx, targetMemberId);
-                return "ok" as const;
-            },
-            { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-        );
+            // Any outstanding link would let them straight back in.
+            await revokeInvitationsAbove(tx, workspaceId, null);
+            removedUserId = member.userId;
+            unassigned = await deleteMembership(tx, targetMemberId);
+            return "ok" as const;
+        });
 
         if (outcome === "forbidden") {
             return { error: "Forbidden: Only admins can remove members" };

@@ -1,19 +1,19 @@
 "use server";
 
-import { Prisma, Role } from "@prisma/client";
+import { Role } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
 import {
     announceDeparture,
     deleteMembership,
+    departureTransaction,
 } from "@/features/workspace/lib/delete-membership";
 import {
     CONFLICT_ERROR,
     isSerializationConflict,
 } from "@/features/workspace/lib/serialization-conflict";
 import { boardBus } from "@/lib/board-bus";
-import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
 import { leaveWorkspaceSchema } from "@/schemas/workspace";
 
@@ -65,56 +65,50 @@ export async function leaveWorkspaceAction(
         let unassigned: string[] = [];
         let outcome: "ok" | keyof typeof OUTCOME_ERRORS;
         try {
-            outcome = await db.$transaction(
-                async (tx) => {
-                    const caller = await tx.workspaceMember.findFirst({
-                        where: { workspaceId, userId },
-                        select: { id: true, role: true },
+            outcome = await departureTransaction(workspaceId, async (tx) => {
+                const caller = await tx.workspaceMember.findFirst({
+                    where: { workspaceId, userId },
+                    select: { id: true, role: true },
+                });
+                if (!caller) return "not-member" as const;
+
+                if (caller.role !== Role.ADMIN) {
+                    // Leaving takes no admin away, so Members and Guests
+                    // may always go, even from a workspace without one.
+                    if (transferToMemberId) return "not-admin" as const;
+                } else {
+                    const others = await tx.workspaceMember.findMany({
+                        where: { workspaceId, userId: { not: userId } },
+                        select: { id: true, userId: true, role: true },
                     });
-                    if (!caller) return "not-member" as const;
+                    if (others.length === 0) return "only-member" as const;
 
-                    if (caller.role !== Role.ADMIN) {
-                        // Leaving takes no admin away, so Members and Guests
-                        // may always go, even from a workspace without one.
-                        if (transferToMemberId) return "not-admin" as const;
-                    } else {
-                        const others = await tx.workspaceMember.findMany({
-                            where: { workspaceId, userId: { not: userId } },
-                            select: { id: true, userId: true, role: true },
-                        });
-                        if (others.length === 0) return "only-member" as const;
-
-                        if (transferToMemberId) {
-                            if (
-                                transferToMemberId === caller.id ||
-                                transferToMemberId === userId
-                            ) {
-                                return "self" as const;
-                            }
-                            const target = others.find(
-                                (m) =>
-                                    m.id === transferToMemberId ||
-                                    m.userId === transferToMemberId,
-                            );
-                            if (!target) return "bad-target" as const;
-                            await tx.workspaceMember.update({
-                                where: { id: target.id },
-                                data: { role: Role.ADMIN },
-                            });
-                            newAdminUserId = target.userId;
-                        } else if (!others.some((m) => m.role === Role.ADMIN)) {
-                            return "needs-transfer" as const;
+                    if (transferToMemberId) {
+                        if (
+                            transferToMemberId === caller.id ||
+                            transferToMemberId === userId
+                        ) {
+                            return "self" as const;
                         }
+                        const target = others.find(
+                            (m) =>
+                                m.id === transferToMemberId ||
+                                m.userId === transferToMemberId,
+                        );
+                        if (!target) return "bad-target" as const;
+                        await tx.workspaceMember.update({
+                            where: { id: target.id },
+                            data: { role: Role.ADMIN },
+                        });
+                        newAdminUserId = target.userId;
+                    } else if (!others.some((m) => m.role === Role.ADMIN)) {
+                        return "needs-transfer" as const;
                     }
+                }
 
-                    unassigned = await deleteMembership(tx, caller.id);
-                    return "ok" as const;
-                },
-                {
-                    isolationLevel:
-                        Prisma.TransactionIsolationLevel.Serializable,
-                },
-            );
+                unassigned = await deleteMembership(tx, caller.id);
+                return "ok" as const;
+            });
         } catch (error) {
             if (isSerializationConflict(error))
                 return { error: CONFLICT_ERROR };
