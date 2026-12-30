@@ -24,3 +24,13 @@ it("does not touch the title of another page", () => {
     rerender({ title: "Roadmap" });
     expect(document.title).toBe("Tasks · Team · Converge");
 });
+
+it("keeps following a title with two spaces in a row", () => {
+    document.title = "Road · Team · Converge";
+    const { rerender } = renderHook(({ title }) => useTabTitle(title), {
+        initialProps: { title: "Road" },
+    });
+    rerender({ title: "Road  m" });
+    rerender({ title: "Road  map" });
+    expect(document.title).toBe("Road map · Team · Converge");
+});

@@ -8,6 +8,7 @@ import { CollaborativeEditor } from "@/features/document/components/editor-wrapp
 import { getDocument } from "@/features/document/queries/get-document";
 import { getDocumentTitle } from "@/features/document/queries/get-document-title";
 import { verifyWorkspaceRole } from "@/features/workspace/lib/rbac";
+import { asTemplateValue } from "@/lib/tab-title";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -21,7 +22,7 @@ export async function generateMetadata({
 }: DocumentEditorPageProps): Promise<Metadata> {
     const { workspaceId, documentId } = await params;
     const title = await getDocumentTitle(workspaceId, documentId);
-    return { title: title ?? "Document" };
+    return { title: asTemplateValue(title ?? "Document") };
 }
 
 export default async function DocumentEditorPage({

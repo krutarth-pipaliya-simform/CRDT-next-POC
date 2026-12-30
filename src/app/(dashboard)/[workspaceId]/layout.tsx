@@ -12,6 +12,7 @@ import { getWorkspace } from "@/features/workspace/queries/get-workspace";
 import { getWorkspaceName } from "@/features/workspace/queries/get-workspace-name";
 import { db } from "@/lib/db";
 import { personLabel } from "@/lib/person-label";
+import { asTemplateValue, inTitleTemplate } from "@/lib/tab-title";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -28,7 +29,12 @@ export async function generateMetadata({
     const { workspaceId } = await params;
     const name = await getWorkspaceName(workspaceId);
     if (!name) return {};
-    return { title: { default: name, template: `%s · ${name} · ${APP_NAME}` } };
+    return {
+        title: {
+            default: asTemplateValue(name),
+            template: `%s · ${inTitleTemplate(name)} · ${APP_NAME}`,
+        },
+    };
 }
 
 export default async function WorkspaceLayout({
