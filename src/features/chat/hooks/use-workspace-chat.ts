@@ -128,6 +128,10 @@ export function useWorkspaceChat({
     collabTicket,
 }: UseWorkspaceChatOptions): UseWorkspaceChatResult {
     const lastTypingSentRef = useRef<number>(0);
+    // Per client. Kept when one leaves: a reconnect brings the same ping back.
+    const typingPingsRef = useRef(
+        new Map<number, { typingAt: number; receivedAt: number }>(),
+    );
     const pendingRef = useRef<Map<string, PendingMessage>>(new Map());
     // Text messages whose request failed on the way. `pendingRef` has the order
     // they were typed in; here a failed retry moves to the end. A message the
@@ -345,6 +349,7 @@ export function useWorkspaceChat({
 
         const { awareness } = provider;
         const stillTyping = new Set<string>();
+        const pings = typingPingsRef.current;
 
         awareness.getStates().forEach((state, clientId) => {
             const parsed = chatAwarenessSchema.safeParse(state);
@@ -353,7 +358,19 @@ export function useWorkspaceChat({
             if (clientId === awareness.clientID) return;
             if (user.id === currentUser.id) return;
 
-            if (Date.now() - typing.typingAt < TYPING_TIMEOUT_MS) {
+            // The peer's clock can be wrong: its time only tells a new ping
+            // from a repeated one, and 0 means it stopped.
+            const { typingAt } = typing;
+            let ping = pings.get(clientId);
+            if (ping?.typingAt !== typingAt) {
+                ping = { typingAt, receivedAt: Date.now() };
+                pings.set(clientId, ping);
+            }
+
+            if (
+                typingAt > 0 &&
+                Date.now() - ping.receivedAt < TYPING_TIMEOUT_MS
+            ) {
                 stillTyping.add(user.id);
             }
         });
@@ -544,6 +561,18 @@ export function useWorkspaceChat({
         [participants],
     );
 
+    const clearTyping = useCallback(() => {
+        if (!provider) return;
+        lastTypingSentRef.current = 0;
+        provider.awareness.setLocalStateField("typing", { typingAt: 0 });
+    }, [provider]);
+
+    // Someone who opens the chat later must not take the last ping for a new one
+    const { schedule: clearTypingLater } = useDebouncedCallback(
+        clearTyping,
+        TYPING_TIMEOUT_MS,
+    );
+
     const notifyTyping = useCallback(() => {
         if (!provider || !canPost) return;
 
@@ -552,13 +581,8 @@ export function useWorkspaceChat({
 
         lastTypingSentRef.current = now;
         provider.awareness.setLocalStateField("typing", { typingAt: now });
-    }, [provider, canPost]);
-
-    const clearTyping = useCallback(() => {
-        if (!provider) return;
-        lastTypingSentRef.current = 0;
-        provider.awareness.setLocalStateField("typing", { typingAt: 0 });
-    }, [provider]);
+        clearTypingLater();
+    }, [provider, canPost, clearTypingLater]);
 
     const broadcast = useCallback(
         (message: ChatBroadcast) => {

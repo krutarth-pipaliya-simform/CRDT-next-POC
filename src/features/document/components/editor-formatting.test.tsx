@@ -14,7 +14,7 @@ import TextAlign from "@tiptap/extension-text-align";
 import Underline from "@tiptap/extension-underline";
 import { Editor, type BubbleMenuProps } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 
@@ -205,6 +205,16 @@ describe.each([
         await userEvent.click(screen.getByText(submit));
         expect(href()).toBe("https://example.com/");
         expect(address()).toBeNull();
+    });
+
+    it("leaves Enter to an input method while it composes", async () => {
+        await type("https://example.com/");
+        const input = screen.getByLabelText("Link address");
+        fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+        fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+        expect(href()).toBeUndefined();
+        fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
+        expect(href()).toBe("https://example.com/");
     });
 
     it("refuses an unsafe address and keeps it for correction", async () => {
