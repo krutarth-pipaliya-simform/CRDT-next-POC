@@ -230,6 +230,27 @@ it("filters the cards, and clears the filter", async () => {
     expect(screen.queryByText("No task matches your search")).toBeNull();
 });
 
+it("ignores spaces around the search and leaves them in the field", async () => {
+    render(board());
+    const field = screen.getByLabelText("Filter tasks");
+    await userEvent.type(field, "beta ");
+    expect(cards("TODO")).toEqual(["Beta"]);
+    expect(field).toHaveValue("beta ");
+});
+
+it("treats a search of only spaces as no search", async () => {
+    jest.mocked(moveTaskAction).mockResolvedValue({
+        success: true,
+        data: { ...A, status: "DONE" },
+    });
+    render(board());
+    await userEvent.type(screen.getByLabelText("Filter tasks"), "  ");
+    expect(cards("TODO")).toEqual(["Alpha", "Beta"]);
+    expect(screen.queryByText("No task matches your search")).toBeNull();
+    await drag("a", "DONE");
+    expect(cards("DONE")).toEqual(["Alpha"]);
+});
+
 it("opens the form for the column whose button was pressed", async () => {
     render(board());
     await userEvent.click(
