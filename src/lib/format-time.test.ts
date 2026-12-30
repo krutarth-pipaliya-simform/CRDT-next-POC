@@ -1,9 +1,16 @@
+/**
+ * @jest-environment ./jest.timezone-environment.mjs
+ */
 import {
     formatCalendarDate,
     formatClockTime,
     formatDayLabel,
     formatRelativeTime,
 } from "@/lib/format-time";
+
+declare const setTimeZone: (zone: string) => void;
+
+afterEach(() => setTimeZone("UTC"));
 
 const NOW = new Date("2026-03-15T12:00:00.000Z");
 const ago = (ms: number) => new Date(NOW.getTime() - ms);
@@ -66,6 +73,45 @@ describe("formatDayLabel", () => {
         expect(formatDayLabel(ago(DAY), NOW)).toBe("Yesterday");
     });
 
+    it.each([
+        // season, now, the day before, two days before
+        [
+            "spring",
+            "2026-03-09T00:30:00-04:00",
+            "2026-03-08T12:00:00-04:00",
+            "2026-03-07T12:00:00-05:00",
+        ],
+        [
+            "autumn",
+            "2026-11-01T23:30:00-05:00",
+            "2026-10-31T12:00:00-04:00",
+            "2026-10-30T12:00:00-04:00",
+        ],
+    ])(
+        "counts calendar days across the %s clock change",
+        (_season, now, dayBefore, twoDaysBefore) => {
+            setTimeZone("America/New_York");
+            const at = new Date(now);
+            expect(formatDayLabel(now, at)).toBe("Today");
+            expect(formatDayLabel(dayBefore, at)).toBe("Yesterday");
+            expect(formatDayLabel(twoDaysBefore, at)).toBe(
+                new Date(twoDaysBefore).toLocaleDateString(undefined, {
+                    month: "short",
+                    day: "numeric",
+                }),
+            );
+        },
+    );
+
+    it("finds yesterday across a month and year boundary", () => {
+        expect(
+            formatDayLabel(
+                "2025-12-31T12:00:00Z",
+                new Date("2026-01-01T12:00:00Z"),
+            ),
+        ).toBe("Yesterday");
+    });
+
     it("omits the year within the current year", () => {
         const label = formatDayLabel(new Date("2026-01-02T12:00:00Z"), NOW);
         expect(label).toMatch(/Jan/);
@@ -93,6 +139,21 @@ describe("formatCalendarDate", () => {
             "Oct 27, 2026",
         );
         expect(formatCalendarDate("2026-10-27T12:00:00Z")).toBe("Oct 27, 2026");
+    });
+
+    it.each(["America/New_York", "UTC", "Asia/Kolkata"])(
+        "shows a date without a time as that day in %s",
+        (zone) => {
+            setTimeZone(zone);
+            expect(formatCalendarDate("2026-09-14")).toBe("Sep 14, 2026");
+        },
+    );
+
+    it("shows a real time in the runtime's zone", () => {
+        setTimeZone("America/New_York");
+        const instant = "2026-09-14T02:00:00.000Z";
+        expect(formatCalendarDate(instant)).toBe("Sep 13, 2026");
+        expect(formatCalendarDate(new Date(instant))).toBe("Sep 13, 2026");
     });
 
     it("returns null for null and invalid dates", () => {
