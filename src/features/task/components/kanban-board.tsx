@@ -36,6 +36,7 @@ import {
     boardKeyboardCoordinates,
     columnItemsFrom,
     columnOverlapCollision,
+    dropNeighbours,
     dropPosition,
     findColumn,
 } from "../lib/board-dnd";
@@ -363,6 +364,7 @@ function BoardView({
                     userId: currentUserId,
                     status: column,
                     position,
+                    ...dropNeighbours(state.tasks, column, ids, activeId),
                 }),
                 {
                     name: "[task] move",
@@ -370,6 +372,9 @@ function BoardView({
                     check: "Reload the page to see where it is.",
                 },
             );
+            // First the cards that made room, so the card never shows among
+            // their old positions.
+            if (result.success && result.shifted) applyTasks(result.shifted);
             // On a failure the card goes back to where the server has it,
             // rather than leave the board lying.
             if (placement) {

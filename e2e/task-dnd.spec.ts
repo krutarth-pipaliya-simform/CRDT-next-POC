@@ -284,4 +284,46 @@ test.describe("Kanban drag and drop", () => {
             where: { workspaceId, title: { in: ["K1", "K2", "K3"] } },
         });
     });
+
+    test("lands between two cards that have no room left between them", async ({
+        page,
+    }) => {
+        // What many drops into one gap leave behind. The dragged card has the
+        // lowest id, so a tie with G1 would put it above G1.
+        const run = Date.now();
+        await db.task.createMany({
+            data: [
+                { id: `${run}-b`, title: "G1", position: 1024 },
+                { id: `${run}-c`, title: "G2", position: 1024 + 2 ** -42 },
+                { id: `${run}-a`, title: "G3", position: 2048 },
+            ].map((task) => ({ ...task, status: "BACKLOG", workspaceId })),
+        });
+        await openBoard(page);
+        const other = await page.context().newPage();
+        await other.goto(`/${workspaceId}/tasks`);
+        await expect(card(other, "G3")).toBeVisible();
+        await page.bringToFront();
+
+        const g2 = await card(page, "G2").boundingBox();
+        if (!g2) throw new Error("Missing card box");
+        await dragCardCentreTo(
+            page,
+            "G3",
+            0.5,
+            g2.x + g2.width / 2,
+            g2.y + g2.height * 0.4,
+        );
+        const landed = ["G1", "G3", "G2"];
+        await expect
+            .poll(() => drawnOrder(column(page, "BACKLOG")))
+            .toEqual(landed);
+        await page.mouse.up();
+
+        await expect.poll(() => storedOrder("BACKLOG")).toEqual(landed);
+        for (const board of [page, other]) {
+            await expect
+                .poll(() => drawnOrder(column(board, "BACKLOG")))
+                .toEqual(landed);
+        }
+    });
 });

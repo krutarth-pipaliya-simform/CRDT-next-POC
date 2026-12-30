@@ -38,13 +38,16 @@ export function paddockPresenceTint(userId: string, percent = 32): string {
     return `color-mix(in srgb, ${paddockPresenceVar(userId)} ${percent}%, transparent)`;
 }
 
-/** Up to `count` initials from a display name: "Maya Okafor" → "MO". */
+/**
+ * Up to `count` initials from a display name: "Maya Okafor" → "MO". Split by
+ * code point: `charAt(0)` would cut an emoji in half.
+ */
 export function initialsOf(name: string, count: 1 | 2 = 1): string {
     const letters = name
         .trim()
         .split(/\s+/)
         .filter(Boolean)
-        .map((part) => part.charAt(0).toUpperCase());
+        .map((part) => [...part][0].toUpperCase());
 
     return letters.slice(0, count).join("") || "?";
 }

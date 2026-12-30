@@ -131,15 +131,17 @@ export async function updateTaskAction(
             if (fields.length > 0) return { before, fields };
 
             // In another column its place may already be taken.
-            const newPosition =
-                status !== undefined && status !== before.status
-                    ? await freePosition(tx, {
-                          workspaceId: existing.workspaceId,
-                          taskId,
-                          status,
-                          position: position ?? before.position,
-                      })
-                    : position;
+            const isMoving =
+                position !== undefined ||
+                (status !== undefined && status !== before.status);
+            const place = isMoving
+                ? await freePosition(tx, {
+                      workspaceId: existing.workspaceId,
+                      taskId,
+                      status: status ?? before.status,
+                      position: position ?? before.position,
+                  })
+                : undefined;
 
             const row = await tx.task.update({
                 where: { id: taskId },
@@ -159,14 +161,12 @@ export async function updateTaskAction(
                     ...(parsedDueDate !== undefined
                         ? { dueDate: parsedDueDate }
                         : {}),
-                    ...(newPosition !== undefined
-                        ? { position: newPosition }
-                        : {}),
+                    ...(place ? { position: place.position } : {}),
                     ...laterThan(before),
                 },
                 include: taskAssigneeInclude,
             });
-            return { before, row };
+            return { before, row, shiftedIds: place?.shiftedIds };
         });
         if (!result) return TASK_GONE;
         if (!result.row) {
@@ -178,10 +178,10 @@ export async function updateTaskAction(
                 current: toBoardTask(result.before),
             };
         }
-        const { before, row } = result;
+        const { before, row, shiftedIds } = result;
         const task = toBoardTask(row);
 
-        boardBus.publish(task.workspaceId, { taskId });
+        boardBus.publish(task.workspaceId, { taskId, shiftedIds });
         await notifyTaskChange({
             task,
             previousStatus: before.status,

@@ -22,8 +22,8 @@ export interface InvoiceRecord {
     /** Stripe's human-readable invoice number; `null` on a draft. */
     number: string | null;
     createdAt: Date;
-    periodStart: Date;
-    periodEnd: Date;
+    /** The time it charges for; `null` when that is none, as for a one-off fee. */
+    period: { start: Date; end: Date } | null;
     /** Amounts are in the currency's smallest unit, as Stripe reports them. */
     amountDue: number;
     amountPaid: number;

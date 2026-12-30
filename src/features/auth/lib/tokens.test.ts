@@ -55,7 +55,7 @@ describe("verifyToken", () => {
         await expect(verifyToken("t")).resolves.toEqual({
             error: "Token has expired!",
         });
-        expect(db.user.update).not.toHaveBeenCalled();
+        expect(db.user.updateMany).not.toHaveBeenCalled();
     });
 
     it("rejects a token whose user is gone", async () => {
@@ -71,23 +71,82 @@ describe("verifyToken", () => {
         });
     });
 
-    it("verifies the email and burns the token", async () => {
-        db.verificationToken.findUnique.mockResolvedValue({
-            identifier: "a@b.co",
-            token: "t",
-            expires: new Date(Date.now() + 1000),
-        });
-        db.user.findUnique.mockResolvedValue({ id: "u1" });
+    const unused = () => ({
+        identifier: "a@b.co",
+        token: "t",
+        expires: new Date(Date.now() + 1000),
+    });
+    const used = () => ({ ...unused(), identifier: "verified:a@b.co" });
+
+    it("verifies the email and marks the token used", async () => {
+        db.verificationToken.findUnique.mockResolvedValue(unused());
+        db.verificationToken.updateMany.mockResolvedValue({ count: 1 });
+        db.user.findUnique.mockResolvedValue({ id: "u1", email: "a@b.co" });
 
         await expect(verifyToken("t")).resolves.toEqual({
             success: "Email verified successfully!",
         });
-        expect(db.user.update).toHaveBeenCalledWith({
-            where: { id: "u1" },
+        // Only if nobody used or replaced it since.
+        expect(db.verificationToken.updateMany).toHaveBeenCalledWith({
+            where: { token: "t", identifier: "a@b.co" },
+            data: { identifier: "verified:a@b.co" },
+        });
+        expect(db.user.updateMany).toHaveBeenCalledWith({
+            where: { id: "u1", email: "a@b.co" },
             data: { emailVerified: expect.any(Date) },
         });
-        expect(db.verificationToken.delete).toHaveBeenCalledWith({
-            where: { token: "t" },
-        });
     });
+
+    const writesNothing = () => {
+        expect(db.verificationToken.updateMany).not.toHaveBeenCalled();
+        expect(db.user.updateMany).not.toHaveBeenCalled();
+    };
+
+    it("says a used link's address is verified, and changes nothing", async () => {
+        db.verificationToken.findUnique.mockResolvedValue(used());
+        db.user.findUnique.mockResolvedValue({
+            id: "u1",
+            emailVerified: new Date(),
+        });
+        await expect(verifyToken("t")).resolves.toEqual({
+            success: "Your email address is already verified.",
+        });
+        expect(db.user.findUnique).toHaveBeenCalledWith(
+            expect.objectContaining({ where: { email: "a@b.co" } }),
+        );
+        writesNothing();
+    });
+
+    it.each([
+        ["nobody has the address any more", null],
+        ["its new account is unverified", { id: "u2", emailVerified: null }],
+    ])("refuses a used link when %s", async (_when, user) => {
+        db.verificationToken.findUnique.mockResolvedValue(used());
+        db.user.findUnique.mockResolvedValue(user);
+        db.$queryRaw.mockResolvedValue([]);
+        await expect(verifyToken("t")).resolves.toEqual({
+            error: "Invalid token!",
+        });
+        writesNothing();
+    });
+
+    it.each([
+        ["was used", used(), { success: expect.stringContaining("already") }],
+        ["was replaced", null, { error: "Invalid token!" }],
+    ])(
+        "does not throw when the link %s meanwhile",
+        async (_what, now, result) => {
+            db.verificationToken.findUnique
+                .mockResolvedValueOnce(unused())
+                .mockResolvedValueOnce(now);
+            db.verificationToken.updateMany.mockResolvedValue({ count: 0 });
+            db.user.findUnique.mockResolvedValue({
+                id: "u1",
+                email: "a@b.co",
+                emailVerified: new Date(),
+            });
+            await expect(verifyToken("t")).resolves.toEqual(result);
+            expect(db.user.updateMany).not.toHaveBeenCalled();
+        },
+    );
 });
