@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 
 import { forgetActivity } from "@/features/activity/lib/record-activity";
 import { auth } from "@/features/auth/lib/auth";
+import { forgetNotifications } from "@/features/notification/lib/notify";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { boardBus } from "@/lib/board-bus";
 import { db } from "@/lib/db";
@@ -62,6 +63,7 @@ export async function deleteTaskAction(
         await withBoardLock(task.workspaceId, async (tx) => {
             await tx.task.delete({ where: { id: taskId } });
             await forgetActivity(task.workspaceId, taskId, tx);
+            await forgetNotifications(task.workspaceId, taskId, tx);
         });
 
         boardBus.publish(task.workspaceId, { taskId });
