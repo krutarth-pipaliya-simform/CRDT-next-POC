@@ -59,6 +59,14 @@ describe("RadioCardGroup", () => {
         ).not.toBeChecked();
     });
 
+    it("fills a stretched card, so its outline stays thin", () => {
+        render(<RadioCardGroup name="v" legend="V" options={options} />);
+        for (const radio of screen.getAllByRole("radio")) {
+            expect(radio.closest("label")).toHaveClass("flex", "flex-col");
+            expect(radio.nextElementSibling).toHaveClass("grow");
+        }
+    });
+
     it("selects nothing without a default", () => {
         render(<RadioCardGroup name="v" legend="V" options={options} />);
         for (const radio of screen.getAllByRole("radio")) {
