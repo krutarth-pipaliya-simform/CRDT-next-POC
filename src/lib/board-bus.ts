@@ -3,10 +3,12 @@ import { KeyedBus } from "@/lib/keyed-bus";
 import "server-only";
 
 /**
- * Says which task changed, or whose role in the workspace did (a user id);
- * never the new state: readers load it themselves.
+ * Says which task changed, and which cards moved down to make room for it, or
+ * whose role in the workspace did (a user id); never the new state: readers
+ * load it themselves.
  */
-export type BoardChange = { taskId: string } | { roleOf: string };
+export type BoardChange =
+    { taskId: string; shiftedIds?: string[] } | { roleOf: string };
 
 /**
  * Per-workspace hub behind the board's live updates. Every task write

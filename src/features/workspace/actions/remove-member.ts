@@ -6,8 +6,8 @@ import { auth } from "@/features/auth/lib/auth";
 import {
     announceDeparture,
     deleteMembership,
+    departureTransaction,
 } from "@/features/workspace/lib/delete-membership";
-import { withMembersLock } from "@/features/workspace/lib/members-lock";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { revokeInvitationsAbove } from "@/features/workspace/lib/revoke-invitations";
 import {
@@ -37,7 +37,7 @@ export async function removeMemberAction(
         const callerId = session.user.id;
         let removedUserId = "";
         let unassigned: string[] = [];
-        const outcome = await withMembersLock(workspaceId, async (tx) => {
+        const outcome = await departureTransaction(workspaceId, async (tx) => {
             const caller = await tx.workspaceMember.findFirst({
                 where: { workspaceId, userId: callerId, role: "ADMIN" },
                 select: { id: true },

@@ -23,7 +23,9 @@ test.describe("Authentication", () => {
     });
 
     test.afterEach(async () => {
-        await db.verificationToken.deleteMany({ where: { identifier: email } });
+        await db.verificationToken.deleteMany({
+            where: { identifier: { endsWith: email } },
+        });
         await db.user.deleteMany({ where: { email } });
     });
 
@@ -70,11 +72,12 @@ test.describe("Authentication", () => {
         await expect(page).toHaveURL(/\/login/, { timeout: 15000 });
         await signIn(page, email);
 
-        // The link works once.
+        // Opening it again (a reload, a mail scanner first) is no failure.
         await page.goto(verifyUrl);
         await expect(
-            page.getByRole("heading", { name: "Verification failed" }),
+            page.getByRole("heading", { name: "Email verified" }),
         ).toBeVisible();
+        await expect(page.getByText("already verified")).toBeVisible();
     });
 
     test("keeps an unverified user out until the link is opened", async ({

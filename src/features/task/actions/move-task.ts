@@ -21,7 +21,13 @@ import {
 } from "../types";
 
 export type MoveTaskResult =
-    { success: true; data: TaskWithAssignee } | TaskWriteFailure;
+    | {
+          success: true;
+          data: TaskWithAssignee;
+          /** Cards below it that moved down to make room, if any. */
+          shifted?: TaskWithAssignee[];
+      }
+    | TaskWriteFailure;
 
 /** Read once to find the workspace, and again under the board's lock. */
 const TASK_BEFORE_WRITE = {
@@ -49,7 +55,7 @@ export async function moveTaskAction(input: unknown): Promise<MoveTaskResult> {
 
     if (validated.data.userId !== session.user.id) return TASK_OTHER_USER;
 
-    const { taskId, status } = validated.data;
+    const { taskId, status, position, aboveId, belowId } = validated.data;
 
     const task = await db.task.findUnique({
         where: { id: taskId },
@@ -76,29 +82,38 @@ export async function moveTaskAction(input: unknown): Promise<MoveTaskResult> {
             });
             if (!before) return null;
 
-            const position = await freePosition(tx, {
+            const place = await freePosition(tx, {
                 workspaceId: task.workspaceId,
                 taskId,
                 status,
-                position: validated.data.position,
+                position,
+                aboveId,
+                belowId,
             });
             const moved = await tx.task.update({
                 where: { id: taskId },
                 data: {
                     status,
-                    position,
+                    position: place.position,
                     completedAt: completedAtFor(status, before),
                     ...laterThan(before),
                 },
                 include: taskAssigneeInclude,
             });
-            return { before, moved };
+            const { shiftedIds } = place;
+            const shifted =
+                shiftedIds &&
+                (await tx.task.findMany({
+                    where: { id: { in: shiftedIds } },
+                    include: taskAssigneeInclude,
+                }));
+            return { before, moved, shifted, shiftedIds };
         });
         if (!result) return TASK_GONE;
-        const { before, moved } = result;
+        const { before, moved, shifted, shiftedIds } = result;
         const data = toBoardTask(moved);
 
-        boardBus.publish(moved.workspaceId, { taskId });
+        boardBus.publish(moved.workspaceId, { taskId, shiftedIds });
         await notifyTaskChange({
             task: data,
             previousStatus: before.status,
@@ -107,7 +122,7 @@ export async function moveTaskAction(input: unknown): Promise<MoveTaskResult> {
         });
 
         revalidatePath(`/${task.workspaceId}/tasks`);
-        return { success: true, data };
+        return { success: true, data, shifted: shifted?.map(toBoardTask) };
     } catch (error) {
         reportError("[task] move failed", error, {
             workspaceId: task.workspaceId,

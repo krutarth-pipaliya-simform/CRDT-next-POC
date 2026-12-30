@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client";
 
 import { findUserByEmail } from "@/features/auth/lib/find-user";
 import { db } from "@/lib/db";
+import { reportError } from "@/lib/report-error";
 
 /**
  * Password reset tokens live in the Auth.js `VerificationToken` table beside
@@ -62,6 +63,23 @@ export async function createPasswordResetToken(
     ]);
 
     return { status: "created", token };
+}
+
+/**
+ * Takes back a token whose email could not be sent. Its row is also what the
+ * cooldown reads, so without this a retry is told a link was already sent.
+ * Never throws: the caller is already handling the failed send.
+ */
+export async function discardPasswordResetToken(
+    rawToken: string,
+): Promise<void> {
+    try {
+        await db.verificationToken.deleteMany({
+            where: { token: hashToken(rawToken) },
+        });
+    } catch (error) {
+        reportError("Discard password reset token error:", error);
+    }
 }
 
 /**

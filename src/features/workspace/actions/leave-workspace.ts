@@ -7,8 +7,8 @@ import { auth } from "@/features/auth/lib/auth";
 import {
     announceDeparture,
     deleteMembership,
+    departureTransaction,
 } from "@/features/workspace/lib/delete-membership";
-import { withMembersLock } from "@/features/workspace/lib/members-lock";
 import {
     CONFLICT_ERROR,
     isSerializationConflict,
@@ -65,7 +65,7 @@ export async function leaveWorkspaceAction(
         let unassigned: string[] = [];
         let outcome: "ok" | keyof typeof OUTCOME_ERRORS;
         try {
-            outcome = await withMembersLock(workspaceId, async (tx) => {
+            outcome = await departureTransaction(workspaceId, async (tx) => {
                 const caller = await tx.workspaceMember.findFirst({
                     where: { workspaceId, userId },
                     select: { id: true, role: true },

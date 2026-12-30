@@ -535,6 +535,7 @@ it("takes the members lock, then locks links and members, before it checks and d
     await expectDeleted();
     expect(order).toEqual([
         "members:w1",
+        "board:w1",
         "WorkspaceInvitation",
         "WorkspaceMember",
         "check",

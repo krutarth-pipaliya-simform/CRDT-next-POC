@@ -117,6 +117,15 @@ describe("WorkspaceSwitcher", () => {
         expect(screen.queryByRole("link")).toBeNull();
     });
 
+    it("keeps an emoji at the start of the name whole", () => {
+        render(
+            <WorkspaceSwitcher
+                workspaces={[{ ...WORKSPACES[0], name: "😀 Pit wall" }]}
+            />,
+        );
+        expect(screen.getByText("😀")).toBeInTheDocument();
+    });
+
     it("is absent in a public workspace the caller has not joined", () => {
         params = { workspaceId: "w9" };
         const { container } = render(

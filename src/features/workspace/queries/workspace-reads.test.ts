@@ -227,6 +227,39 @@ describe("getPublicWorkspaces", () => {
         });
     });
 
+    it.each([4, 2_000_000_000, 1e20, Infinity])(
+        "shows the last page for page %p",
+        async (page) => {
+            expect(await getPublicWorkspaces({ page })).toMatchObject({
+                currentPage: 3,
+            });
+            expect(db.workspace.findMany.mock.calls[0][0].skip).toBe(12);
+        },
+    );
+
+    it.each([
+        ["_", "\\_"],
+        ["100%", "100\\%"],
+        ["a\\b", "a\\\\b"],
+        ["a\0b", "ab"],
+    ])("searches for %j literally", async (query, contains) => {
+        await getPublicWorkspaces({ query });
+        const where = {
+            visibility: "PUBLIC",
+            name: { contains, mode: "insensitive" },
+        };
+        expect(db.workspace.count).toHaveBeenCalledWith({ where });
+        expect(db.workspace.findMany.mock.calls[0][0]).toMatchObject({ where });
+    });
+
+    it("orders workspaces made at the same time by id", async () => {
+        await getPublicWorkspaces();
+        expect(db.workspace.findMany.mock.calls[0][0].orderBy).toEqual([
+            { createdAt: "desc" },
+            { id: "desc" },
+        ]);
+    });
+
     it("counts what it searches", async () => {
         db.workspace.count.mockResolvedValue(0);
         expect(

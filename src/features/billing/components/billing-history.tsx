@@ -5,8 +5,8 @@ import { DisplayHeading } from "@/components/paddock/display-heading";
 import { NotchedCard } from "@/components/paddock/notched-card";
 import { Tag } from "@/components/paddock/tag";
 import { cn } from "@/lib/cn";
-import { formatCalendarDate } from "@/lib/format-time";
 
+import { formatBillingDate } from "../lib/format-billing-date";
 import { formatMoney } from "../lib/format-money";
 import { PLANS } from "../lib/plans";
 import type { BillingHistory as BillingHistoryData } from "../types";
@@ -198,7 +198,7 @@ export function BillingHistory({ history }: BillingHistoryProps) {
                                             "paddock-mono whitespace-nowrap",
                                         )}
                                     >
-                                        {formatCalendarDate(invoice.createdAt)}
+                                        {formatBillingDate(invoice.createdAt)}
                                     </td>
                                     <td className={cn(CELL, "paddock-mono")}>
                                         {invoice.number ?? "Draft"}
@@ -209,11 +209,9 @@ export function BillingHistory({ history }: BillingHistoryProps) {
                                             "paddock-mono whitespace-nowrap text-paddock-subtle",
                                         )}
                                     >
-                                        {formatCalendarDate(
-                                            invoice.periodStart,
-                                        )}{" "}
-                                        –{" "}
-                                        {formatCalendarDate(invoice.periodEnd)}
+                                        {invoice.period
+                                            ? `${formatBillingDate(invoice.period.start)} – ${formatBillingDate(invoice.period.end)}`
+                                            : "—"}
                                     </td>
                                     <td
                                         className={cn(
@@ -276,7 +274,7 @@ export function BillingHistory({ history }: BillingHistoryProps) {
                                             "paddock-mono whitespace-nowrap",
                                         )}
                                     >
-                                        {formatCalendarDate(payment.createdAt)}
+                                        {formatBillingDate(payment.createdAt)}
                                     </td>
                                     <td
                                         className={cn(
