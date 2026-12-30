@@ -5,6 +5,10 @@ import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 
 import { useCollabTicketRenewal } from "@/features/collab/hooks/use-collab-ticket-renewal";
+import {
+    destroyProvider,
+    refreshAwarenessOnReconnect,
+} from "@/features/collab/lib/provider-lifecycle";
 import { useRetrier } from "@/hooks/use-retrier";
 import { collabRooms, type CollabTicket } from "@/lib/collab-rooms";
 import { getUserColor } from "@/lib/presence";
@@ -137,28 +141,9 @@ export function useWorkspaceChat({
 
     const [ydoc] = useState<Y.Doc>(() => new Y.Doc());
 
-    const [provider] = useState<WebsocketProvider | null>(() => {
-        // Without a ticket the server would refuse every attempt, and the
-        // provider retries forever; stay offline instead.
-        if (typeof window === "undefined" || !collabTicket) return null;
-
-        try {
-            return new WebsocketProvider(
-                resolveWebSocketUrl(),
-                collabRooms.chat(workspaceId),
-                ydoc,
-                {
-                    connect: false,
-                    params: collabTicket ? { token: collabTicket.token } : {},
-                },
-            );
-        } catch (error) {
-            reportError("[chat] live room failed", error, {
-                throttleKey: "chat-room",
-            });
-            return null;
-        }
-    });
+    // Opened by an effect below, which also destroys it.
+    const [provider, setProvider] = useState<WebsocketProvider | null>(null);
+    const [openingTicket] = useState(collabTicket);
 
     const [access, setAccess] = useState<ChatAccess>("unchanged");
     const canPost =
@@ -377,6 +362,38 @@ export function useWorkspaceChat({
         currentUser.image,
         sweepTyping,
     ]);
+
+    // The live room. After the effect that uses it, so that its cleanup, which
+    // runs in the same order, finds nothing listening any more.
+    useEffect(() => {
+        // Without a ticket the server would refuse every attempt, and the
+        // provider retries forever; stay offline instead.
+        if (!openingTicket) return;
+
+        let opened: WebsocketProvider;
+        try {
+            opened = new WebsocketProvider(
+                resolveWebSocketUrl(),
+                collabRooms.chat(workspaceId),
+                ydoc,
+                { connect: false, params: { token: openingTicket.token } },
+            );
+        } catch (error) {
+            reportError("[chat] live room failed", error, {
+                throttleKey: "chat-room",
+            });
+            return;
+        }
+        refreshAwarenessOnReconnect(opened);
+        // It holds timers and a socket, so it may only be made in an effect
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setProvider(opened);
+
+        return () => {
+            setProvider(null);
+            destroyProvider(opened);
+        };
+    }, [openingTicket, workspaceId, ydoc]);
 
     const participants = useMemo(
         () =>

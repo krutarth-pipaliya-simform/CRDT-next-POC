@@ -6,6 +6,10 @@ import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 
 import { useCollabTicketRenewal } from "@/features/collab/hooks/use-collab-ticket-renewal";
+import {
+    destroyProvider,
+    refreshAwarenessOnReconnect,
+} from "@/features/collab/lib/provider-lifecycle";
 import { collabRooms, type CollabTicket } from "@/lib/collab-rooms";
 import { isOutdatedPageError } from "@/lib/network-error";
 import { getUserColor } from "@/lib/presence";
@@ -30,7 +34,11 @@ import type {
     SaveFailure,
     SaveState,
 } from "../types";
-import { resolveEditingSession } from "../lib/editing-session";
+import {
+    nextTakeoverTimestamp,
+    resolveEditingSession,
+    type EditingSession,
+} from "../lib/editing-session";
 
 export interface UseDocumentCollabOptions {
     documentId: string;
@@ -96,6 +104,8 @@ export function useDocumentCollab({
     const sessionIdRef = useRef<string>("");
     const joinedAtRef = useRef<number>(0);
     const takeoverTimestampRef = useRef<number>(0);
+    // This person's open tabs, this one included, as last heard.
+    const mySessionsRef = useRef<EditingSession[]>([]);
     const isReadOnlyRef = useRef<boolean>(false);
     const isDirtyRef = useRef<boolean>(false);
     // Bumped on every local edit, so a save can tell whether edits arrived
@@ -159,46 +169,14 @@ export function useDocumentCollab({
         return () => meta.unobserve(showTitle);
     }, [ydoc, initialTitle]);
 
-    const [provider] = useState<WebsocketProvider | null>(() => {
-        // Without a ticket the server would refuse every attempt, and the
-        // provider retries forever; stay offline instead.
-        if (typeof window === "undefined" || !collabTicket) return null;
+    // Opened by an effect near the end, which also destroys it.
+    const [provider, setProvider] = useState<WebsocketProvider | null>(null);
+    const [openingTicket] = useState(collabTicket);
 
-        const roomName = collabRooms.document(workspaceId, documentId);
-        const wsProtocol =
-            window.location.protocol === "https:" ? "wss:" : "ws:";
-        const wsHostname = window.location.hostname || "localhost";
-        const defaultWsUrl = `${wsProtocol}//${wsHostname}:1234`;
-        const wsUrl = process.env.NEXT_PUBLIC_COLLAB_WS_URL || defaultWsUrl;
-
-        try {
-            const wsProvider = new WebsocketProvider(wsUrl, roomName, ydoc, {
-                connect: false,
-                params: collabTicket ? { token: collabTicket.token } : {},
-            });
-
-            const userColor = getUserColor(currentUser.id);
-            wsProvider.awareness.setLocalStateField("user", {
-                id: currentUser.id,
-                name: currentUser.name,
-                color: userColor,
-                avatarUrl: currentUser.image ?? null,
-            });
-
-            return wsProvider;
-        } catch (err) {
-            reportError("[document] live room failed", err, {
-                throttleKey: "document-room",
-            });
-            return null;
-        }
-    });
-
-    // Seeded to constants, not from `provider`: it is null while rendering
-    // on the server and set in the browser, so seeding from it made the
-    // hydrating render differ from the server HTML. The provider's status
-    // events update both (as in `useWorkspaceChat`); the connection status
-    // starts from the ticket, a server prop that is the same in both renders.
+    // Seeded to constants, never from `provider`, or the hydrating render could
+    // differ from the server HTML. The provider's status events update both (as
+    // in `useWorkspaceChat`); the connection status starts from the ticket, a
+    // server prop that is the same in both renders.
     const [saveState, setSaveState] = useState<SaveState>("idle");
 
     const [collaborators, setCollaborators] = useState<PresenceUser[]>(() => [
@@ -377,16 +355,31 @@ export function useDocumentCollab({
 
     const takeOverEditing = useCallback(() => {
         if (!provider) return;
-        const now = Date.now();
-        takeoverTimestampRef.current = now;
+        const takeoverTimestamp = nextTakeoverTimestamp(
+            mySessionsRef.current,
+            Date.now(),
+        );
+        takeoverTimestampRef.current = takeoverTimestamp;
         provider.awareness.setLocalStateField("session", {
             sessionId: sessionIdRef.current,
             joinedAt: joinedAtRef.current,
-            takeoverTimestamp: now,
+            takeoverTimestamp,
         });
     }, [provider]);
 
-    // Setup Local Persistence (IndexedDB) and WebSocket event listeners
+    // Local persistence. Per user: it can hold text that was never saved, which
+    // the next person to log in here would otherwise save as theirs.
+    useEffect(() => {
+        const indexeddbProvider = new IndexeddbPersistence(
+            `crdt-doc-${documentId}-${currentUser.id}`,
+            ydoc,
+        );
+        return () => {
+            indexeddbProvider.destroy();
+        };
+    }, [documentId, ydoc, currentUser.id]);
+
+    // Publish this tab in the live room and follow the room
     useEffect(() => {
         if (!sessionIdRef.current) {
             sessionIdRef.current =
@@ -399,18 +392,7 @@ export function useDocumentCollab({
             joinedAtRef.current = Date.now();
         }
 
-        // Per user: it can hold text that was never saved, which the next
-        // person to log in here would otherwise save as theirs.
-        const indexeddbProvider = new IndexeddbPersistence(
-            `crdt-doc-${documentId}-${currentUser.id}`,
-            ydoc,
-        );
-
-        if (!provider) {
-            return () => {
-                indexeddbProvider.destroy();
-            };
-        }
+        if (!provider) return;
 
         const userColor = getUserColor(currentUser.id);
         provider.awareness.setLocalStateField("user", {
@@ -457,12 +439,7 @@ export function useDocumentCollab({
             if (!states) return;
 
             const users: PresenceUser[] = [];
-            const mySessions: Array<{
-                clientId: number;
-                sessionId: string;
-                joinedAt: number;
-                takeoverTimestamp: number;
-            }> = [];
+            const mySessions: EditingSession[] = [];
 
             states.forEach((state, clientId) => {
                 if (state.user) {
@@ -548,6 +525,7 @@ export function useDocumentCollab({
             );
 
             // Multi-session conflict resolution for currentUser
+            mySessionsRef.current = mySessions;
             const verdict = resolveEditingSession(mySessions, {
                 clientId: provider.awareness.clientID,
                 sessionId: sessionIdRef.current,
@@ -615,11 +593,8 @@ export function useDocumentCollab({
             provider.awareness.off("change", handleAwarenessChange);
             provider.awareness.off("update", handleAwarenessChange);
             provider.disconnect();
-            indexeddbProvider.destroy();
         };
     }, [
-        documentId,
-        ydoc,
         provider,
         currentUser.id,
         currentUser.name,
@@ -692,6 +667,45 @@ export function useDocumentCollab({
             void saveUntilClean(performSave, () => isDirtyRef.current);
         };
     }, [performSave, provider]);
+
+    // The live room, opened and destroyed here. After the effects that use the
+    // provider: cleanups run in this order, so by the time it goes nothing
+    // listens to it and the last edits are on their way to the server.
+    useEffect(() => {
+        // Without a ticket the server would refuse every attempt, and the
+        // provider retries forever; stay offline instead.
+        if (!openingTicket) return;
+
+        const wsProtocol =
+            window.location.protocol === "https:" ? "wss:" : "ws:";
+        const wsHostname = window.location.hostname || "localhost";
+        const defaultWsUrl = `${wsProtocol}//${wsHostname}:1234`;
+        const wsUrl = process.env.NEXT_PUBLIC_COLLAB_WS_URL || defaultWsUrl;
+
+        let opened: WebsocketProvider;
+        try {
+            opened = new WebsocketProvider(
+                wsUrl,
+                collabRooms.document(workspaceId, documentId),
+                ydoc,
+                { connect: false, params: { token: openingTicket.token } },
+            );
+        } catch (err) {
+            reportError("[document] live room failed", err, {
+                throttleKey: "document-room",
+            });
+            return;
+        }
+        refreshAwarenessOnReconnect(opened);
+        // It holds timers and a socket, so it may only be made in an effect
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setProvider(opened);
+
+        return () => {
+            setProvider(null);
+            destroyProvider(opened);
+        };
+    }, [openingTicket, workspaceId, documentId, ydoc]);
 
     // Writing the map marks the document dirty, like typing in the body.
     const handleTitleChange = useCallback(

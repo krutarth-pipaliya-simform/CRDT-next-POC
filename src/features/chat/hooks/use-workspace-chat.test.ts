@@ -184,3 +184,28 @@ describe("useWorkspaceChat unsent messages", () => {
         expect(result.current.messages.map((m) => m.body)).toEqual(["one"]);
     });
 });
+
+it("leaves no timer behind when the page is left", () => {
+    const before = jest.getTimerCount();
+    const { unmount } = renderHook(() =>
+        useWorkspaceChat({
+            workspaceId: "w1",
+            initialMessages,
+            initialReadReceipts,
+            currentUser,
+            canPost: true,
+            isViewingLatest: false,
+            collabTicket: {
+                token: "t",
+                userId: "u1",
+                lifetimeMs: 100_000,
+                readOnly: false,
+            },
+        }),
+    );
+    expect(jest.getTimerCount()).toBeGreaterThan(before);
+    unmount();
+    // A closed socket's reconnect timer runs once and finds nothing to do
+    jest.advanceTimersByTime(60_000);
+    expect(jest.getTimerCount()).toBe(before);
+});
