@@ -73,7 +73,10 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
  * string is parsed as UTC midnight, so it is read back in UTC; anything with a
  * time is shown in the runtime's zone.
  */
-export function formatCalendarDate(value: Date | string | null): string | null {
+export function formatCalendarDate(
+    value: Date | string | null,
+    timeZone?: string,
+): string | null {
     if (value === null) return null;
     const date = value instanceof Date ? value : new Date(value);
     if (Number.isNaN(date.getTime())) return null;
@@ -81,6 +84,6 @@ export function formatCalendarDate(value: Date | string | null): string | null {
     const isDateOnly = typeof value === "string" && DATE_ONLY.test(value);
     return new Intl.DateTimeFormat("en-US", {
         dateStyle: "medium",
-        timeZone: isDateOnly ? "UTC" : undefined,
+        timeZone: isDateOnly ? "UTC" : timeZone,
     }).format(date);
 }
