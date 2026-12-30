@@ -173,6 +173,19 @@ describe("ActivityFeed", () => {
         workspaceId: "w2",
     });
 
+    it("never says all is read above an unread row", () => {
+        withInbox(
+            <ActivityFeed workspaceId="w1" initialActivity={[here]} />,
+            [],
+        );
+        expect(
+            screen.getByRole("heading", { name: "1 unread" }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole("button", { name: "Mark all read" }),
+        ).toBeInTheDocument();
+    });
+
     it("shows this workspace only, and counts the rest", async () => {
         withInbox(
             <ActivityFeed workspaceId="w1" initialActivity={[here]} />,

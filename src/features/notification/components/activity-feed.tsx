@@ -70,6 +70,11 @@ export function ActivityFeed({
             ),
         [initialActivity, stored, workspaceId],
     );
+    // While the stream is down, the page can bring rows the count has missed.
+    const unreadHere = Math.max(
+        workspaceUnread,
+        workspaceActivity.filter((item) => !item.readAt).length,
+    );
 
     const handleRead = useCallback(
         (notificationId: string) => {
@@ -107,8 +112,8 @@ export function ActivityFeed({
             <header className="flex flex-wrap items-center justify-between gap-3 border-b border-paddock-rule px-5.5 py-4.5">
                 <div className="flex items-center gap-3.5">
                     <h2 className="paddock-heavy m-0 text-[1.375rem]">
-                        {workspaceUnread > 0
-                            ? `${workspaceUnread} unread`
+                        {unreadHere > 0
+                            ? `${unreadHere} unread`
                             : "All caught up"}
                     </h2>
                     <span className="paddock-mono flex items-center gap-1.5 text-xs text-paddock-subtle">
@@ -124,7 +129,7 @@ export function ActivityFeed({
                     </span>
                 </div>
 
-                {workspaceUnread > 0 ? (
+                {unreadHere > 0 ? (
                     <PaddockButton
                         variant="outline"
                         voice="plain"
