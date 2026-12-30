@@ -14,7 +14,7 @@ import TextAlign from "@tiptap/extension-text-align";
 import Underline from "@tiptap/extension-underline";
 import { Editor, type BubbleMenuProps } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 
@@ -207,11 +207,54 @@ describe.each([
         expect(address()).toBeNull();
     });
 
+    it("leaves Enter to an input method while it composes", async () => {
+        await type("https://example.com/");
+        const input = screen.getByLabelText("Link address");
+        fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+        fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+        expect(href()).toBeUndefined();
+        fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
+        expect(href()).toBe("https://example.com/");
+    });
+
     it("refuses an unsafe address and keeps it for correction", async () => {
         await type("javascript:alert(1){Enter}");
         expect(toast.error).toHaveBeenCalledWith(INVALID_LINK_MESSAGE);
         expect(href()).toBeUndefined();
         expect(address()).toHaveValue("javascript:alert(1)");
+    });
+
+    it("asks for a link anew after going back to the text", async () => {
+        editor.commands.setContent(
+            '<p>word <a href="https://old.test/">other</a> last</p>',
+        );
+        editor.commands.setTextSelection({ from: 1, to: 5 });
+        render(menu());
+        const select = (from: number, to: number) =>
+            act(() => {
+                editor.view.dom.focus();
+                editor.commands.setTextSelection({ from, to });
+            });
+
+        await userEvent.click(button("Link"));
+        await userEvent.type(screen.getByLabelText("Link address"), "one.test");
+        select(6, 11);
+        expect(address()).toBeNull();
+        await userEvent.click(button("Link"));
+        expect(address()).toHaveValue("https://old.test/");
+        select(12, 16);
+        await userEvent.click(button("Link"));
+        expect(address()).toHaveValue("");
+    });
+
+    it("keeps the link field while a colleague's edit moves the selection", async () => {
+        render(menu());
+        await userEvent.click(button("Link"));
+        await userEvent.type(screen.getByLabelText("Link address"), "one");
+        act(() => editor.view.dispatch(editor.state.tr.insertText("Hey ", 1)));
+        expect(editor.state.selection.from).toBe(5);
+        expect(screen.getByLabelText("Link address")).toHaveValue("one");
+        expect(screen.getByLabelText("Link address")).toHaveFocus();
     });
 
     it("starts from the link that is there, and can be left alone", async () => {

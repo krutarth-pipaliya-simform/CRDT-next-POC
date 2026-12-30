@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState } from "react";
 import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
 import Collaboration from "@tiptap/extension-collaboration";
-import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
 import Highlight from "@tiptap/extension-highlight";
 import Image from "@tiptap/extension-image";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -31,6 +30,7 @@ import { usePageUser } from "@/features/collab/hooks/use-page-user";
 
 import { useDocumentCollab } from "../hooks/use-document-collab";
 import { CharacterLimit } from "../lib/character-limit";
+import { CheckedCollaborationCursor } from "../lib/checked-collaboration-cursor";
 import { EditorLink } from "../lib/editor-link";
 import { PendingCaret } from "../lib/pending-caret";
 import { caretScrollRoom, trackShortViewport } from "../lib/short-viewport";
@@ -196,7 +196,7 @@ export function CollaborativeEditor({
         if (provider) {
             list.push(
                 PendingCaret.configure({ provider }),
-                CollaborationCursor.configure({
+                CheckedCollaborationCursor.configure({
                     provider,
                     user: {
                         id: currentUser.id,

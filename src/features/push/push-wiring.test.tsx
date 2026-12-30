@@ -55,6 +55,7 @@ it("the header bell checks this device's subscription", async () => {
             userId="u1"
             initialNotifications={[]}
             initialUnreadCount={0}
+            initialUnreadByWorkspace={{}}
         >
             <NotificationBell />
         </NotificationStoreProvider>,

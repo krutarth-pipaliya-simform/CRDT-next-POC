@@ -7,7 +7,7 @@ export interface EditingSession {
     sessionId: string;
     /** When the tab opened the document (ms). */
     joinedAt: number;
-    /** When the tab last pressed "Take over editing" (ms); 0 if never. */
+    /** Orders takeovers (`nextTakeoverTimestamp`); 0 if it never took over. */
     takeoverTimestamp: number;
 }
 
@@ -18,6 +18,35 @@ export type EditingVerdict =
           alone: boolean;
       }
     | { editing: false; reason: "another_session" | "taken_over" };
+
+/** The last moment a `Date` can hold; no clock reads later. */
+const MAX_TIMESTAMP = 8.64e15;
+
+/**
+ * A takeover time no clock could have given counts as none. Otherwise no later
+ * takeover could be higher, and that tab would keep the document for good.
+ * Never compared with this device's clock: every tab must judge it alike.
+ */
+function takeoverOf({ takeoverTimestamp }: EditingSession): number {
+    return Number.isInteger(takeoverTimestamp) &&
+        takeoverTimestamp > 0 &&
+        takeoverTimestamp < MAX_TIMESTAMP
+        ? takeoverTimestamp
+        : 0;
+}
+
+/**
+ * The time to publish for a takeover pressed now: later than every takeover
+ * this tab has heard of, though the device that made one may have a fast
+ * clock. Two tabs that press at once can publish the same time; the tie-break
+ * in `pickEditingSession` then gives every tab the same winner.
+ */
+export function nextTakeoverTimestamp(
+    sessions: EditingSession[],
+    now: number,
+): number {
+    return Math.max(now, ...sessions.map((s) => takeoverOf(s) + 1));
+}
 
 /**
  * Of the user's open tabs, the one that may edit: the latest explicit
@@ -31,8 +60,8 @@ export function pickEditingSession(
     for (const session of sessions) {
         if (
             !active ||
-            session.takeoverTimestamp > active.takeoverTimestamp ||
-            (session.takeoverTimestamp === active.takeoverTimestamp &&
+            takeoverOf(session) > takeoverOf(active) ||
+            (takeoverOf(session) === takeoverOf(active) &&
                 (session.joinedAt < active.joinedAt ||
                     (session.joinedAt === active.joinedAt &&
                         session.clientId < active.clientId)))
@@ -66,7 +95,7 @@ export function resolveEditingSession(
     return {
         editing: false,
         reason:
-            active.takeoverTimestamp > local.joinedAt
+            takeoverOf(active) > local.joinedAt
                 ? "taken_over"
                 : "another_session",
     };

@@ -12,8 +12,7 @@ const invoice: InvoiceRecord = {
     id: "in_1",
     number: "CNV-0001",
     createdAt: day("03-01"),
-    periodStart: day("03-01"),
-    periodEnd: day("04-01"),
+    period: { start: day("03-01"), end: day("04-01") },
     amountDue: 2900,
     amountPaid: 2900,
     currency: "usd",
@@ -47,6 +46,7 @@ it("shows what was paid on a paid invoice, and what is owed on an open one", () 
             ...invoice,
             id: "in_2",
             number: null,
+            period: null,
             status: "open",
             amountPaid: 0,
             hostedUrl: null,
@@ -64,7 +64,7 @@ it("shows what was paid on a paid invoice, and what is owed on an open one", () 
         "href",
         invoice.pdfUrl,
     );
-    expect(open).toHaveTextContent(/Draft.*\$29\.00.*Open/);
+    expect(open).toHaveTextContent(/Draft—\$29\.00.*Open/);
     expect(within(open).queryByRole("link")).toBeNull();
 });
 

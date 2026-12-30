@@ -15,8 +15,8 @@ jest.mock("@/features/auth/lib/auth", () =>
 jest.mock("@/features/workspace/lib/rbac", () => ({
     getWorkspaceRole: jest.fn().mockResolvedValue("ADMIN"),
 }));
-// The Prisma client it checks against does not load in jsdom.
-jest.mock("@/lib/prisma-errors", () => ({ isMissingRecord: jest.fn() }));
+// The Prisma client does not load in jsdom, and a refused name never gets to it.
+jest.mock("@prisma/client", () => ({ Prisma: {} }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 
 it("keeps the typed name and chosen visibility after an error", async () => {

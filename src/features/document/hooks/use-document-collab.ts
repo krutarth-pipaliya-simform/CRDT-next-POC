@@ -6,15 +6,22 @@ import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 
 import { useCollabTicketRenewal } from "@/features/collab/hooks/use-collab-ticket-renewal";
+import {
+    destroyProvider,
+    refreshAwarenessOnReconnect,
+} from "@/features/collab/lib/provider-lifecycle";
+import { useRetrier } from "@/hooks/use-retrier";
 import { collabRooms, type CollabTicket } from "@/lib/collab-rooms";
 import { isOutdatedPageError } from "@/lib/network-error";
 import { getUserColor } from "@/lib/presence";
 import { reportCallFailure, reportError } from "@/lib/report-error";
+import { documentAwarenessSchema } from "@/schemas/awareness";
 import {
     DOCUMENT_STATE_MAX_BYTES,
     DOCUMENT_TOO_LARGE_ERROR,
 } from "@/schemas/document";
 
+import { getMissingUpdateAction } from "../actions/get-missing-update";
 import { saveDocumentAction } from "../actions/save-document";
 import {
     documentMeta,
@@ -30,7 +37,24 @@ import type {
     SaveFailure,
     SaveState,
 } from "../types";
-import { resolveEditingSession } from "../lib/editing-session";
+import {
+    nextTakeoverTimestamp,
+    resolveEditingSession,
+    type EditingSession,
+} from "../lib/editing-session";
+
+/** Origin of updates read from the database: they need no saving. */
+const STORED_COPY = "stored-copy";
+
+function fromBase64(base64: string): Uint8Array {
+    return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+}
+
+function toBase64(bytes: Uint8Array): string {
+    return btoa(
+        Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""),
+    );
+}
 
 export interface UseDocumentCollabOptions {
     documentId: string;
@@ -96,6 +120,8 @@ export function useDocumentCollab({
     const sessionIdRef = useRef<string>("");
     const joinedAtRef = useRef<number>(0);
     const takeoverTimestampRef = useRef<number>(0);
+    // This person's open tabs, this one included, as last heard.
+    const mySessionsRef = useRef<EditingSession[]>([]);
     const isReadOnlyRef = useRef<boolean>(false);
     const isDirtyRef = useRef<boolean>(false);
     // Bumped on every local edit, so a save can tell whether edits arrived
@@ -127,11 +153,7 @@ export function useDocumentCollab({
         const doc = new Y.Doc();
         if (initialContentBase64) {
             try {
-                const binary = Uint8Array.from(
-                    atob(initialContentBase64),
-                    (c) => c.charCodeAt(0),
-                );
-                Y.applyUpdate(doc, binary);
+                Y.applyUpdate(doc, fromBase64(initialContentBase64));
             } catch (err) {
                 // This also runs while rendering on the server.
                 if (typeof window !== "undefined") {
@@ -159,46 +181,14 @@ export function useDocumentCollab({
         return () => meta.unobserve(showTitle);
     }, [ydoc, initialTitle]);
 
-    const [provider] = useState<WebsocketProvider | null>(() => {
-        // Without a ticket the server would refuse every attempt, and the
-        // provider retries forever; stay offline instead.
-        if (typeof window === "undefined" || !collabTicket) return null;
+    // Opened by an effect near the end, which also destroys it.
+    const [provider, setProvider] = useState<WebsocketProvider | null>(null);
+    const [openingTicket] = useState(collabTicket);
 
-        const roomName = collabRooms.document(workspaceId, documentId);
-        const wsProtocol =
-            window.location.protocol === "https:" ? "wss:" : "ws:";
-        const wsHostname = window.location.hostname || "localhost";
-        const defaultWsUrl = `${wsProtocol}//${wsHostname}:1234`;
-        const wsUrl = process.env.NEXT_PUBLIC_COLLAB_WS_URL || defaultWsUrl;
-
-        try {
-            const wsProvider = new WebsocketProvider(wsUrl, roomName, ydoc, {
-                connect: false,
-                params: collabTicket ? { token: collabTicket.token } : {},
-            });
-
-            const userColor = getUserColor(currentUser.id);
-            wsProvider.awareness.setLocalStateField("user", {
-                id: currentUser.id,
-                name: currentUser.name,
-                color: userColor,
-                avatarUrl: currentUser.image ?? null,
-            });
-
-            return wsProvider;
-        } catch (err) {
-            reportError("[document] live room failed", err, {
-                throttleKey: "document-room",
-            });
-            return null;
-        }
-    });
-
-    // Seeded to constants, not from `provider`: it is null while rendering
-    // on the server and set in the browser, so seeding from it made the
-    // hydrating render differ from the server HTML. The provider's status
-    // events update both (as in `useWorkspaceChat`); the connection status
-    // starts from the ticket, a server prop that is the same in both renders.
+    // Seeded to constants, never from `provider`, or the hydrating render could
+    // differ from the server HTML. The provider's status events update both (as
+    // in `useWorkspaceChat`); the connection status starts from the ticket, a
+    // server prop that is the same in both renders.
     const [saveState, setSaveState] = useState<SaveState>("idle");
 
     const [collaborators, setCollaborators] = useState<PresenceUser[]>(() => [
@@ -291,15 +281,12 @@ export function useDocumentCollab({
                     fail({ code: "rejected", error: DOCUMENT_TOO_LARGE_ERROR });
                     return;
                 }
-                const binaryString = Array.from(state, (byte) =>
-                    String.fromCharCode(byte),
-                ).join("");
 
                 const result = await saveDocumentAction({
                     id: documentId,
                     workspaceId,
                     userId: currentUser.id,
-                    contentBase64: btoa(binaryString),
+                    contentBase64: toBase64(state),
                 });
 
                 isOutdatedRef.current = false;
@@ -375,18 +362,59 @@ export function useDocumentCollab({
         lostReason === "other_user",
     );
 
+    // The room may have been empty, and so freed, since this tab was last in
+    // it: what others wrote meanwhile is then only in the database.
+    const { run: fetchMissing } = useRetrier(async () => {
+        // The next sync asks again
+        if (!provider?.synced) return true;
+        try {
+            const missing = await getMissingUpdateAction({
+                id: documentId,
+                workspaceId,
+                userId: currentUser.id,
+                stateVectorBase64: toBase64(Y.encodeStateVector(ydoc)),
+            });
+            if (missing) {
+                Y.applyUpdate(ydoc, fromBase64(missing), STORED_COPY);
+            }
+            return true;
+        } catch (err) {
+            reportCallFailure("[document] refresh call failed", err, {
+                workspaceId,
+                extra: { documentId },
+            });
+            // Only a reload helps then
+            return isOutdatedPageError(err);
+        }
+    });
+
     const takeOverEditing = useCallback(() => {
         if (!provider) return;
-        const now = Date.now();
-        takeoverTimestampRef.current = now;
+        const takeoverTimestamp = nextTakeoverTimestamp(
+            mySessionsRef.current,
+            Date.now(),
+        );
+        takeoverTimestampRef.current = takeoverTimestamp;
         provider.awareness.setLocalStateField("session", {
             sessionId: sessionIdRef.current,
             joinedAt: joinedAtRef.current,
-            takeoverTimestamp: now,
+            takeoverTimestamp,
         });
     }, [provider]);
 
-    // Setup Local Persistence (IndexedDB) and WebSocket event listeners
+    // Local persistence. Per user: it can hold text that was never saved, which
+    // the next person to log in here would otherwise save as theirs.
+    useEffect(() => {
+        const indexeddbProvider = new IndexeddbPersistence(
+            `crdt-doc-${documentId}-${currentUser.id}`,
+            ydoc,
+        );
+        return () => {
+            indexeddbProvider.destroy();
+        };
+    }, [documentId, ydoc, currentUser.id]);
+
+    // Publish this tab in the live room and follow the room
     useEffect(() => {
         if (!sessionIdRef.current) {
             sessionIdRef.current =
@@ -399,18 +427,7 @@ export function useDocumentCollab({
             joinedAtRef.current = Date.now();
         }
 
-        // Per user: it can hold text that was never saved, which the next
-        // person to log in here would otherwise save as theirs.
-        const indexeddbProvider = new IndexeddbPersistence(
-            `crdt-doc-${documentId}-${currentUser.id}`,
-            ydoc,
-        );
-
-        if (!provider) {
-            return () => {
-                indexeddbProvider.destroy();
-            };
-        }
+        if (!provider) return;
 
         const userColor = getUserColor(currentUser.id);
         provider.awareness.setLocalStateField("user", {
@@ -449,6 +466,7 @@ export function useDocumentCollab({
                 // Edits made offline: save them now that this tab has also
                 // received what everyone else did meanwhile.
                 void performSave();
+                fetchMissing();
             }
         };
 
@@ -457,65 +475,28 @@ export function useDocumentCollab({
             if (!states) return;
 
             const users: PresenceUser[] = [];
-            const mySessions: Array<{
-                clientId: number;
-                sessionId: string;
-                joinedAt: number;
-                takeoverTimestamp: number;
-            }> = [];
+            const mySessions: EditingSession[] = [];
 
             states.forEach((state, clientId) => {
-                if (state.user) {
-                    const userId =
-                        typeof state.user.id === "string" && state.user.id
-                            ? state.user.id
-                            : clientId === provider.awareness.clientID
-                              ? currentUser.id
-                              : `user-${clientId}`;
-                    const userName =
-                        state.user.name || "Anonymous Collaborator";
-                    const color = state.user.color || getUserColor(userId);
-                    const avatarUrl = state.user.avatarUrl || null;
+                const parsed = documentAwarenessSchema.safeParse(state);
+                if (!parsed.success) return;
+                const { user, session } = parsed.data;
 
-                    users.push({
-                        id: userId,
-                        name: userName,
-                        color,
-                        avatarUrl,
-                        lastActive: Date.now(),
+                users.push({
+                    id: user.id,
+                    name: user.name || "Anonymous Collaborator",
+                    color: user.color ?? getUserColor(user.id),
+                    avatarUrl: user.avatarUrl ?? null,
+                    lastActive: Date.now(),
+                });
+
+                if (user.id === currentUser.id) {
+                    mySessions.push({
+                        clientId,
+                        sessionId: session?.sessionId ?? String(clientId),
+                        joinedAt: session?.joinedAt ?? 0,
+                        takeoverTimestamp: session?.takeoverTimestamp ?? 0,
                     });
-
-                    if (
-                        userId === currentUser.id ||
-                        state.user.id === currentUser.id
-                    ) {
-                        const sess =
-                            (state.session as
-                                | {
-                                      sessionId?: string;
-                                      joinedAt?: number;
-                                      takeoverTimestamp?: number;
-                                  }
-                                | undefined) || {};
-                        const sessId =
-                            typeof sess.sessionId === "string"
-                                ? sess.sessionId
-                                : String(clientId);
-                        const joinedAt =
-                            typeof sess.joinedAt === "number"
-                                ? sess.joinedAt
-                                : 0;
-                        const takeover =
-                            typeof sess.takeoverTimestamp === "number"
-                                ? sess.takeoverTimestamp
-                                : 0;
-                        mySessions.push({
-                            clientId,
-                            sessionId: sessId,
-                            joinedAt,
-                            takeoverTimestamp: takeover,
-                        });
-                    }
                 }
             });
 
@@ -548,6 +529,7 @@ export function useDocumentCollab({
             );
 
             // Multi-session conflict resolution for currentUser
+            mySessionsRef.current = mySessions;
             const verdict = resolveEditingSession(mySessions, {
                 clientId: provider.awareness.clientID,
                 sessionId: sessionIdRef.current,
@@ -615,22 +597,21 @@ export function useDocumentCollab({
             provider.awareness.off("change", handleAwarenessChange);
             provider.awareness.off("update", handleAwarenessChange);
             provider.disconnect();
-            indexeddbProvider.destroy();
         };
     }, [
-        documentId,
-        ydoc,
         provider,
         currentUser.id,
         currentUser.name,
         currentUser.image,
         performSave,
         markDirty,
+        fetchMissing,
     ]);
 
     // Mark document dirty on Y.Doc updates ONLY if active editor
     useEffect(() => {
         const handleUpdate = (_update: Uint8Array, origin: unknown) => {
+            if (origin === STORED_COPY) return;
             if (isReadOnlyRef.current) {
                 changedWhileReadOnlyRef.current = true;
                 return;
@@ -692,6 +673,45 @@ export function useDocumentCollab({
             void saveUntilClean(performSave, () => isDirtyRef.current);
         };
     }, [performSave, provider]);
+
+    // The live room, opened and destroyed here. After the effects that use the
+    // provider: cleanups run in this order, so by the time it goes nothing
+    // listens to it and the last edits are on their way to the server.
+    useEffect(() => {
+        // Without a ticket the server would refuse every attempt, and the
+        // provider retries forever; stay offline instead.
+        if (!openingTicket) return;
+
+        const wsProtocol =
+            window.location.protocol === "https:" ? "wss:" : "ws:";
+        const wsHostname = window.location.hostname || "localhost";
+        const defaultWsUrl = `${wsProtocol}//${wsHostname}:1234`;
+        const wsUrl = process.env.NEXT_PUBLIC_COLLAB_WS_URL || defaultWsUrl;
+
+        let opened: WebsocketProvider;
+        try {
+            opened = new WebsocketProvider(
+                wsUrl,
+                collabRooms.document(workspaceId, documentId),
+                ydoc,
+                { connect: false, params: { token: openingTicket.token } },
+            );
+        } catch (err) {
+            reportError("[document] live room failed", err, {
+                throttleKey: "document-room",
+            });
+            return;
+        }
+        refreshAwarenessOnReconnect(opened);
+        // It holds timers and a socket, so it may only be made in an effect
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setProvider(opened);
+
+        return () => {
+            setProvider(null);
+            destroyProvider(opened);
+        };
+    }, [openingTicket, workspaceId, documentId, ydoc]);
 
     // Writing the map marks the document dirty, like typing in the body.
     const handleTitleChange = useCallback(

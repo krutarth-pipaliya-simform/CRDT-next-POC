@@ -11,6 +11,7 @@ import {
 import { ArrowRight } from "lucide-react";
 
 import { cn } from "@/lib/cn";
+import { isComposing } from "@/lib/is-composing";
 
 /** The box grows with the text up to this height, then scrolls. */
 const MAX_HEIGHT_PX = 180;
@@ -72,11 +73,7 @@ export function ChatComposer({
     }
 
     function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-        if (
-            event.key === "Enter" &&
-            !event.shiftKey &&
-            !event.nativeEvent.isComposing
-        ) {
+        if (event.key === "Enter" && !event.shiftKey && !isComposing(event)) {
             event.preventDefault();
             send();
         }

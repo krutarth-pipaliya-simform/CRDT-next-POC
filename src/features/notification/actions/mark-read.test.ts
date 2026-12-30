@@ -15,7 +15,10 @@ jest.mock("@/features/auth/lib/auth", () =>
 
 beforeEach(() => {
     resetDb();
-    db.notification.count.mockResolvedValue(3);
+    db.notification.groupBy.mockResolvedValue([
+        { workspaceId: "w1", _count: { _all: 1 } },
+        { workspaceId: "w2", _count: { _all: 2 } },
+    ]);
 });
 
 describe.each<
@@ -51,22 +54,27 @@ describe.each<
         expect(db.notification.updateMany).not.toHaveBeenCalled();
     });
 
-    it("answers with the caller's count", async () => {
+    it("answers with the caller's counts", async () => {
         signInAs("u1");
         expect(await mark("u1")).toEqual({
             success: true,
-            data: { unreadCount: 3 },
+            data: { unreadCount: 3, unreadByWorkspace: { w1: 1, w2: 2 } },
         });
-        expect(db.notification.count).toHaveBeenCalledWith({
-            where: { recipientId: "u1", readAt: null },
-        });
+        expect(db.notification.groupBy).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: { recipientId: "u1", readAt: null },
+            }),
+        );
         expect(reportError).not.toHaveBeenCalled();
     });
 
     it("reports a database failure once", async () => {
         signInAs("u1");
         db.notification.updateMany.mockRejectedValue(new Error("db down"));
-        expect((await mark("u1")).success).toBe(false);
+        expect(await mark("u1")).toMatchObject({
+            success: false,
+            code: "failed",
+        });
         expect(reportError).toHaveBeenCalledTimes(1);
     });
 
@@ -74,7 +82,7 @@ describe.each<
         signInAs("u2");
         expect((await mark("u1")).success).toBe(false);
         expect(db.notification.updateMany).not.toHaveBeenCalled();
-        expect(db.notification.count).not.toHaveBeenCalled();
+        expect(db.notification.groupBy).not.toHaveBeenCalled();
         expect(reportError).not.toHaveBeenCalled();
     });
 });

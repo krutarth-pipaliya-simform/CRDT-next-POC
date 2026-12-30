@@ -36,7 +36,7 @@ const config = {
         "^server-only$": "<rootDir>/jest.server-only.ts",
         // The collab server's own imports name the compiled `.js` files
         // (NodeNext); tests load its TypeScript sources.
-        "^(\\./collab-auth|\\./sentry-scrub|\\.\\./config/(?:env|sentry))\\.js$":
+        "^(\\./collab-auth|\\./awareness-schema|\\./sentry-scrub|\\.\\./config/(?:env|sentry))\\.js$":
             "$1",
     },
 
