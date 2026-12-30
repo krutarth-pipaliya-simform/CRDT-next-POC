@@ -20,6 +20,7 @@ const tx = {
         delete: jest.fn(),
     },
     task: { findMany: jest.fn() },
+    $executeRaw: jest.fn(),
 };
 
 beforeEach(() => {

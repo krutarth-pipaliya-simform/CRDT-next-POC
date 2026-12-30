@@ -8,6 +8,7 @@ import {
     cancelLateBilling,
     cancelWorkspaceBilling,
 } from "@/features/billing/lib/cancel-workspace-billing";
+import { lockBoard } from "@/features/task/lib/board-lock";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import {
     CONFLICT_ERROR,
@@ -24,12 +25,13 @@ import { deleteUploadFolder } from "@/lib/upload-storage";
  * row that went with it.
  *
  * The locks make a demotion or a second delete wait. They are taken in the
- * order the other membership writes use, links first (`revokeInvitationsAbove`)
- * and members second, and by id: any other order deadlocks with them.
+ * order the other membership writes use, the board first, links next (`revokeInvitationsAbove`)
+ * and members last, and by id: any other order deadlocks with them.
  */
 async function deleteAsAdmin(workspaceId: string, userId: string) {
     return db.$transaction(
         async (tx) => {
+            await lockBoard(tx, workspaceId);
             await tx.$queryRaw`SELECT "id" FROM "WorkspaceInvitation" WHERE "workspaceId" = ${workspaceId} ORDER BY "id" FOR UPDATE`;
             await tx.$queryRaw`SELECT "id" FROM "WorkspaceMember" WHERE "workspaceId" = ${workspaceId} ORDER BY "id" FOR UPDATE`;
             // Separate statements, so they see what the locks waited for.

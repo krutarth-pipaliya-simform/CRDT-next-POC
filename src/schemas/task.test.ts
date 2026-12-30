@@ -141,6 +141,17 @@ describe("task mutation schemas", () => {
         ).toBe(true);
     });
 
+    it.each([NaN, Infinity, -Infinity, 1e300, -1e300])(
+        "refuses the position %s",
+        (position) => {
+            const task = { taskId: "t1", userId: "u1", position };
+            expect(
+                moveTaskSchema.safeParse({ ...task, status: "DONE" }).success,
+            ).toBe(false);
+            expect(updateTaskSchema.safeParse(task).success).toBe(false);
+        },
+    );
+
     it("validates priority and delete payloads", () => {
         expect(
             setTaskPrioritySchema.safeParse({

@@ -1,10 +1,22 @@
-import type { Prisma } from "@prisma/client";
+import type { Prisma, TaskStatus } from "@prisma/client";
 
 import { db } from "@/lib/db";
 
-import { positionBetween } from "./position";
+import { byPosition, makeRoom, type DropNeighbours } from "./position";
 
 import "server-only";
+
+/**
+ * Makes every other task write in the workspace wait until `tx` ends. Take it
+ * before any row lock (links, members, tasks): every holder does, and another
+ * order deadlocks with them.
+ */
+export async function lockBoard(
+    tx: Prisma.TransactionClient,
+    workspaceId: string,
+): Promise<void> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`board:${workspaceId}`}))`;
+}
 
 /**
  * Runs a task write while no other task write in the workspace can run, so it
@@ -17,7 +29,7 @@ export function withBoardLock<T>(
     write: (tx: Prisma.TransactionClient) => Promise<T>,
 ): Promise<T> {
     return db.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`board:${workspaceId}`}))`;
+        await lockBoard(tx, workspaceId);
         return write(tx);
     });
 }
@@ -34,9 +46,13 @@ export function laterThan(before: { updatedAt: Date }): { updatedAt?: Date } {
 }
 
 /**
- * `position`, or just after it when another card in the column already has
- * it: two people dropping cards into the same gap compute the same number,
- * and a tie has no order. Call it inside `withBoardLock`.
+ * The position for a card placed in a column (see `makeRoom`), after moving
+ * the cards below it down where there was no room left. Returns the ids of
+ * those too: publish them with the card once the write is committed. Call it
+ * inside `withBoardLock`.
+ *
+ * Cards that only made room were not edited, so their `updatedAt` goes up by
+ * the one millisecond that makes boards take the new position, and no more.
  */
 export async function freePosition(
     tx: Prisma.TransactionClient,
@@ -44,25 +60,29 @@ export async function freePosition(
         workspaceId,
         taskId,
         status,
-        position,
-    }: {
+        ...target
+    }: DropNeighbours & {
         workspaceId: string;
         taskId: string;
-        status: Prisma.TaskCreateInput["status"];
+        status: TaskStatus;
         position: number;
     },
-): Promise<number> {
-    const others = { workspaceId, status, id: { not: taskId } };
-    const taken = await tx.task.findFirst({
-        where: { ...others, position },
-        select: { id: true },
+): Promise<{ position: number; shiftedIds?: string[] }> {
+    const column = await tx.task.findMany({
+        where: { workspaceId, status, id: { not: taskId } },
+        select: { id: true, position: true },
     });
-    if (!taken) return position;
+    const { position, shifted } = makeRoom(column.sort(byPosition), target);
+    if (shifted.length === 0) return { position };
 
-    const next = await tx.task.findFirst({
-        where: { ...others, position: { gt: position } },
-        orderBy: { position: "asc" },
-        select: { position: true },
-    });
-    return positionBetween(position, next?.position);
+    const shiftedIds = shifted.map((card) => card.id);
+    const positions = shifted.map((card) => card.position);
+    await tx.$executeRaw`
+        UPDATE "Task" AS task
+        SET "position" = room."position",
+            "updatedAt" = task."updatedAt" + interval '1 millisecond'
+        FROM unnest(${shiftedIds}::text[], ${positions}::float8[])
+            AS room("id", "position")
+        WHERE task."id" = room."id"`;
+    return { position, shiftedIds };
 }
