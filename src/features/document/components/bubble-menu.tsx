@@ -22,6 +22,7 @@ import {
 import { toast } from "sonner";
 
 import { cn } from "@/lib/cn";
+import { isComposing } from "@/lib/is-composing";
 
 import { applyLink, INVALID_LINK_MESSAGE } from "../lib/apply-link";
 import { selectFormatState } from "../lib/editor-format-state";
@@ -181,7 +182,7 @@ export function EditorBubbleMenu({
                         value={linkUrl}
                         onChange={(e) => setLinkUrl(e.target.value)}
                         onKeyDown={(e) => {
-                            if (e.key === "Enter") {
+                            if (e.key === "Enter" && !isComposing(e)) {
                                 e.preventDefault();
                                 setLink();
                             } else if (e.key === "Escape") {
