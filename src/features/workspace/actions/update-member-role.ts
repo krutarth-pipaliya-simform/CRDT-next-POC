@@ -1,9 +1,9 @@
 "use server";
 
-import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
+import { withMembersLock } from "@/features/workspace/lib/members-lock";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { revokeInvitationsAbove } from "@/features/workspace/lib/revoke-invitations";
 import {
@@ -11,7 +11,6 @@ import {
     isSerializationConflict,
 } from "@/features/workspace/lib/serialization-conflict";
 import { boardBus } from "@/lib/board-bus";
-import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
 import { grantsMoreAccess, updateMemberRoleSchema } from "@/schemas/workspace";
 
@@ -61,40 +60,36 @@ export async function updateMemberRoleAction(
     const callerId = session.user.id;
     let changedUserId: string | null;
     try {
-        // Serializable, with the caller's admin row re-read inside: two
-        // admins demoting each other at once would otherwise both pass their
-        // checks and leave the workspace with no admin. Postgres aborts one
-        // of them instead (P2034).
-        const outcome = await db.$transaction(
-            async (tx) => {
-                const caller = await tx.workspaceMember.findFirst({
-                    where: { workspaceId, userId: callerId, role: "ADMIN" },
-                    select: { id: true },
-                });
-                if (!caller) return "forbidden" as const;
+        // The caller's admin row is read again under the lock: two admins
+        // demoting each other at once would otherwise both pass their checks
+        // and leave the workspace with no admin. The second one is refused.
+        const outcome = await withMembersLock(workspaceId, async (tx) => {
+            const caller = await tx.workspaceMember.findFirst({
+                where: { workspaceId, userId: callerId, role: "ADMIN" },
+                select: { id: true },
+            });
+            if (!caller) return "forbidden" as const;
 
-                const member = await tx.workspaceMember.findUnique({
-                    where: { id: memberId },
-                    select: { workspaceId: true, userId: true, role: true },
-                });
-                if (!member || member.workspaceId !== workspaceId) {
-                    return "not-found" as const;
-                }
-                if (member.userId === callerId) return "self" as const;
+            const member = await tx.workspaceMember.findUnique({
+                where: { id: memberId },
+                select: { workspaceId: true, userId: true, role: true },
+            });
+            if (!member || member.workspaceId !== workspaceId) {
+                return "not-found" as const;
+            }
+            if (member.userId === callerId) return "self" as const;
 
-                if (member.role === role) return { changedUserId: null };
+            if (member.role === role) return { changedUserId: null };
 
-                if (grantsMoreAccess(member.role, role)) {
-                    await revokeInvitationsAbove(tx, workspaceId, role);
-                }
-                await tx.workspaceMember.update({
-                    where: { id: memberId },
-                    data: { role },
-                });
-                return { changedUserId: member.userId };
-            },
-            { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-        );
+            if (grantsMoreAccess(member.role, role)) {
+                await revokeInvitationsAbove(tx, workspaceId, role);
+            }
+            await tx.workspaceMember.update({
+                where: { id: memberId },
+                data: { role },
+            });
+            return { changedUserId: member.userId };
+        });
 
         if (typeof outcome === "string") {
             return { success: false, error: OUTCOME_ERRORS[outcome] };

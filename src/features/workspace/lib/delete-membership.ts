@@ -1,43 +1,25 @@
-import { Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 
 import { lockBoard } from "@/features/task/lib/board-lock";
 import { boardBus } from "@/lib/board-bus";
-import { db } from "@/lib/db";
 
-import { isSerializationConflict } from "./serialization-conflict";
+import { withMembersLock } from "./members-lock";
 
 import "server-only";
 
-const ATTEMPTS = 5;
-
 /**
- * The transaction around `deleteMembership`: serializable, holding the board
- * lock, because the delete also writes the person's tasks. Postgres takes the
- * snapshot before the wait for the lock is over, so a task moved meanwhile
- * aborts it; it then runs again from the start. `run` must cope with that.
+ * The transaction around `deleteMembership`. It holds the members lock and,
+ * because the delete also writes the person's tasks, the board lock. Each
+ * statement in `run` sees what those waited for, so nothing has to run again.
  */
-export async function departureTransaction<T>(
+export function departureTransaction<T>(
     workspaceId: string,
     run: (tx: Prisma.TransactionClient) => Promise<T>,
 ): Promise<T> {
-    for (let attempt = 1; ; attempt++) {
-        try {
-            return await db.$transaction(
-                async (tx) => {
-                    await lockBoard(tx, workspaceId);
-                    return run(tx);
-                },
-                {
-                    isolationLevel:
-                        Prisma.TransactionIsolationLevel.Serializable,
-                },
-            );
-        } catch (error) {
-            if (attempt === ATTEMPTS || !isSerializationConflict(error)) {
-                throw error;
-            }
-        }
-    }
+    return withMembersLock(workspaceId, async (tx) => {
+        await lockBoard(tx, workspaceId);
+        return run(tx);
+    });
 }
 
 /**

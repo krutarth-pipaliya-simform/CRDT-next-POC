@@ -56,10 +56,10 @@ export async function leaveWorkspaceAction(
             };
         }
 
-        // Serializable, with every membership read inside, like
+        // Every membership is read under the lock, like in
         // updateMemberRoleAction: a just-demoted admin must not appoint one,
         // and two admins leaving at once must not both rely on the other
-        // staying (Postgres aborts one of them, P2034).
+        // staying.
         const userId = session.user.id;
         let newAdminUserId: string | null = null;
         let unassigned: string[] = [];

@@ -8,8 +8,8 @@ import "server-only";
 
 /**
  * Makes every other task write in the workspace wait until `tx` ends. Take it
- * before any row lock (links, members, tasks): every holder does, and another
- * order deadlocks with them.
+ * after `withMembersLock`, where both are needed, and before any row lock
+ * (links, members, tasks): every holder does, and another order deadlocks.
  */
 export async function lockBoard(
     tx: Prisma.TransactionClient,

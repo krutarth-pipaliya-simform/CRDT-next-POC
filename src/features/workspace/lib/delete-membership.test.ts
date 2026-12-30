@@ -1,5 +1,3 @@
-import { Prisma } from "@prisma/client";
-
 import { deleteWorkspaceAction } from "@/features/workspace/actions/delete-workspace";
 import { departureTransaction } from "@/features/workspace/lib/delete-membership";
 import { signInAs } from "@/test/mock-auth";
@@ -17,51 +15,31 @@ jest.mock("@/features/billing/lib/cancel-workspace-billing", () => ({
 }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 
-const conflict = new Prisma.PrismaClientKnownRequestError("conflict", {
-    code: "P2034",
-    clientVersion: "test",
-});
-
 beforeEach(() => resetDb());
 
 describe("departureTransaction", () => {
-    it("holds the board lock before it runs, serializable", async () => {
-        const order: string[] = [];
-        db.$executeRaw.mockImplementation(async () => order.push("lock"));
+    it("holds the members lock and the board lock before it runs", async () => {
+        const order: unknown[] = [];
+        db.$executeRaw.mockImplementation(async (_sql, name) =>
+            order.push(name),
+        );
         await departureTransaction("w1", async () => order.push("run"));
-        expect(order).toEqual(["lock", "run"]);
-        expect(db.$executeRaw.mock.calls[0]).toContain("board:w1");
+        expect(order).toEqual(["members:w1", "board:w1", "run"]);
         expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), {
-            isolationLevel: "Serializable",
+            isolationLevel: "ReadCommitted",
         });
-    });
-
-    it("runs again when a task moved meanwhile", async () => {
-        const run = jest
-            .fn()
-            .mockRejectedValueOnce(conflict)
-            .mockResolvedValue("ok");
-        expect(await departureTransaction("w1", run)).toBe("ok");
-        expect(run).toHaveBeenCalledTimes(2);
-    });
-
-    it("gives up after five conflicts, and at once on another error", async () => {
-        const run = jest.fn().mockRejectedValue(conflict);
-        await expect(departureTransaction("w1", run)).rejects.toBe(conflict);
-        expect(run).toHaveBeenCalledTimes(5);
-
-        const broken = jest.fn().mockRejectedValue(new Error("down"));
-        await expect(departureTransaction("w1", broken)).rejects.toThrow();
-        expect(broken).toHaveBeenCalledTimes(1);
     });
 });
 
-it("deleting a workspace takes the board lock before any row lock", async () => {
+it("deleting a workspace takes the members lock, the board lock, then row locks", async () => {
     signInAs("u1");
     db.workspaceMember.findFirst.mockResolvedValue(null);
     await deleteWorkspaceAction("w1");
-    expect(db.$executeRaw.mock.calls[0]).toContain("board:w1");
-    expect(db.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(db.$executeRaw.mock.calls.map(([, name]) => name)).toEqual([
+        "members:w1",
+        "board:w1",
+    ]);
+    expect(db.$executeRaw.mock.invocationCallOrder[1]).toBeLessThan(
         db.$queryRaw.mock.invocationCallOrder[0],
     );
 });

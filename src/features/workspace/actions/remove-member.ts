@@ -31,7 +31,7 @@ export async function removeMemberAction(
             return { error: "Forbidden: Only admins can remove members" };
         }
 
-        // Serializable with the caller's admin row re-read inside, like
+        // The caller's admin row is read again under the lock, like in
         // updateMemberRoleAction: an admin removing another admin while that
         // admin demotes them must not leave the workspace without one.
         const callerId = session.user.id;
