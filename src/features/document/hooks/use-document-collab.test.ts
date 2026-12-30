@@ -12,11 +12,15 @@ import * as Y from "yjs";
 
 import { useCollabTicketRenewal } from "@/features/collab/hooks/use-collab-ticket-renewal";
 
+import { getMissingUpdateAction } from "../actions/get-missing-update";
 import { saveDocumentAction } from "../actions/save-document";
 import { readDocumentTitle, writeDocumentTitle } from "../lib/document-title";
 import { useDocumentCollab } from "./use-document-collab";
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+jest.mock("../actions/get-missing-update", () => ({
+    getMissingUpdateAction: jest.fn(),
+}));
 jest.mock("../actions/save-document", () => ({
     saveDocumentAction: jest.fn(),
 }));
@@ -93,6 +97,7 @@ jest.mock("y-indexeddb", () => ({
 }));
 
 const mockSave = jest.mocked(saveDocumentAction);
+const mockMissing = jest.mocked(getMissingUpdateAction);
 const SAVED = {
     success: true as const,
     data: { id: "d1", updatedAt: new Date(0) },
@@ -150,6 +155,7 @@ function lastSavedDoc(): Y.Doc {
 beforeEach(() => {
     jest.useFakeTimers();
     mockSave.mockReset().mockResolvedValue(SAVED);
+    mockMissing.mockReset().mockResolvedValue(null);
 });
 afterEach(() => {
     jest.useRealTimers();
@@ -624,5 +630,38 @@ describe("useDocumentCollab when the ticket renews", () => {
         expect(lastSavedDoc().getText("default").toString()).toBe(
             "typed while signed out",
         );
+    });
+});
+
+describe("useDocumentCollab coming back to a freed room", () => {
+    it("shows what was stored meanwhile, once, without saving it again", async () => {
+        const stored = new Y.Doc();
+        stored.getText("default").insert(0, "old");
+        const hook = render(stored);
+        await connect();
+        act(() => FakeProvider.last.drop());
+
+        stored.getText("default").insert(3, " and new");
+        mockMissing
+            .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+            .mockImplementation(async (input) => {
+                const { stateVectorBase64 } = input as {
+                    stateVectorBase64: string;
+                };
+                return Buffer.from(
+                    Y.encodeStateAsUpdate(
+                        stored,
+                        Buffer.from(stateVectorBase64, "base64"),
+                    ),
+                ).toString("base64");
+            });
+        await connect();
+        await wait(5000);
+        await connect();
+        expect(hook.current.ydoc.getText("default").toString()).toBe(
+            "old and new",
+        );
+        await wait(10_000);
+        expect(mockSave).not.toHaveBeenCalled();
     });
 });

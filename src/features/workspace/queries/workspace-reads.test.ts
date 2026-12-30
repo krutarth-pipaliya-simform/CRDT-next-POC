@@ -161,11 +161,11 @@ it("shows the newest messages, oldest first", async () => {
         { ...row, id: "new" },
         { ...row, id: "old" },
     ]);
-    const messages = await getWorkspaceMessages("w1", 2);
+    const messages = await getWorkspaceMessages("w1");
     expect(messages.map(({ id }) => id)).toEqual(["old", "new"]);
     expect(db.message.findMany.mock.calls[0][0]).toMatchObject({
         orderBy: { createdAt: "desc" },
-        take: 2,
+        take: 50,
     });
     expect(messages[0].author.name).toBe("Unnamed member 1234");
 });

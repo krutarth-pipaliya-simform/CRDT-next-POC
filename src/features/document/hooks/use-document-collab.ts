@@ -6,6 +6,7 @@ import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 
 import { useCollabTicketRenewal } from "@/features/collab/hooks/use-collab-ticket-renewal";
+import { useRetrier } from "@/hooks/use-retrier";
 import { collabRooms, type CollabTicket } from "@/lib/collab-rooms";
 import { isOutdatedPageError } from "@/lib/network-error";
 import { getUserColor } from "@/lib/presence";
@@ -15,6 +16,7 @@ import {
     DOCUMENT_TOO_LARGE_ERROR,
 } from "@/schemas/document";
 
+import { getMissingUpdateAction } from "../actions/get-missing-update";
 import { saveDocumentAction } from "../actions/save-document";
 import {
     documentMeta,
@@ -31,6 +33,19 @@ import type {
     SaveState,
 } from "../types";
 import { resolveEditingSession } from "../lib/editing-session";
+
+/** Origin of updates read from the database: they need no saving. */
+const STORED_COPY = "stored-copy";
+
+function fromBase64(base64: string): Uint8Array {
+    return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+}
+
+function toBase64(bytes: Uint8Array): string {
+    return btoa(
+        Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""),
+    );
+}
 
 export interface UseDocumentCollabOptions {
     documentId: string;
@@ -127,11 +142,7 @@ export function useDocumentCollab({
         const doc = new Y.Doc();
         if (initialContentBase64) {
             try {
-                const binary = Uint8Array.from(
-                    atob(initialContentBase64),
-                    (c) => c.charCodeAt(0),
-                );
-                Y.applyUpdate(doc, binary);
+                Y.applyUpdate(doc, fromBase64(initialContentBase64));
             } catch (err) {
                 // This also runs while rendering on the server.
                 if (typeof window !== "undefined") {
@@ -291,15 +302,12 @@ export function useDocumentCollab({
                     fail({ code: "rejected", error: DOCUMENT_TOO_LARGE_ERROR });
                     return;
                 }
-                const binaryString = Array.from(state, (byte) =>
-                    String.fromCharCode(byte),
-                ).join("");
 
                 const result = await saveDocumentAction({
                     id: documentId,
                     workspaceId,
                     userId: currentUser.id,
-                    contentBase64: btoa(binaryString),
+                    contentBase64: toBase64(state),
                 });
 
                 isOutdatedRef.current = false;
@@ -375,6 +383,32 @@ export function useDocumentCollab({
         lostReason === "other_user",
     );
 
+    // The room may have been empty, and so freed, since this tab was last in
+    // it: what others wrote meanwhile is then only in the database.
+    const { run: fetchMissing } = useRetrier(async () => {
+        // The next sync asks again
+        if (!provider?.synced) return true;
+        try {
+            const missing = await getMissingUpdateAction({
+                id: documentId,
+                workspaceId,
+                userId: currentUser.id,
+                stateVectorBase64: toBase64(Y.encodeStateVector(ydoc)),
+            });
+            if (missing) {
+                Y.applyUpdate(ydoc, fromBase64(missing), STORED_COPY);
+            }
+            return true;
+        } catch (err) {
+            reportCallFailure("[document] refresh call failed", err, {
+                workspaceId,
+                extra: { documentId },
+            });
+            // Only a reload helps then
+            return isOutdatedPageError(err);
+        }
+    });
+
     const takeOverEditing = useCallback(() => {
         if (!provider) return;
         const now = Date.now();
@@ -449,6 +483,7 @@ export function useDocumentCollab({
                 // Edits made offline: save them now that this tab has also
                 // received what everyone else did meanwhile.
                 void performSave();
+                fetchMissing();
             }
         };
 
@@ -626,11 +661,13 @@ export function useDocumentCollab({
         currentUser.image,
         performSave,
         markDirty,
+        fetchMissing,
     ]);
 
     // Mark document dirty on Y.Doc updates ONLY if active editor
     useEffect(() => {
         const handleUpdate = (_update: Uint8Array, origin: unknown) => {
+            if (origin === STORED_COPY) return;
             if (isReadOnlyRef.current) {
                 changedWhileReadOnlyRef.current = true;
                 return;
