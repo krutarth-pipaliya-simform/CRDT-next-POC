@@ -249,4 +249,81 @@ test.describe("Kanban drag and drop", () => {
         await page.keyboard.press("Enter");
         await expect(page.locator("dialog[open]")).toHaveCount(1);
     });
+
+    test("keeps every step of keys pressed faster than the board draws", async ({
+        page,
+    }) => {
+        await db.task.createMany({
+            data: ["K1", "K2", "K3"].map((title, i) => ({
+                title,
+                status: "REVIEW" as const,
+                position: (i + 1) * 1024,
+                workspaceId,
+            })),
+        });
+        await openBoard(page);
+        const press = async (title: string, ...keys: string[]) => {
+            await card(page, title).focus();
+            for (const key of keys) await page.keyboard.press(key);
+        };
+
+        await press("K1", "Space", "ArrowDown", "ArrowDown", "Space");
+        await expect
+            .poll(() => storedOrder("REVIEW"))
+            .toEqual(["K2", "K3", "K1"]);
+
+        await press("K2", "Space", "ArrowLeft", "ArrowLeft", "Space");
+        await expect.poll(() => storedOrder("TODO")).toContain("K2");
+
+        // Escape does not wait for the keys before it.
+        await press("K3", "Space", "ArrowRight", "Escape");
+        await expect(column(page, "REVIEW")).not.toHaveClass(/ring-inset/);
+        await page.waitForTimeout(600);
+        expect(await storedOrder("REVIEW")).toEqual(["K3", "K1"]);
+        await db.task.deleteMany({
+            where: { workspaceId, title: { in: ["K1", "K2", "K3"] } },
+        });
+    });
+
+    test("lands between two cards that have no room left between them", async ({
+        page,
+    }) => {
+        // What many drops into one gap leave behind. The dragged card has the
+        // lowest id, so a tie with G1 would put it above G1.
+        const run = Date.now();
+        await db.task.createMany({
+            data: [
+                { id: `${run}-b`, title: "G1", position: 1024 },
+                { id: `${run}-c`, title: "G2", position: 1024 + 2 ** -42 },
+                { id: `${run}-a`, title: "G3", position: 2048 },
+            ].map((task) => ({ ...task, status: "BACKLOG", workspaceId })),
+        });
+        await openBoard(page);
+        const other = await page.context().newPage();
+        await other.goto(`/${workspaceId}/tasks`);
+        await expect(card(other, "G3")).toBeVisible();
+        await page.bringToFront();
+
+        const g2 = await card(page, "G2").boundingBox();
+        if (!g2) throw new Error("Missing card box");
+        await dragCardCentreTo(
+            page,
+            "G3",
+            0.5,
+            g2.x + g2.width / 2,
+            g2.y + g2.height * 0.4,
+        );
+        const landed = ["G1", "G3", "G2"];
+        await expect
+            .poll(() => drawnOrder(column(page, "BACKLOG")))
+            .toEqual(landed);
+        await page.mouse.up();
+
+        await expect.poll(() => storedOrder("BACKLOG")).toEqual(landed);
+        for (const board of [page, other]) {
+            await expect
+                .poll(() => drawnOrder(column(board, "BACKLOG")))
+                .toEqual(landed);
+        }
+    });
 });

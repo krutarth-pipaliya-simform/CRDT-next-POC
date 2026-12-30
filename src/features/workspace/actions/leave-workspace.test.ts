@@ -13,6 +13,7 @@ const other = (role: string) => ({ id: "m2", userId: "u2", role });
 
 /** Only the transaction's client answers, so a read outside it fails. */
 const tx = {
+    $executeRaw: jest.fn(),
     workspaceMember: {
         findFirst: jest.fn(),
         findMany: jest.fn(),
@@ -25,6 +26,7 @@ const tx = {
 beforeEach(() => {
     resetDb();
     auth.mockReset();
+    tx.$executeRaw.mockReset();
     Object.values(tx.workspaceMember).forEach((method) => method.mockReset());
     tx.task.findMany.mockResolvedValue([]);
     signInAs("u1");
@@ -32,15 +34,16 @@ beforeEach(() => {
 });
 
 describe("leaveWorkspaceAction", () => {
-    it("runs in a serializable transaction", async () => {
+    it("reads under the members lock", async () => {
         tx.workspaceMember.findFirst.mockResolvedValue({
             id: "m1",
             role: "MEMBER",
         });
         await leaveWorkspaceAction("w1");
-        expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), {
-            isolationLevel: "Serializable",
-        });
+        expect(tx.$executeRaw.mock.calls[0]).toContain("members:w1");
+        expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+            tx.workspaceMember.findFirst.mock.invocationCallOrder[0],
+        );
     });
 
     it("tells open boards which tasks lost their assignee", async () => {

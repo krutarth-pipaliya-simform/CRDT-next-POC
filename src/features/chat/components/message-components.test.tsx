@@ -29,6 +29,10 @@ describe("MessageComposer", () => {
     const image = new File(["x"], "me.png", { type: "image/png" });
     const program = new File(["x"], "run.exe");
     const pending = () => screen.queryByTestId("chat-pending-attachment");
+    const clipboard = (data: Record<string, string>, files = [image]) => ({
+        files,
+        getData: (type: string) => data[type] ?? "",
+    });
 
     it("sends on Enter, but not on Shift+Enter", async () => {
         show();
@@ -79,13 +83,52 @@ describe("MessageComposer", () => {
     it("takes a pasted file, but leaves pasted text to the browser", () => {
         show();
         const text = createEvent.paste(input(), {
-            clipboardData: { files: [] },
+            clipboardData: clipboard({ "text/plain": "hello" }, []),
         });
         fireEvent(input(), text);
         expect(text.defaultPrevented).toBe(false);
 
-        fireEvent.paste(input(), { clipboardData: { files: [image] } });
+        fireEvent.paste(input(), { clipboardData: clipboard({}) });
         expect(pending()).toHaveTextContent("me.png");
+    });
+
+    const picture =
+        '<meta charset="utf-8"><img src="https://a.test/1" alt="Cat">';
+    const cells = "<style>td{}</style><table><td>Q1</td><td>9</td></table>";
+    it.each([
+        ["cells", { "text/plain": "Q1\t9\n", "text/html": cells }, false],
+        ["plain text", { "text/plain": "Q1" }, false],
+        ["a web picture", { "text/html": picture }, true],
+        [
+            "a web picture with its description",
+            { "text/plain": "Cat", "text/html": picture },
+            true,
+        ],
+        ["blank text", { "text/plain": " \r\n" }, true],
+        ["a file's path", { "text/plain": "/home/ada/me.png" }, true],
+    ])("pasting %s with a picture", (_, data, attaches) => {
+        show();
+        const paste = createEvent.paste(input(), {
+            clipboardData: clipboard(data),
+        });
+        fireEvent(input(), paste);
+        expect(paste.defaultPrevented).toBe(attaches);
+        expect(pending() !== null).toBe(attaches);
+    });
+
+    it.each([
+        ["composing", { isComposing: true }],
+        ["Safari, composition just ended", { keyCode: 229 }],
+    ])("leaves Enter to an input method: %s", (_, key) => {
+        show();
+        fireEvent.change(input(), { target: { value: "にほん" } });
+        const enter = createEvent.keyDown(input(), { key: "Enter", ...key });
+        fireEvent(input(), enter);
+        expect(enter.defaultPrevented).toBe(false);
+        expect(onSend).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(input(), { key: "Enter", keyCode: 13 });
+        expect(onSend).toHaveBeenCalledWith("にほん", null);
     });
 
     it("takes a dropped file, and says why one is refused", () => {

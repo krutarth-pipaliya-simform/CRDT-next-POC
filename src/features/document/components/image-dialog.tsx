@@ -1,6 +1,7 @@
 "use client";
 
 import {
+    useEffect,
     useId,
     useRef,
     useState,
@@ -17,13 +18,15 @@ import { PillTabs, pillTabIds } from "@/components/paddock/pill-tabs";
 import { cn } from "@/lib/cn";
 import { reportCallFailure } from "@/lib/report-error";
 
+import { discardDocumentImageAction } from "../actions/discard-document-image";
 import { uploadDocumentImageAction } from "../actions/upload-document-image";
 import { normalizeImageUrl } from "../lib/editor-urls";
 
 export interface ImageDialogProps {
     open: boolean;
     onClose: () => void;
-    onInsert: (data: { src: string; alt?: string }) => void;
+    /** Returns false when the document takes no edits any more. */
+    onInsert: (data: { src: string; alt?: string }) => boolean;
     workspaceId: string;
     /** Who opened the page; the upload is refused for anybody else. */
     userId: string;
@@ -48,6 +51,16 @@ export function ImageDialog({
     const [isDragging, setIsDragging] = useState(false);
 
     const fileInputRef = useRef<HTMLInputElement>(null);
+    // Counts cancels (closing, removing the image): the result of a file read
+    // or an upload that began before the latest one must be ignored.
+    const cancelsRef = useRef(0);
+    // Leaving the page cancels too: the editor to insert into is gone.
+    useEffect(
+        () => () => {
+            cancelsRef.current += 1;
+        },
+        [],
+    );
     // The actions sit in the dialog footer, outside the <form>.
     const formId = useId();
     const { tabId, panelId } = pillTabIds("image-dialog", tab);
@@ -63,6 +76,7 @@ export function ImageDialog({
     };
 
     const handleClose = () => {
+        cancelsRef.current += 1;
         resetState();
         onClose();
     };
@@ -83,8 +97,10 @@ export function ImageDialog({
         setError(null);
         setSelectedFile(file);
 
+        const cancels = cancelsRef.current;
         const reader = new FileReader();
         reader.onload = (event) => {
+            if (cancelsRef.current !== cancels) return;
             const result = event.target?.result;
             if (typeof result === "string") {
                 setPreviewUrl(result);
@@ -134,6 +150,7 @@ export function ImageDialog({
             }
 
             setIsUploading(true);
+            const cancels = cancelsRef.current;
 
             try {
                 const formData = new FormData();
@@ -142,16 +159,32 @@ export function ImageDialog({
                 formData.append("userId", userId);
 
                 const res = await uploadDocumentImageAction(formData);
+                if (cancelsRef.current !== cancels) {
+                    // Stored after all, and no document will show it. If this
+                    // fails the file stays, which harms nobody.
+                    if (res.success) {
+                        await discardDocumentImageAction(res.data).catch(
+                            () => {},
+                        );
+                    }
+                    return;
+                }
                 if (res.success) {
-                    onInsert({
+                    const isInserted = onInsert({
                         src: res.data.url,
                         alt: alt.trim() || selectedFile.name,
                     });
                     handleClose();
+                    if (!isInserted) {
+                        await discardDocumentImageAction(res.data).catch(
+                            () => {},
+                        );
+                    }
                     return;
                 }
                 setError(res.error);
             } catch (error) {
+                if (cancelsRef.current !== cancels) return;
                 reportCallFailure("[document] image call failed", error);
                 setError(
                     "The image could not be uploaded. Check your connection and try again.",
@@ -200,7 +233,6 @@ export function ImageDialog({
                         variant="outline"
                         voice="plain"
                         onClick={handleClose}
-                        disabled={isUploading}
                     >
                         Cancel
                     </PaddockButton>
@@ -309,6 +341,8 @@ export function ImageDialog({
                                     <button
                                         type="button"
                                         onClick={() => {
+                                            cancelsRef.current += 1;
+                                            setIsUploading(false);
                                             setSelectedFile(null);
                                             setPreviewUrl(null);
                                             setError(null);

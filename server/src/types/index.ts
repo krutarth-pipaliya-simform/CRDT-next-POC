@@ -55,4 +55,6 @@ export interface AppEnvConfig {
     corsOrigins: string[];
     /** Shared with the app, which signs the tickets this server checks. */
     collabSecret: string;
+    /** How long an empty room is kept. */
+    roomIdleMs: number;
 }

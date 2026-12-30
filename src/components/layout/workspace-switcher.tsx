@@ -4,6 +4,7 @@ import { useRef, type KeyboardEvent } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import Link from "next/link";
 
+import { initialsOf } from "@/components/paddock/paddock-presence";
 import { useCurrentWorkspace } from "@/hooks/use-current-workspace";
 import { useOutsideClick } from "@/hooks/use-outside-click";
 import { useShellPanel } from "@/stores/shell-ui-store";
@@ -55,7 +56,7 @@ export function WorkspaceSwitcher({ workspaces }: WorkspaceSwitcherProps) {
                     // No room for it next to the name on the narrowest phones.
                     className="paddock-night paddock-heavy flex size-9 max-[22rem]:hidden shrink-0 items-center justify-center rounded-full text-[0.9375rem] text-paddock-lime"
                 >
-                    {current.name.charAt(0)}
+                    {initialsOf(current.name)}
                 </span>
                 <span className="min-w-0 truncate">{current.name}</span>
                 <ChevronDown

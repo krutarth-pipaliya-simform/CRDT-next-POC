@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { forgetActivity } from "@/features/activity/lib/record-activity";
 import { auth } from "@/features/auth/lib/auth";
+import { forgetNotifications } from "@/features/notification/lib/notify";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
 import { isMissingRecord } from "@/lib/prisma-errors";
@@ -41,8 +42,9 @@ export async function deleteDocumentAction(
 
     try {
         await db.$transaction([
-            forgetActivity(workspaceId, id),
             db.document.delete({ where: { id, workspaceId } }),
+            forgetActivity(workspaceId, id),
+            forgetNotifications(workspaceId, id),
         ]);
 
         revalidatePath(`/${workspaceId}/documents`);

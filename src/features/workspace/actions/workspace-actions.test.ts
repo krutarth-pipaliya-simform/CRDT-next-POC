@@ -70,6 +70,14 @@ function expectNothingWritten() {
     }
 }
 
+/** The caller's row is read once more after the lock is taken. */
+function expectLockedCheck() {
+    expect(db.$executeRaw.mock.calls[0]).toContain("members:w1");
+    const [lock] = db.$executeRaw.mock.invocationCallOrder;
+    const reads = db.workspaceMember.findFirst.mock.invocationCallOrder;
+    expect(reads.at(-1)).toBeGreaterThan(lock);
+}
+
 describe.each<[string, () => Promise<object>]>([
     ["invite", () => createInvitationAction("w1")],
     ["delete", () => deleteWorkspaceAction("w1")],
@@ -97,6 +105,36 @@ describe.each<[string, () => Promise<object>]>([
             error: expect.stringContaining("Forbidden: Only admins"),
         });
         expectNothingWritten();
+    });
+});
+
+// Their own check runs before the write, so a removal or demotion can land
+// between the two.
+describe.each<[string, () => Promise<object>]>([
+    ["createInvitationAction", () => createInvitationAction("w1")],
+    [
+        "updateWorkspaceAction",
+        () => updateWorkspaceAction("w1", null, settings()),
+    ],
+])("%s, when the caller loses the role meanwhile", (_name, act) => {
+    it("writes nothing", async () => {
+        db.workspaceMember.findFirst
+            .mockResolvedValueOnce({ id: "m-caller", role: "ADMIN" })
+            .mockResolvedValueOnce(null);
+        expect(await act()).toMatchObject({
+            error: expect.stringContaining("Forbidden: Only admins"),
+        });
+        expect(db.workspaceMember.findFirst).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                where: { workspaceId: "w1", userId: "u1", role: "ADMIN" },
+            }),
+        );
+        expectNothingWritten();
+    });
+
+    it("checks again under the members lock", async () => {
+        await act();
+        expectLockedCheck();
     });
 });
 
@@ -303,11 +341,9 @@ describe.each<[string, () => Promise<object>, string]>([
     });
 
     // Without it, two admins acting on each other could leave none.
-    it("runs in a serializable transaction", async () => {
+    it("checks again under the members lock", async () => {
         await act();
-        expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), {
-            isolationLevel: "Serializable",
-        });
+        expectLockedCheck();
     });
 
     it("reports any other failure", async () => {

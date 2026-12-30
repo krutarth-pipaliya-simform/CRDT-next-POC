@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import { captureException } from "@sentry/nextjs";
+import { StrictMode } from "react";
 import { act, renderHook } from "@testing-library/react";
 import {
     Awareness,
@@ -12,11 +13,15 @@ import * as Y from "yjs";
 
 import { useCollabTicketRenewal } from "@/features/collab/hooks/use-collab-ticket-renewal";
 
+import { getMissingUpdateAction } from "../actions/get-missing-update";
 import { saveDocumentAction } from "../actions/save-document";
 import { readDocumentTitle, writeDocumentTitle } from "../lib/document-title";
 import { useDocumentCollab } from "./use-document-collab";
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+jest.mock("../actions/get-missing-update", () => ({
+    getMissingUpdateAction: jest.fn(),
+}));
 jest.mock("../actions/save-document", () => ({
     saveDocumentAction: jest.fn(),
 }));
@@ -32,7 +37,11 @@ class FakeProvider {
     synced = false;
     private listeners = new Map<string, Set<(arg: unknown) => void>>();
 
-    constructor(_url: string, _room: string, doc: Y.Doc) {
+    constructor(
+        _url: string,
+        _room: string,
+        readonly doc: Y.Doc,
+    ) {
         this.awareness = new Awareness(doc);
         FakeProvider.last = this;
     }
@@ -48,6 +57,7 @@ class FakeProvider {
     }
     connect = jest.fn();
     disconnect = jest.fn(() => this.drop());
+    destroy = jest.fn();
     open() {
         this.wsconnected = true;
         this.emit("status", { status: "connected" });
@@ -93,15 +103,18 @@ jest.mock("y-indexeddb", () => ({
 }));
 
 const mockSave = jest.mocked(saveDocumentAction);
+const mockMissing = jest.mocked(getMissingUpdateAction);
 const SAVED = {
     success: true as const,
     data: { id: "d1", updatedAt: new Date(0) },
 };
 
+/** The page is left. */
+let leave: () => void;
 /** The page refreshed after this person changed their name. */
 let refreshAs: (name: string) => void;
 
-function render(initial?: Y.Doc, canEdit = true) {
+function render(initial?: Y.Doc, canEdit = true, strict = false) {
     const props = {
         documentId: "d1",
         workspaceId: "w1",
@@ -117,12 +130,16 @@ function render(initial?: Y.Doc, canEdit = true) {
         },
         canEdit,
     };
-    const { result, rerender } = renderHook(
+    const { result, rerender, unmount } = renderHook(
         (name: string) =>
             useDocumentCollab({ ...props, currentUser: { id: "u1", name } }),
-        { initialProps: "Ada" },
+        {
+            initialProps: "Ada",
+            wrapper: strict ? StrictMode : undefined,
+        },
     );
     refreshAs = rerender;
+    leave = unmount;
     return result;
 }
 type Hook = ReturnType<typeof render>;
@@ -150,6 +167,7 @@ function lastSavedDoc(): Y.Doc {
 beforeEach(() => {
     jest.useFakeTimers();
     mockSave.mockReset().mockResolvedValue(SAVED);
+    mockMissing.mockReset().mockResolvedValue(null);
 });
 afterEach(() => {
     jest.useRealTimers();
@@ -361,6 +379,25 @@ describe("useDocumentCollab opening a room ahead of the stored copy", () => {
     });
 });
 
+it("lists only collaborators whose awareness is well-formed", () => {
+    const hook = render();
+    act(() => {
+        const { awareness } = FakeProvider.last;
+        const states = awareness.getStates();
+        states.set(1, { user: { id: "ben", name: "Ben" } });
+        states.set(2, { user: { id: "gus", name: { a: 1 } } });
+        states.set(3, { user: { id: "cy", name: "Cy" }, cursor: {} });
+        awareness.emit("change", [
+            { added: [1, 2, 3], updated: [], removed: [] },
+            null,
+        ]);
+    });
+    expect(hook.current.collaborators.map(({ name }) => name)).toEqual([
+        "Ada",
+        "Ben",
+    ]);
+});
+
 describe("useDocumentCollab with two tabs of one person", () => {
     /** What this tab hears from the other one; null once it closed. */
     let other: Awareness;
@@ -475,6 +512,22 @@ describe("useDocumentCollab with two tabs of one person", () => {
         expect(mockSave).not.toHaveBeenCalled();
     });
 
+    it.each([
+        ["whose clock is fast", 300_000],
+        ["with an impossible takeover time", Number.MAX_SAFE_INTEGER],
+    ])("takes over from a device %s", async (_, ahead) => {
+        const hook = render();
+        await hearOtherTab({
+            takeoverTimestamp: Math.min(
+                Date.now() + ahead,
+                Number.MAX_SAFE_INTEGER,
+            ),
+        });
+        await connect();
+        act(() => hook.current.takeOverEditing());
+        expect(hook.current.isReadOnly).toBe(false);
+    });
+
     it("never saves for a guest", async () => {
         const hook = render(undefined, false);
         await hearOtherTab({});
@@ -485,6 +538,29 @@ describe("useDocumentCollab with two tabs of one person", () => {
         await wait(10_000);
         expect(mockSave).not.toHaveBeenCalled();
     });
+});
+
+describe("useDocumentCollab leaving the page", () => {
+    it.each([false, true])(
+        "saves the last edit and leaves no timer (Strict Mode: %s)",
+        async (strict) => {
+            const before = jest.getTimerCount();
+            const hook = render(undefined, true, strict);
+            await connect();
+            const provider = FakeProvider.last;
+            expect(hook.current.provider).toBe(provider);
+            expect(provider.destroy).not.toHaveBeenCalled();
+
+            type(hook, "last edit");
+            leave();
+            expect(mockSave).toHaveBeenCalledTimes(1);
+            expect(savedTextOnLeave()).toBe("last edit");
+            expect(provider.destroy).toHaveBeenCalledTimes(1);
+            await wait(0);
+            expect(jest.getTimerCount()).toBe(before);
+        },
+    );
+    const savedTextOnLeave = () => lastSavedDoc().getText("default").toString();
 });
 
 describe("useDocumentCollab losing the document", () => {
@@ -624,5 +700,38 @@ describe("useDocumentCollab when the ticket renews", () => {
         expect(lastSavedDoc().getText("default").toString()).toBe(
             "typed while signed out",
         );
+    });
+});
+
+describe("useDocumentCollab coming back to a freed room", () => {
+    it("shows what was stored meanwhile, once, without saving it again", async () => {
+        const stored = new Y.Doc();
+        stored.getText("default").insert(0, "old");
+        const hook = render(stored);
+        await connect();
+        act(() => FakeProvider.last.drop());
+
+        stored.getText("default").insert(3, " and new");
+        mockMissing
+            .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+            .mockImplementation(async (input) => {
+                const { stateVectorBase64 } = input as {
+                    stateVectorBase64: string;
+                };
+                return Buffer.from(
+                    Y.encodeStateAsUpdate(
+                        stored,
+                        Buffer.from(stateVectorBase64, "base64"),
+                    ),
+                ).toString("base64");
+            });
+        await connect();
+        await wait(5000);
+        await connect();
+        expect(hook.current.ydoc.getText("default").toString()).toBe(
+            "old and new",
+        );
+        await wait(10_000);
+        expect(mockSave).not.toHaveBeenCalled();
     });
 });

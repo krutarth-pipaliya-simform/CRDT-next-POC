@@ -1,6 +1,8 @@
 import type { ActivityKind } from "@prisma/client";
 
-import type { ActivityPayload } from "../types";
+import { dropDeleted } from "@/lib/reconcile-snapshot";
+
+import { ACTIVITY_STREAM_LIMIT, type ActivityPayload } from "../types";
 
 /** The columns every activity read selects, so rows serialize the same way. */
 export const ACTIVITY_SELECT = {
@@ -60,4 +62,22 @@ export function mergeActivity(
                 b.id.localeCompare(a.id),
         )
         .slice(0, limit);
+}
+
+/**
+ * Adopts the server's latest events as the truth for the window they cover:
+ * held events in it that the server no longer has (their task or document was
+ * deleted) are dropped. `settled` is up to when that read has surely seen
+ * every event.
+ */
+export function reconcileActivity(
+    current: ActivityPayload[],
+    latest: ActivityPayload[],
+    settled: number,
+): ActivityPayload[] {
+    const kept = dropDeleted(current, latest, {
+        settled,
+        complete: latest.length < ACTIVITY_STREAM_LIMIT,
+    });
+    return mergeActivity(kept, latest, ACTIVITY_STREAM_LIMIT);
 }

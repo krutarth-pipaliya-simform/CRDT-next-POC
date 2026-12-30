@@ -61,6 +61,7 @@ describe("notifyTaskChange", () => {
                 actorId: "u1",
                 href: "/w1/tasks",
                 title: 'You were assigned "Write docs"',
+                target: { kind: "task", id: "t1" },
             }),
         );
     });

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import { PAGE_CONTAINER } from "@/components/layout/layout-styles";
 import { PageHeader } from "@/components/layout/page-header";
+import { initialsOf } from "@/components/paddock/paddock-presence";
 import { auth } from "@/features/auth/lib/auth";
 import { PasswordForm } from "@/features/profile/components/password-form";
 import { ProfileForm } from "@/features/profile/components/profile-form";
@@ -55,12 +56,7 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
 
     // Determine initials
     const initials = user.name
-        ? user.name
-              .split(" ")
-              .map((n: string) => n[0])
-              .join("")
-              .substring(0, 2)
-              .toUpperCase()
+        ? initialsOf(user.name, 2)
         : user.email?.substring(0, 2).toUpperCase() || "U";
 
     // Google/GitHub accounts have no password until they set one; the hash

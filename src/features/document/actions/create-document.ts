@@ -66,6 +66,7 @@ export async function createDocumentAction(
             workspaceId,
             actorId: session.user.id,
             excludeUserIds: [session.user.id],
+            target: { kind: "document", id: document.id },
         });
 
         await recordActivity({

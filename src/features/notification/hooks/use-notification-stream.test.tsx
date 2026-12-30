@@ -41,6 +41,7 @@ function wrapper({ children }: { children: ReactNode }) {
             userId="u1"
             initialNotifications={[held]}
             initialUnreadCount={1}
+            initialUnreadByWorkspace={{ w1: 1 }}
         >
             {children}
         </NotificationStoreProvider>
@@ -61,6 +62,7 @@ function open(onNotifications = jest.fn()) {
 const inbox = (notifications = [missed, held], unreadCount = 2) => ({
     notifications,
     unreadCount,
+    unreadByWorkspace: { w1: unreadCount },
     asOf: "2026-01-01T02:00:00.000Z",
     complete: true,
 });

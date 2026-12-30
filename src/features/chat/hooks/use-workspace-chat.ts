@@ -5,16 +5,31 @@ import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 
 import { useCollabTicketRenewal } from "@/features/collab/hooks/use-collab-ticket-renewal";
+import {
+    destroyProvider,
+    refreshAwarenessOnReconnect,
+} from "@/features/collab/lib/provider-lifecycle";
+import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
 import { useRetrier } from "@/hooks/use-retrier";
 import { collabRooms, type CollabTicket } from "@/lib/collab-rooms";
+import { isOutdatedPageError } from "@/lib/network-error";
 import { getUserColor } from "@/lib/presence";
 import { reportCallFailure, reportError } from "@/lib/report-error";
+import { chatAwarenessSchema } from "@/schemas/awareness";
 import { chatAttachmentKind, chatBroadcastSchema } from "@/schemas/chat";
 
+import { refreshMessagesAction } from "../actions/refresh-messages";
 import { sendMessageAction } from "../actions/send-message";
 import { createMessageId } from "../lib/message-id";
 import {
+    deletedMessageIds,
+    localMessageId,
+    mergeStoredMessages,
+    sortByCreatedAt,
+} from "../lib/stored-messages";
+import {
     CHAT_BROADCAST_LIMIT,
+    CHAT_HISTORY_LIMIT,
     TYPING_THROTTLE_MS,
     TYPING_TIMEOUT_MS,
     type ChatAccess,
@@ -30,6 +45,8 @@ import { useChatReadReceipts } from "./use-chat-read-receipts";
 const MESSAGES_KEY = "messages";
 /** Cadence at which stale typing flags are re-evaluated. */
 const TYPING_SWEEP_MS = 1_000;
+/** Time for the last message of someone who left to be stored. */
+const PEER_LEFT_REFRESH_MS = 2_000;
 
 export interface UseWorkspaceChatOptions {
     workspaceId: string;
@@ -62,14 +79,6 @@ export interface UseWorkspaceChatResult {
     sendMessage: (body: string, file?: File | null) => Promise<void>;
     notifyTyping: () => void;
     retryMessage: (messageId: string) => Promise<void>;
-}
-
-function sortByCreatedAt(messages: ChatMessage[]): ChatMessage[] {
-    return [...messages].sort((a, b) => {
-        const delta =
-            new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
-        return delta !== 0 ? delta : a.id.localeCompare(b.id);
-    });
 }
 
 /** Entries any peer wrote to the room are parsed; one that does not parse is dropped. */
@@ -106,6 +115,8 @@ function resolveWebSocketUrl(): string {
  * then appended to a `Y.Array` that fans it out to every other connected client.
  * Awareness carries online presence and typing state. Messages are de-duplicated by
  * database id, so the seeded history and the CRDT replay converge on one list.
+ * The room can miss a message (its sender closed the tab before announcing it),
+ * so the list is also read again on every sync and when someone leaves.
  */
 export function useWorkspaceChat({
     workspaceId,
@@ -117,6 +128,10 @@ export function useWorkspaceChat({
     collabTicket,
 }: UseWorkspaceChatOptions): UseWorkspaceChatResult {
     const lastTypingSentRef = useRef<number>(0);
+    // Per client. Kept when one leaves: a reconnect brings the same ping back.
+    const typingPingsRef = useRef(
+        new Map<number, { typingAt: number; receivedAt: number }>(),
+    );
     const pendingRef = useRef<Map<string, PendingMessage>>(new Map());
     // Text messages whose request failed on the way. `pendingRef` has the order
     // they were typed in; here a failed retry moves to the end. A message the
@@ -127,6 +142,17 @@ export function useWorkspaceChat({
     const [messages, setMessages] = useState<ChatMessage[]>(() =>
         sortByCreatedAt(initialMessages),
     );
+    // Ids are never reused, so what was deleted stays out even though the
+    // room may still hold it.
+    const deletedRef = useRef<Set<string>>(new Set());
+    // What the database, not only the room, is known to have (had)
+    const storedRef = useRef(
+        new Map(initialMessages.map((message) => [message.id, message])),
+    );
+    // What only the room has shown so far; any member can write there
+    const unconfirmedRef = useRef(new Map<string, ChatBroadcast>());
+    const deliveriesRef = useRef<Set<Promise<unknown>>>(new Set());
+    const roomVisitsRef = useRef({ latest: 0 });
     const [isSending, setIsSending] = useState(false);
     const [baseParticipants, setBaseParticipants] = useState<
         ChatPresenceUser[]
@@ -137,28 +163,9 @@ export function useWorkspaceChat({
 
     const [ydoc] = useState<Y.Doc>(() => new Y.Doc());
 
-    const [provider] = useState<WebsocketProvider | null>(() => {
-        // Without a ticket the server would refuse every attempt, and the
-        // provider retries forever; stay offline instead.
-        if (typeof window === "undefined" || !collabTicket) return null;
-
-        try {
-            return new WebsocketProvider(
-                resolveWebSocketUrl(),
-                collabRooms.chat(workspaceId),
-                ydoc,
-                {
-                    connect: false,
-                    params: collabTicket ? { token: collabTicket.token } : {},
-                },
-            );
-        } catch (error) {
-            reportError("[chat] live room failed", error, {
-                throttleKey: "chat-room",
-            });
-            return null;
-        }
-    });
+    // Opened by an effect below, which also destroys it.
+    const [provider, setProvider] = useState<WebsocketProvider | null>(null);
+    const [openingTicket] = useState(collabTicket);
 
     const [access, setAccess] = useState<ChatAccess>("unchanged");
     const canPost =
@@ -203,11 +210,19 @@ export function useWorkspaceChat({
     const mergeBroadcasts = useCallback((incoming: ChatBroadcast[]) => {
         if (incoming.length === 0) return;
 
+        for (const broadcast of incoming) {
+            const { id } = broadcast;
+            if (!storedRef.current.has(id) && !deletedRef.current.has(id)) {
+                unconfirmedRef.current.set(id, broadcast);
+            }
+        }
+
         setMessages((prev) => {
             const byId = new Map(prev.map((message) => [message.id, message]));
             let changed = false;
 
             for (const broadcast of incoming) {
+                if (deletedRef.current.has(broadcast.id)) continue;
                 const existing = byId.get(broadcast.id);
                 if (existing && existing.deliveryState === "sent") continue;
 
@@ -238,6 +253,91 @@ export function useWorkspaceChat({
         };
     }, [ydoc, mergeBroadcasts]);
 
+    const applyStored = useCallback(
+        (
+            known: Pick<ChatMessage, "id" | "createdAt">[],
+            stored: ChatMessage[],
+            isCutOff: boolean,
+        ) => {
+            for (const id of deletedMessageIds(known, stored, isCutOff)) {
+                deletedRef.current.add(id);
+                storedRef.current.delete(id);
+                unconfirmedRef.current.delete(id);
+            }
+            for (const message of stored) {
+                if (!deletedRef.current.has(message.id)) {
+                    storedRef.current.set(message.id, message);
+                    unconfirmedRef.current.delete(message.id);
+                }
+            }
+            setMessages((prev) =>
+                mergeStoredMessages(prev, stored, deletedRef.current),
+            );
+        },
+        [],
+    );
+
+    // A refresh of the page brings newer history
+    const historyRef = useRef(initialMessages);
+    useEffect(() => {
+        const previous = historyRef.current;
+        if (previous === initialMessages) return;
+        historyRef.current = initialMessages;
+        applyStored(
+            // An empty list can also mean that access ended
+            initialMessages.length > 0 ? previous : [],
+            initialMessages,
+            initialMessages.length >= CHAT_HISTORY_LIMIT,
+        );
+    }, [initialMessages, applyStored]);
+
+    const { run: refreshMessages } = useRetrier(async () => {
+        // The next sync asks again
+        if (!provider?.synced) return true;
+
+        // Only rows from the database decide what is read. The rest is looked
+        // up by id.
+        const known = Array.from(storedRef.current.values());
+        const oldest = known.reduce<string | undefined>(
+            (min, { createdAt }) =>
+                min === undefined || Date.parse(createdAt) < Date.parse(min)
+                    ? createdAt
+                    : min,
+            undefined,
+        );
+        const unconfirmed = Array.from(unconfirmedRef.current.values()).slice(
+            -CHAT_BROADCAST_LIMIT,
+        );
+        try {
+            const refreshed = await refreshMessagesAction({
+                workspaceId,
+                userId: currentUser.id,
+                since: oldest,
+                unconfirmedIds: unconfirmed.map(({ id }) => id),
+            });
+            if (refreshed) {
+                const { recent, confirmed } = refreshed;
+                applyStored(unconfirmed, confirmed, false);
+                applyStored(
+                    known,
+                    recent,
+                    recent.length >= CHAT_BROADCAST_LIMIT,
+                );
+            }
+            return true;
+        } catch (error) {
+            reportCallFailure("[chat] refresh call failed", error, {
+                workspaceId,
+            });
+            // Only a reload helps then
+            return isOutdatedPageError(error);
+        }
+    });
+    const { schedule: refreshMessagesSoon } = useDebouncedCallback(
+        refreshMessages,
+        PEER_LEFT_REFRESH_MS,
+    );
+
     /**
      * Recomputes which peers are currently typing.
      *
@@ -249,15 +349,28 @@ export function useWorkspaceChat({
 
         const { awareness } = provider;
         const stillTyping = new Set<string>();
+        const pings = typingPingsRef.current;
 
         awareness.getStates().forEach((state, clientId) => {
-            const user = state.user as { id?: string } | undefined;
-            const typing = state.typing as { typingAt?: number } | undefined;
-            if (!user?.id || typeof typing?.typingAt !== "number") return;
+            const parsed = chatAwarenessSchema.safeParse(state);
+            if (!parsed.success || !parsed.data.typing) return;
+            const { user, typing } = parsed.data;
             if (clientId === awareness.clientID) return;
             if (user.id === currentUser.id) return;
 
-            if (Date.now() - typing.typingAt < TYPING_TIMEOUT_MS) {
+            // The peer's clock can be wrong: its time only tells a new ping
+            // from a repeated one, and 0 means it stopped.
+            const { typingAt } = typing;
+            let ping = pings.get(clientId);
+            if (ping?.typingAt !== typingAt) {
+                ping = { typingAt, receivedAt: Date.now() };
+                pings.set(clientId, ping);
+            }
+
+            if (
+                typingAt > 0 &&
+                Date.now() - ping.receivedAt < TYPING_TIMEOUT_MS
+            ) {
                 stillTyping.add(user.id);
             }
         });
@@ -274,6 +387,18 @@ export function useWorkspaceChat({
         const intervalId = setInterval(sweepTyping, TYPING_SWEEP_MS);
         return () => clearInterval(intervalId);
     }, [sweepTyping]);
+
+    // Messages on their way are announced in the room once they are stored, so
+    // whatever leaves the room waits for them.
+    const afterDeliveries = useCallback((leave: () => void) => {
+        const deliveries = deliveriesRef.current;
+        const wait = async () => {
+            while (deliveries.size > 0) await Promise.allSettled(deliveries);
+            leave();
+        };
+        if (deliveries.size > 0) void wait();
+        else leave();
+    }, []);
 
     // Connect the provider and publish presence
     useEffect(() => {
@@ -300,7 +425,14 @@ export function useWorkspaceChat({
         };
 
         const handleSync = (isSynced: boolean) => {
-            if (isSynced) setConnectionStatus("synced");
+            if (!isSynced) return;
+            setConnectionStatus("synced");
+            refreshMessages();
+        };
+
+        // Closing a tab can lose the announcement of a message it just sent
+        const handlePeerLeft = ({ removed }: { removed: number[] }) => {
+            if (removed.length > 0) refreshMessagesSoon();
         };
 
         const handleAwarenessChange = () => {
@@ -308,15 +440,9 @@ export function useWorkspaceChat({
             const byUserId = new Map<string, ChatPresenceUser>();
 
             states.forEach((state, clientId) => {
-                const user = state.user as
-                    | {
-                          id?: string;
-                          name?: string;
-                          color?: string;
-                          avatarUrl?: string | null;
-                      }
-                    | undefined;
-                if (!user?.id) return;
+                const parsed = chatAwarenessSchema.safeParse(state);
+                if (!parsed.success) return;
+                const { user } = parsed.data;
 
                 const isSelf =
                     user.id === currentUser.id ||
@@ -361,6 +487,9 @@ export function useWorkspaceChat({
         provider.on("sync", handleSync);
         awareness.on("change", handleAwarenessChange);
         awareness.on("update", handleAwarenessChange);
+        awareness.on("change", handlePeerLeft);
+        const visits = roomVisitsRef.current;
+        const visit = ++visits.latest;
         if (!hasEndedRef.current) provider.connect();
 
         return () => {
@@ -368,7 +497,12 @@ export function useWorkspaceChat({
             provider.off("sync", handleSync);
             awareness.off("change", handleAwarenessChange);
             awareness.off("update", handleAwarenessChange);
-            provider.disconnect();
+            awareness.off("change", handlePeerLeft);
+
+            // Unless this effect joined the room again meanwhile
+            afterDeliveries(() => {
+                if (visits.latest === visit) provider.disconnect();
+            });
         };
     }, [
         provider,
@@ -376,7 +510,42 @@ export function useWorkspaceChat({
         currentUser.name,
         currentUser.image,
         sweepTyping,
+        refreshMessages,
+        refreshMessagesSoon,
+        afterDeliveries,
     ]);
+
+    // The live room. After the effect that uses it, so that its cleanup, which
+    // runs in the same order, finds nothing listening any more.
+    useEffect(() => {
+        // Without a ticket the server would refuse every attempt, and the
+        // provider retries forever; stay offline instead.
+        if (!openingTicket) return;
+
+        let opened: WebsocketProvider;
+        try {
+            opened = new WebsocketProvider(
+                resolveWebSocketUrl(),
+                collabRooms.chat(workspaceId),
+                ydoc,
+                { connect: false, params: { token: openingTicket.token } },
+            );
+        } catch (error) {
+            reportError("[chat] live room failed", error, {
+                throttleKey: "chat-room",
+            });
+            return;
+        }
+        refreshAwarenessOnReconnect(opened);
+        // It holds timers and a socket, so it may only be made in an effect
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setProvider(opened);
+
+        return () => {
+            setProvider(null);
+            afterDeliveries(() => destroyProvider(opened));
+        };
+    }, [openingTicket, workspaceId, ydoc, afterDeliveries]);
 
     const participants = useMemo(
         () =>
@@ -392,6 +561,18 @@ export function useWorkspaceChat({
         [participants],
     );
 
+    const clearTyping = useCallback(() => {
+        if (!provider) return;
+        lastTypingSentRef.current = 0;
+        provider.awareness.setLocalStateField("typing", { typingAt: 0 });
+    }, [provider]);
+
+    // Someone who opens the chat later must not take the last ping for a new one
+    const { schedule: clearTypingLater } = useDebouncedCallback(
+        clearTyping,
+        TYPING_TIMEOUT_MS,
+    );
+
     const notifyTyping = useCallback(() => {
         if (!provider || !canPost) return;
 
@@ -400,13 +581,8 @@ export function useWorkspaceChat({
 
         lastTypingSentRef.current = now;
         provider.awareness.setLocalStateField("typing", { typingAt: now });
-    }, [provider, canPost]);
-
-    const clearTyping = useCallback(() => {
-        if (!provider) return;
-        lastTypingSentRef.current = 0;
-        provider.awareness.setLocalStateField("typing", { typingAt: 0 });
-    }, [provider]);
+        clearTypingLater();
+    }, [provider, canPost, clearTypingLater]);
 
     const broadcast = useCallback(
         (message: ChatBroadcast) => {
@@ -437,7 +613,7 @@ export function useWorkspaceChat({
         );
     }, []);
 
-    const deliver = useCallback(
+    const attemptDelivery = useCallback(
         async (localId: string, { messageId, body, file }: PendingMessage) => {
             setIsSending(true);
             unsentRef.current.delete(localId);
@@ -459,6 +635,10 @@ export function useWorkspaceChat({
                 }
 
                 pendingRef.current.delete(localId);
+                storedRef.current.set(result.data.id, {
+                    ...result.data,
+                    deliveryState: "sent",
+                });
 
                 // Swap the optimistic row for the persisted one, keyed by database id
                 setMessages((prev) =>
@@ -492,6 +672,19 @@ export function useWorkspaceChat({
         [workspaceId, currentUser.id, broadcast, markFailed],
     );
 
+    const deliver = useCallback(
+        async (localId: string, pending: PendingMessage) => {
+            const delivery = attemptDelivery(localId, pending);
+            deliveriesRef.current.add(delivery);
+            try {
+                return await delivery;
+            } finally {
+                deliveriesRef.current.delete(delivery);
+            }
+        },
+        [attemptDelivery],
+    );
+
     const markSending = useCallback((localId: string) => {
         setMessages((prev) =>
             prev.map((message) =>
@@ -512,8 +705,9 @@ export function useWorkspaceChat({
             const error = await deliver(localId, pending);
             if (unsentRef.current.has(localId)) return false;
             if (error) {
-                const { toast } = await import("sonner");
-                toast.error(error);
+                // Not awaited: after the page is left, the room stays joined
+                // only while a delivery is running.
+                void import("sonner").then(({ toast }) => toast.error(error));
             }
         }
         return unsentRef.current.size === 0;
@@ -547,7 +741,7 @@ export function useWorkspaceChat({
             if ((body.length === 0 && !file) || !canPost) return;
 
             const messageId = createMessageId();
-            const localId = `local-${messageId}`;
+            const localId = localMessageId(messageId);
 
             const pending: PendingMessage = { messageId, body, file };
             pendingRef.current.set(localId, pending);

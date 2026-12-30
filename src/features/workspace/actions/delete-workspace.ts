@@ -8,12 +8,13 @@ import {
     cancelLateBilling,
     cancelWorkspaceBilling,
 } from "@/features/billing/lib/cancel-workspace-billing";
+import { lockBoard } from "@/features/task/lib/board-lock";
+import { withMembersLock } from "@/features/workspace/lib/members-lock";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import {
     CONFLICT_ERROR,
     isSerializationConflict,
 } from "@/features/workspace/lib/serialization-conflict";
-import { db } from "@/lib/db";
 import { isMissingRecord } from "@/lib/prisma-errors";
 import { reportError } from "@/lib/report-error";
 import { deleteUploadFolder } from "@/lib/upload-storage";
@@ -23,13 +24,16 @@ import { deleteUploadFolder } from "@/lib/upload-storage";
  * can take a while, in which they may have lost the role. Returns the billing
  * row that went with it.
  *
- * The locks make a demotion or a second delete wait. They are taken in the
- * order the other membership writes use, links first (`revokeInvitationsAbove`)
- * and members second, and by id: any other order deadlocks with them.
+ * The members lock makes a demotion, a new link or a second delete wait. The
+ * others come after it, in the order every membership write uses: the board,
+ * links (`revokeInvitationsAbove`, and accepting one), then members, by id. Any
+ * other order deadlocks with them.
  */
 async function deleteAsAdmin(workspaceId: string, userId: string) {
-    return db.$transaction(
+    return withMembersLock(
+        workspaceId,
         async (tx) => {
+            await lockBoard(tx, workspaceId);
             await tx.$queryRaw`SELECT "id" FROM "WorkspaceInvitation" WHERE "workspaceId" = ${workspaceId} ORDER BY "id" FOR UPDATE`;
             await tx.$queryRaw`SELECT "id" FROM "WorkspaceMember" WHERE "workspaceId" = ${workspaceId} ORDER BY "id" FOR UPDATE`;
             // Separate statements, so they see what the locks waited for.
@@ -52,9 +56,8 @@ async function deleteAsAdmin(workspaceId: string, userId: string) {
             await tx.workspace.delete({ where: { id: workspaceId } });
             return { billing };
         },
-        // Read committed, whatever the default: a large workspace is being
-        // written to, and that must not abort the delete.
-        { isolationLevel: "ReadCommitted", maxWait: 5_000, timeout: 30_000 },
+        // A large workspace takes a while.
+        { maxWait: 5_000, timeout: 30_000 },
     );
 }
 

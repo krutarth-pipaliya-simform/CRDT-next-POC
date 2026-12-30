@@ -8,6 +8,7 @@ import { CollaborativeEditor } from "@/features/document/components/editor-wrapp
 import { getDocument } from "@/features/document/queries/get-document";
 import { getDocumentTitle } from "@/features/document/queries/get-document-title";
 import { verifyWorkspaceRole } from "@/features/workspace/lib/rbac";
+import { personLabel } from "@/lib/person-label";
 import { asTemplateValue } from "@/lib/tab-title";
 
 export const dynamic = "force-dynamic";
@@ -59,7 +60,10 @@ export default async function DocumentEditorPage({
                 canEdit={role !== "GUEST"}
                 currentUser={{
                     id: session.user.id,
-                    name: me?.name || "Anonymous Collaborator",
+                    name: personLabel({
+                        id: session.user.id,
+                        name: me?.name,
+                    }),
                     image: me?.image,
                 }}
             />
