@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { auth } from "@/features/auth/lib/auth";
@@ -5,6 +6,8 @@ import { InviteSection } from "@/features/workspace/components/invite-section";
 import { MembersList } from "@/features/workspace/components/members-list";
 import { verifyWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { getWorkspace } from "@/features/workspace/queries/get-workspace";
+
+export const metadata: Metadata = { title: "Members" };
 
 export interface MembersSettingsPageProps {
     params: Promise<{ workspaceId: string }>;

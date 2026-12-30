@@ -29,6 +29,7 @@ import { getUserColor } from "@/lib/presence";
 import { usePageUser } from "@/features/collab/hooks/use-page-user";
 
 import { useDocumentCollab } from "../hooks/use-document-collab";
+import { useTabTitle } from "../hooks/use-tab-title";
 import { CharacterLimit } from "../lib/character-limit";
 import { CheckedCollaborationCursor } from "../lib/checked-collaboration-cursor";
 import { EditorLink } from "../lib/editor-link";
@@ -100,6 +101,7 @@ export function CollaborativeEditor({
         collabTicket,
         canEdit,
     });
+    useTabTitle(title);
 
     const userColor = useMemo(
         () => getUserColor(currentUser.id),

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { DisplayHeading } from "@/components/paddock/display-heading";
@@ -9,6 +10,8 @@ import { verifyWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { getWorkspace } from "@/features/workspace/queries/get-workspace";
 import { isEnterpriseConfigured, isStripeConfigured } from "@/lib/stripe";
 import { billingSearchParamsSchema } from "@/schemas/billing";
+
+export const metadata: Metadata = { title: "Billing" };
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;

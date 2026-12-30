@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
@@ -15,6 +16,8 @@ import { getInvitationByToken } from "@/features/workspace/queries/get-invitatio
 import { cn } from "@/lib/cn";
 import { withReturnPath } from "@/lib/return-path";
 import { WORKSPACE_ROLE_LABELS } from "@/schemas/workspace";
+
+export const metadata: Metadata = { title: "Invitation" };
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;

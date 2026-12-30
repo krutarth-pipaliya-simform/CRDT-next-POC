@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { DisplayHeading } from "@/components/paddock/display-heading";
@@ -10,6 +11,8 @@ import { UpdateWorkspaceForm } from "@/features/workspace/components/update-work
 import { verifyWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { getWorkspace } from "@/features/workspace/queries/get-workspace";
 import { cn } from "@/lib/cn";
+
+export const metadata: Metadata = { title: "Settings" };
 
 export interface SettingsPageProps {
     params: Promise<{ workspaceId: string }>;

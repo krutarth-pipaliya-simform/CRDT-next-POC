@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 
 import { PRESENCE_SLOT_COUNT } from "@/lib/presence";
@@ -11,6 +12,8 @@ import { LinkButton } from "@/components/ui/link-button";
 import { NavTabs } from "@/components/ui/nav-tabs";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
+
+export const metadata: Metadata = { title: "Design system" };
 
 export default function ComponentsKitchenSink() {
     return (
