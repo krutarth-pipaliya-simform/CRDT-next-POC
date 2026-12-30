@@ -7,6 +7,9 @@ import type * as Y from "yjs";
 
 import { useWorkspaceChat } from "./use-workspace-chat";
 
+jest.mock("../actions/refresh-messages", () => ({
+    refreshMessagesAction: jest.fn().mockResolvedValue(null),
+}));
 jest.mock("../actions/send-message", () => ({ sendMessageAction: jest.fn() }));
 jest.mock("../actions/mark-chat-read", () => ({
     markChatReadAction: jest.fn().mockResolvedValue({ success: false }),
@@ -23,7 +26,12 @@ class FakeProvider {
     off = jest.fn();
     connect = jest.fn();
     disconnect = jest.fn();
-    constructor(_url: string, _room: string, doc: Y.Doc) {
+    destroy = jest.fn();
+    constructor(
+        _url: string,
+        _room: string,
+        readonly doc: Y.Doc,
+    ) {
         this.awareness = new Awareness(doc);
         FakeProvider.last = this;
     }

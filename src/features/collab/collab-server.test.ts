@@ -18,10 +18,13 @@ import * as Y from "yjs";
 
 import { signCollabTicket } from "@/lib/collab-token";
 
-import { joinRoom } from "../../../server/src/services/ws-service";
+import {
+    getCollabMetrics,
+    joinRoom,
+} from "../../../server/src/services/ws-service";
 
 jest.mock("../../../server/src/config/env", () => ({
-    envConfig: { collabSecret: "test-secret" },
+    envConfig: { collabSecret: "test-secret", roomIdleMs: 600_000 },
 }));
 
 const LIFETIME = 300_000;
@@ -364,5 +367,61 @@ describe("a ticket's lifetime", () => {
         ben.close();
         jest.advanceTimersByTime(LIFETIME);
         expect(ben.closedWith).toBeUndefined();
+    });
+});
+
+describe("an empty room", () => {
+    const IDLE = 600_000;
+    const isKept = () =>
+        getCollabMetrics().rooms.some(({ roomName }) => roomName === room);
+    const update = (doc: Y.Doc) => frame([0, 2], Y.encodeStateAsUpdate(doc));
+
+    beforeEach(() => {
+        room = `ws:idle-${++roomCount}`;
+    });
+
+    it("is freed after the idle time, with the text in it until then", () => {
+        const doc = new Y.Doc();
+        doc.getText("default").insert(0, "unsaved");
+        const ada = join("ada");
+        ada.receive(update(doc));
+        ada.close();
+
+        jest.advanceTimersByTime(IDLE - 1);
+        expect(look().text).toBe("unsaved");
+        // That visit started the wait again.
+        jest.advanceTimersByTime(IDLE - 1);
+        expect(isKept()).toBe(true);
+        jest.advanceTimersByTime(1);
+        expect(isKept()).toBe(false);
+    });
+
+    it("stays while someone is in it, however long ago the others left", () => {
+        const doc = new Y.Doc();
+        const ada = join("ada");
+        ada.close();
+        jest.advanceTimersByTime(IDLE - 1);
+        const ben = join("ben");
+        jest.advanceTimersByTime(1);
+        doc.getText("default").insert(0, "here");
+        ben.receive(update(doc));
+        expect(look().text).toBe("here");
+    });
+
+    it("is filled again without duplicates by those who come back", () => {
+        const doc = new Y.Doc();
+        doc.getText("default").insert(0, "stored");
+        const copy = new Y.Doc();
+        Y.applyUpdate(copy, Y.encodeStateAsUpdate(doc));
+        const ada = join("ada");
+        ada.receive(update(doc));
+        ada.close();
+        jest.advanceTimersByTime(IDLE);
+        expect(isKept()).toBe(false);
+
+        copy.getText("default").insert(6, " offline");
+        join("ada").receive(update(doc));
+        join("ben").receive(update(copy));
+        expect(look().text).toBe("stored offline");
     });
 });

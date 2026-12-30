@@ -68,6 +68,35 @@ function claimClientId(
     return true;
 }
 
+const roomTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/**
+ * Frees `room` if it is empty `roomIdleMs` from now; every socket that closes
+ * starts the wait again. y-websocket itself frees rooms only when it stores
+ * them. Whether anyone is in is checked when the wait ends, in the same tick
+ * as the removal, and joining is synchronous too, so nobody can be left with
+ * a removed document. Clients keep their copy, and whoever comes back first
+ * fills the new room from it.
+ */
+function freeRoomWhenIdle(room: string): void {
+    clearTimeout(roomTimers.get(room));
+    const timer = setTimeout(() => {
+        roomTimers.delete(room);
+        const doc = (
+            docs as Map<
+                string,
+                { conns: Map<WebSocket, unknown>; destroy: () => void }
+            >
+        ).get(room);
+        if (!doc || doc.conns.size > 0) return;
+        docs.delete(room);
+        doc.destroy();
+    }, envConfig.roomIdleMs);
+    // Must not keep a stopping server alive.
+    timer.unref();
+    roomTimers.set(room, timer);
+}
+
 function rejectUpgrade(socket: Duplex, status: number, reason: string): void {
     // `end` flushes the response before closing; `destroy` could cut it off.
     // Destroyed after that, because a client that never closes its side would
@@ -168,7 +197,10 @@ export function joinRoom(
         }
         return checkAwareness(message, grant.readOnly);
     });
-    conn.on("close", () => clearTimeout(timer));
+    conn.on("close", () => {
+        clearTimeout(timer);
+        freeRoomWhenIdle(room);
+    });
 
     setupWSConnection(conn, req, { docName: room, gc: true });
     closeAtExpiry();
