@@ -12,6 +12,7 @@ import {
 import {
     consumePasswordResetToken,
     createPasswordResetToken,
+    discardPasswordResetToken,
 } from "@/features/auth/lib/password-reset-tokens";
 import { formData } from "@/test/form-data";
 import { signOut } from "@/test/mock-auth";
@@ -32,6 +33,7 @@ jest.mock("@/features/auth/lib/email", () => ({
 }));
 jest.mock("@/features/auth/lib/password-reset-tokens", () => ({
     createPasswordResetToken: jest.fn(),
+    discardPasswordResetToken: jest.fn(),
     consumePasswordResetToken: jest.fn(),
 }));
 // The cheapest real hash, so the tests stay fast.
@@ -228,6 +230,9 @@ describe("requestPasswordResetAction", () => {
         account();
         jest.mocked(sendPasswordResetEmail).mockRejectedValue(new Error("x"));
         expect(await request()).toEqual(same);
+        // Taken back, or the retry would be in cooldown and send nothing.
+        expect(discardPasswordResetToken).toHaveBeenCalledWith("tok");
+        expect(discardPasswordResetToken).toHaveBeenCalledTimes(1);
 
         jest.mocked(createPasswordResetToken).mockResolvedValue({
             status: "cooldown",

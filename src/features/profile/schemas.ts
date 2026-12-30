@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { personNameSchema } from "@/schemas/auth";
+import { newPasswordSchema, personNameSchema } from "@/schemas/auth";
 
 export const updateProfileSchema = z.object({
     name: personNameSchema,
@@ -9,9 +9,7 @@ export const updateProfileSchema = z.object({
 export const updatePasswordSchema = z
     .object({
         currentPassword: z.string().min(1, "Current password is required"),
-        newPassword: z
-            .string()
-            .min(8, "Password must be at least 8 characters"),
+        newPassword: newPasswordSchema,
         confirmPassword: z.string().min(1, "Please confirm your new password"),
     })
     .refine((data) => data.newPassword === data.confirmPassword, {
