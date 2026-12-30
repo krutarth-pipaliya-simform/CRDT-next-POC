@@ -517,8 +517,9 @@ it("deletes nothing for an admin demoted meanwhile", async () => {
     expect(db.workspace.delete).not.toHaveBeenCalled();
 });
 
-it("locks the links, then the members, before it checks and deletes", async () => {
+it("takes the members lock, then locks links and members, before it checks and deletes", async () => {
     const order: string[] = [];
+    db.$executeRaw.mockImplementation(async (_sql, name) => order.push(name));
     db.$queryRaw.mockImplementation(async (sql: TemplateStringsArray) => {
         const text = sql.join("?");
         expect(text).toContain('ORDER BY "id" FOR UPDATE');
@@ -533,6 +534,7 @@ it("locks the links, then the members, before it checks and deletes", async () =
     });
     await expectDeleted();
     expect(order).toEqual([
+        "members:w1",
         "WorkspaceInvitation",
         "WorkspaceMember",
         "check",
