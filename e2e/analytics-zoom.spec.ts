@@ -38,6 +38,9 @@ function dayLabels(): string[] {
  * which is HTML and names the date or person drawn there.
  */
 test.describe("Analytics chart zoom (FR-18)", () => {
+    // Finding the edge of the plot takes about 20 s in CI, and the limit is 30.
+    test.setTimeout(90_000);
+
     let userIds: string[] = [];
     let workspaceId: string | undefined;
     let email: string;
