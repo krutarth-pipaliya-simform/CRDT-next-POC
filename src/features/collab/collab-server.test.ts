@@ -5,6 +5,10 @@
 import { EventEmitter } from "node:events";
 import type { IncomingMessage } from "node:http";
 
+import { readFileSync } from "node:fs";
+
+import * as decoding from "lib0/decoding";
+import * as encoding from "lib0/encoding";
 import {
     Awareness,
     applyAwarenessUpdate,
@@ -64,21 +68,46 @@ function join(
 }
 
 function frame(type: number[], body: Uint8Array): Uint8Array {
-    if (body.length > 127) throw new Error("frame() writes one length byte");
-    return Uint8Array.from([...type, body.length, ...body]);
+    const encoder = encoding.createEncoder();
+    type.forEach((byte) => encoding.writeVarUint(encoder, byte));
+    encoding.writeVarUint8Array(encoder, body);
+    return encoding.toUint8Array(encoder);
+}
+
+const CARET = { type: null, tname: "default", item: null, assoc: 0 };
+
+/** What the hooks publish in this kind of room. */
+function stateOf(userId: string): Record<string, unknown> {
+    if (room.startsWith("presence:")) {
+        return {
+            presence: { userId, status: "AVAILABLE", statusAt: 1, idle: false },
+        };
+    }
+    const user = {
+        id: userId,
+        name: "Ada",
+        color: "#e05247",
+        avatarUrl: "/api/uploads/profiles/ada.png",
+    };
+    return room.startsWith("chat:")
+        ? { user, typing: { typingAt: 5 } }
+        : {
+              user,
+              session: { sessionId: "s", joinedAt: 1, takeoverTimestamp: 2 },
+              cursor: { anchor: CARET, head: CARET },
+          };
 }
 
 /** A browser tab: its own awareness, as the hooks publish it. */
 function tab(userId: string) {
     const awareness = new Awareness(new Y.Doc());
-    awareness.setLocalState(
-        room.startsWith("presence:")
-            ? { presence: { userId } }
-            : { user: { id: userId } },
-    );
+    awareness.setLocalState(stateOf(userId));
     tabs.push(awareness);
     return {
         id: awareness.clientID,
+        /** The whole state, unlike the hooks: it may be anything. */
+        publish: (state: unknown) =>
+            awareness.setLocalState(state as Record<string, unknown>),
         announce: () =>
             frame([1], encodeAwarenessUpdate(awareness, [awareness.clientID])),
     };
@@ -92,7 +121,10 @@ function look() {
     tabs.push(awareness);
     socket.receive(frame([0, 0], Y.encodeStateVector(doc)));
     for (const [message] of socket.send.mock.calls as [Uint8Array][]) {
-        const body = message.slice(message[0] === 1 ? 2 : 3);
+        const decoder = decoding.createDecoder(message);
+        decoding.readVarUint(decoder);
+        if (message[0] !== 1) decoding.readVarUint(decoder);
+        const body = decoding.readVarUint8Array(decoder);
         if (message[0] === 1) applyAwarenessUpdate(awareness, body, null);
         else if (message[1] === 1) Y.applyUpdate(doc, body);
     }
@@ -102,6 +134,7 @@ function look() {
         present: Array.from(awareness.getStates().keys())
             .filter((id) => id !== doc.clientID)
             .sort(),
+        stateOf: (id: number) => awareness.getStates().get(id),
     };
 }
 
@@ -159,6 +192,80 @@ describe.each(["ws:doc", "chat:ws", "presence:ws"])("room %s", (kind) => {
         ben.close();
         expect(look().present).toEqual([ada.id]);
     });
+
+    it("relays what the app publishes unchanged, and nothing more", () => {
+        const ada = tab("ada");
+        const socket = join("ada");
+        socket.receive(ada.announce());
+        expect(look().stateOf(ada.id)).toEqual(stateOf("ada"));
+
+        ada.publish({ ...stateOf("ada"), extra: "x" });
+        socket.receive(ada.announce());
+        expect(look().stateOf(ada.id)).toEqual(stateOf("ada"));
+    });
+
+    it("drops a guest's malformed state without disconnecting them", () => {
+        const member = join("ada");
+        const gus = tab("gus");
+        const guest = join("gus", true);
+        const good = stateOf("gus");
+        const field = room.startsWith("presence:") ? "presence" : "user";
+        const inner = good[field] as object;
+        member.send.mockClear();
+        for (const bad of [
+            1,
+            "x",
+            [],
+            {},
+            { ...good, [field]: null },
+            { ...good, [field]: { ...inner, id: { a: 1 }, userId: 7 } },
+            { ...good, [field]: { ...inner, name: { a: 1 }, status: {} } },
+            { ...good, extra: "x".repeat(20_000) },
+        ]) {
+            gus.publish(bad);
+            guest.receive(gus.announce());
+        }
+        expect(member.send).not.toHaveBeenCalled();
+        expect(guest.closedWith).toBeUndefined();
+
+        gus.publish(good);
+        guest.receive(gus.announce());
+        expect(look().present).toEqual([gus.id]);
+    });
+});
+
+it("refuses malformed cursors, sessions and typing from members too", () => {
+    const refused = (kind: string, change: object) => {
+        room = `${kind}-${++roomCount}`;
+        const ada = tab("ada");
+        ada.publish({ ...stateOf("ada"), ...change });
+        join("ada").receive(ada.announce());
+        return look().present.length === 0;
+    };
+    expect(refused("ws:doc", { cursor: {} })).toBe(true);
+    expect(refused("ws:doc", { session: { sessionId: 1 } })).toBe(true);
+    expect(refused("chat:ws", { typing: { typingAt: "now" } })).toBe(true);
+    expect(refused("ws:doc", { cursor: null })).toBe(false);
+});
+
+it("clears a guest's cursor and typing instead of hiding them", () => {
+    const seen = (kind: string) => {
+        room = `${kind}-${++roomCount}`;
+        const gus = tab("gus");
+        join("gus", true).receive(gus.announce());
+        return look().stateOf(gus.id);
+    };
+    expect(seen("ws:doc")).toEqual({ ...stateOf("gus"), cursor: null });
+    expect(seen("chat:ws")).toEqual({
+        ...stateOf("gus"),
+        typing: { typingAt: 0 },
+    });
+});
+
+it("keeps the server's awareness schema identical to the app's", () => {
+    expect(
+        readFileSync("server/src/services/awareness-schema.ts", "utf8"),
+    ).toBe(readFileSync("src/schemas/awareness.ts", "utf8"));
 });
 
 const edit = (text: string) => {

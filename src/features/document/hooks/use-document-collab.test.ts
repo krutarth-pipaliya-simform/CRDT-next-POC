@@ -367,6 +367,25 @@ describe("useDocumentCollab opening a room ahead of the stored copy", () => {
     });
 });
 
+it("lists only collaborators whose awareness is well-formed", () => {
+    const hook = render();
+    act(() => {
+        const { awareness } = FakeProvider.last;
+        const states = awareness.getStates();
+        states.set(1, { user: { id: "ben", name: "Ben" } });
+        states.set(2, { user: { id: "gus", name: { a: 1 } } });
+        states.set(3, { user: { id: "cy", name: "Cy" }, cursor: {} });
+        awareness.emit("change", [
+            { added: [1, 2, 3], updated: [], removed: [] },
+            null,
+        ]);
+    });
+    expect(hook.current.collaborators.map(({ name }) => name)).toEqual([
+        "Ada",
+        "Ben",
+    ]);
+});
+
 describe("useDocumentCollab with two tabs of one person", () => {
     /** What this tab hears from the other one; null once it closed. */
     let other: Awareness;

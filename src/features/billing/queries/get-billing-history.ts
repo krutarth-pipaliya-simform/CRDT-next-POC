@@ -1,5 +1,6 @@
 import { reportError } from "@/lib/report-error";
 
+import { getInvoicePeriod } from "../lib/invoice-period";
 import { getManagedSubscription } from "../lib/managed-subscription";
 import { cheapestPlanWithPerk, planHasPerk } from "../lib/plans";
 import type { BillingHistory } from "../types";
@@ -44,14 +45,17 @@ export async function getBillingHistory(
             stripe.charges.list({ customer, limit: HISTORY_LIMIT }),
         ]);
 
+        const periods = await Promise.all(
+            invoices.data.map((invoice) => getInvoicePeriod(stripe, invoice)),
+        );
+
         return {
             status: "ok",
-            invoices: invoices.data.map((invoice) => ({
+            invoices: invoices.data.map((invoice, index) => ({
                 id: invoice.id,
                 number: invoice.number,
                 createdAt: new Date(invoice.created * 1000),
-                periodStart: new Date(invoice.period_start * 1000),
-                periodEnd: new Date(invoice.period_end * 1000),
+                period: periods[index] ?? null,
                 amountDue: invoice.amount_due,
                 amountPaid: invoice.amount_paid,
                 currency: invoice.currency,

@@ -3,14 +3,16 @@
 import { revalidatePath } from "next/cache";
 
 import { auth } from "@/features/auth/lib/auth";
+import { withMembersLock } from "@/features/workspace/lib/members-lock";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
-import { db } from "@/lib/db";
 import { isMissingRecord } from "@/lib/prisma-errors";
 import { reportError } from "@/lib/report-error";
 import {
     updateWorkspaceSchema,
     type WorkspaceVisibility,
 } from "@/schemas/workspace";
+
+const FORBIDDEN_ERROR = "Forbidden: Only admins can update workspace settings";
 
 export type UpdateWorkspaceResult =
     | { success: true }
@@ -53,7 +55,7 @@ export async function updateWorkspaceAction(
 
         const role = await getWorkspaceRole(workspaceId);
         if (role !== "ADMIN") {
-            return fail("Forbidden: Only admins can update workspace settings");
+            return fail(FORBIDDEN_ERROR);
         }
 
         const data = Object.fromEntries(formData.entries());
@@ -66,13 +68,29 @@ export async function updateWorkspaceAction(
             );
         }
 
-        await db.workspace.update({
-            where: { id: workspaceId },
-            data: {
-                name: validated.data.name,
-                visibility: validated.data.visibility,
-            },
+        // The caller's admin row is read again under the lock: a save
+        // still on its way when they are demoted must not undo what the
+        // remaining admin sets next, such as making the workspace private.
+        const userId = session.user.id;
+        const updated = await withMembersLock(workspaceId, async (tx) => {
+            const caller = await tx.workspaceMember.findFirst({
+                where: { workspaceId, userId, role: "ADMIN" },
+                select: { id: true },
+            });
+            if (!caller) return false;
+
+            await tx.workspace.update({
+                where: { id: workspaceId },
+                data: {
+                    name: validated.data.name,
+                    visibility: validated.data.visibility,
+                },
+            });
+            return true;
         });
+        if (!updated) {
+            return fail(FORBIDDEN_ERROR);
+        }
 
         revalidatePath(`/${workspaceId}/settings`);
         revalidatePath(`/${workspaceId}`, "layout");

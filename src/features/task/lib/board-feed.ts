@@ -97,8 +97,12 @@ export function subscribeBoardFeed(
     }
 
     const unsubscribe = boardBus.subscribe(workspaceId, (change) => {
-        if ("taskId" in change) changed.add(change.taskId);
-        else if (change.roleOf === userId) owesCheck = true;
+        if ("taskId" in change) {
+            // In one frame, so no board shows the card among old positions.
+            for (const id of [change.taskId, ...(change.shiftedIds ?? [])]) {
+                changed.add(id);
+            }
+        } else if (change.roleOf === userId) owesCheck = true;
         else return;
         void send();
     });

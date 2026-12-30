@@ -11,6 +11,7 @@ import { collabRooms, type CollabTicket } from "@/lib/collab-rooms";
 import { isOutdatedPageError } from "@/lib/network-error";
 import { getUserColor } from "@/lib/presence";
 import { reportCallFailure, reportError } from "@/lib/report-error";
+import { chatAwarenessSchema } from "@/schemas/awareness";
 import { chatAttachmentKind, chatBroadcastSchema } from "@/schemas/chat";
 
 import { refreshMessagesAction } from "../actions/refresh-messages";
@@ -361,9 +362,9 @@ export function useWorkspaceChat({
         const stillTyping = new Set<string>();
 
         awareness.getStates().forEach((state, clientId) => {
-            const user = state.user as { id?: string } | undefined;
-            const typing = state.typing as { typingAt?: number } | undefined;
-            if (!user?.id || typeof typing?.typingAt !== "number") return;
+            const parsed = chatAwarenessSchema.safeParse(state);
+            if (!parsed.success || !parsed.data.typing) return;
+            const { user, typing } = parsed.data;
             if (clientId === awareness.clientID) return;
             if (user.id === currentUser.id) return;
 
@@ -425,15 +426,9 @@ export function useWorkspaceChat({
             const byUserId = new Map<string, ChatPresenceUser>();
 
             states.forEach((state, clientId) => {
-                const user = state.user as
-                    | {
-                          id?: string;
-                          name?: string;
-                          color?: string;
-                          avatarUrl?: string | null;
-                      }
-                    | undefined;
-                if (!user?.id) return;
+                const parsed = chatAwarenessSchema.safeParse(state);
+                if (!parsed.success) return;
+                const { user } = parsed.data;
 
                 const isSelf =
                     user.id === currentUser.id ||

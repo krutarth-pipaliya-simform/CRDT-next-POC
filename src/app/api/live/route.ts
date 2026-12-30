@@ -22,7 +22,7 @@ export const maxDuration = 300;
  *
  * - Always: this user's notifications. The recipient is taken from the
  *   session, never from the request. The stream opens with an `inbox` frame,
- *   the bell's current list and unread count.
+ *   the bell's current list and unread counts.
  * - `?board=<workspaceId>`: that board (FR-15), see `subscribeBoardFeed`.
  * - `?activity=<workspaceId>`: that activity (FR-13), see
  *   `subscribeActivityFeed`.
@@ -73,6 +73,7 @@ export async function GET(request: Request): Promise<Response> {
             channel.send("inbox", {
                 ...toInboxSnapshot(inbox.notifications, asOf),
                 unreadCount: inbox.unreadCount,
+                unreadByWorkspace: inbox.unreadByWorkspace,
             });
         },
         onHeartbeat: () => {

@@ -53,6 +53,7 @@ export async function notifyTaskChange({
             body: task.description,
             href,
             workspaceId: task.workspaceId,
+            target: { kind: "task", id: task.id },
             actorId,
             recipientIds: [assigneeUserId],
         });
@@ -73,6 +74,7 @@ export async function notifyTaskChange({
             body: null,
             href,
             workspaceId: task.workspaceId,
+            target: { kind: "task", id: task.id },
             actorId,
             excludeUserIds: [actorId],
         });

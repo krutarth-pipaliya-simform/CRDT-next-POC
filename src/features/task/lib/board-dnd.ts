@@ -15,20 +15,19 @@ import type { TaskStatus } from "@prisma/client";
 import { taskStatusSchema } from "@/schemas/task";
 
 import { COLUMN_ORDER } from "../types";
-import { positionBetween } from "./position";
+import {
+    byPosition,
+    dropIndex,
+    positionBetween,
+    type DropNeighbours,
+    type PlacedCard,
+} from "./position";
 
 /** Task ids per column, top to bottom. */
 export type ColumnItems = Record<TaskStatus, string[]>;
 
-interface PlacedTask {
-    id: string;
+interface PlacedTask extends PlacedCard {
     status: TaskStatus;
-    position: number;
-}
-
-/** Top to bottom. A tie goes by id, so every open board shows one order. */
-function byPosition(a: PlacedTask, b: PlacedTask): number {
-    return a.position - b.position || (a.id < b.id ? -1 : 1);
 }
 
 export function columnItemsFrom(tasks: ReadonlyArray<PlacedTask>): ColumnItems {
@@ -58,11 +57,42 @@ export function findColumn(
     );
 }
 
+/** The column's cards, top to bottom, without the one being dropped. */
+function restOfColumn(
+    tasks: ReadonlyArray<PlacedTask>,
+    status: TaskStatus,
+    activeId: string,
+): PlacedTask[] {
+    return tasks
+        .filter((task) => task.status === status && task.id !== activeId)
+        .sort(byPosition);
+}
+
 /**
- * The position for a card dropped into `status`, where the board showed the
- * column as `ids`. Others may have moved or deleted cards during the drag, so
- * it goes right below the nearest card above it that is still there, else
- * right above the nearest one below.
+ * The cards nearest to a card dropped into `status`, where the board showed
+ * the column as `ids`. Others may have moved or deleted cards during the
+ * drag, so only cards that are still there count.
+ */
+export function dropNeighbours(
+    tasks: ReadonlyArray<PlacedTask>,
+    status: TaskStatus,
+    ids: readonly string[],
+    activeId: string,
+): DropNeighbours {
+    const there = new Set(
+        restOfColumn(tasks, status, activeId).map((task) => task.id),
+    );
+    const isThere = (id: string) => there.has(id);
+    const index = ids.indexOf(activeId);
+    return {
+        aboveId: ids.slice(0, index).reverse().find(isThere),
+        belowId: ids.slice(index + 1).find(isThere),
+    };
+}
+
+/**
+ * The position for a card dropped next to `dropNeighbours`: right below the
+ * one above it, else right above the one below, else last.
  */
 export function dropPosition(
     tasks: ReadonlyArray<PlacedTask>,
@@ -70,30 +100,14 @@ export function dropPosition(
     ids: readonly string[],
     activeId: string,
 ): number {
-    const column = tasks
-        .filter((task) => task.status === status && task.id !== activeId)
-        .sort(byPosition);
-    const rankOf = (id: string) => column.findIndex((task) => task.id === id);
-    const isThere = (id: string) => rankOf(id) !== -1;
-    const index = ids.indexOf(activeId);
-
-    const above = ids.slice(0, index).reverse().find(isThere);
-    if (above !== undefined) {
-        const rank = rankOf(above);
-        return positionBetween(
-            column[rank]?.position,
-            column[rank + 1]?.position,
-        );
-    }
-    const below = ids.slice(index + 1).find(isThere);
-    if (below !== undefined) {
-        const rank = rankOf(below);
-        return positionBetween(
-            column[rank - 1]?.position,
-            column[rank]?.position,
-        );
-    }
-    return positionBetween(column.at(-1)?.position, undefined);
+    const column = restOfColumn(tasks, status, activeId);
+    const index =
+        dropIndex(column, dropNeighbours(tasks, status, ids, activeId)) ??
+        column.length;
+    return positionBetween(
+        column[index - 1]?.position,
+        column[index]?.position,
+    );
 }
 
 type Edges = Pick<ClientRect, "left" | "right" | "top" | "bottom">;
