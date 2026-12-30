@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 
 import { auth } from "@/features/auth/lib/auth";
@@ -12,6 +13,8 @@ import {
 } from "@/features/workspace/lib/rbac";
 import { getWorkspace } from "@/features/workspace/queries/get-workspace";
 import { personLabel } from "@/lib/person-label";
+
+export const metadata: Metadata = { title: "Chat" };
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;

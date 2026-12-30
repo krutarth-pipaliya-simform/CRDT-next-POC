@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 
 import { auth } from "@/features/auth/lib/auth";
@@ -5,16 +6,27 @@ import { getUserProfile } from "@/features/auth/lib/current-user";
 import { getCollabTicketAction } from "@/features/collab/actions/get-collab-ticket";
 import { CollaborativeEditor } from "@/features/document/components/editor-wrapper";
 import { getDocument } from "@/features/document/queries/get-document";
+import { getDocumentTitle } from "@/features/document/queries/get-document-title";
 import { verifyWorkspaceRole } from "@/features/workspace/lib/rbac";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
+interface DocumentEditorPageProps {
+    params: Promise<{ workspaceId: string; documentId: string }>;
+}
+
+export async function generateMetadata({
+    params,
+}: DocumentEditorPageProps): Promise<Metadata> {
+    const { workspaceId, documentId } = await params;
+    const title = await getDocumentTitle(workspaceId, documentId);
+    return { title: title ?? "Document" };
+}
+
 export default async function DocumentEditorPage({
     params,
-}: {
-    params: Promise<{ workspaceId: string; documentId: string }>;
-}) {
+}: DocumentEditorPageProps) {
     const { workspaceId, documentId } = await params;
     const role = await verifyWorkspaceRole(workspaceId, [
         "ADMIN",

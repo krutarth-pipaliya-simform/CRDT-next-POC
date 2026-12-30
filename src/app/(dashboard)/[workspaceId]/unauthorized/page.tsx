@@ -1,5 +1,9 @@
+import type { Metadata } from "next";
+
 import { ShellNotice } from "@/components/layout/shell-notice";
 import { PaddockLinkButton } from "@/components/paddock/paddock-button";
+
+export const metadata: Metadata = { title: "Permission required" };
 
 export default async function WorkspaceUnauthorizedPage({
     params,

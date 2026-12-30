@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { PAGE_CONTAINER } from "@/components/layout/layout-styles";
@@ -11,6 +12,8 @@ import { profileSearchParamsSchema } from "@/features/profile/schemas";
 import { PushSettings } from "@/features/push/components/push-settings";
 import { getPushPublicKey } from "@/features/push/lib/vapid";
 import { db } from "@/lib/db";
+
+export const metadata: Metadata = { title: "Account settings" };
 
 const PROVIDER_NAMES: Record<string, string> = {
     google: "Google",

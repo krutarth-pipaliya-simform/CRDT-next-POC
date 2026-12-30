@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { PAGE_CONTAINER } from "@/components/layout/layout-styles";
@@ -36,6 +37,8 @@ import { verifyWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { getWorkspace } from "@/features/workspace/queries/get-workspace";
 import { cn } from "@/lib/cn";
 import { RANGE_LABELS, analyticsSearchParamsSchema } from "@/schemas/analytics";
+
+export const metadata: Metadata = { title: "Analytics" };
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;

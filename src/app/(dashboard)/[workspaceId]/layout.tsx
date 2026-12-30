@@ -1,12 +1,15 @@
 import type { ReactNode } from "react";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { SentryScope } from "@/components/layout/sentry-scope";
 import { WorkspaceNav } from "@/components/layout/workspace-nav";
 import { auth } from "@/features/auth/lib/auth";
 import { getCollabTicketAction } from "@/features/collab/actions/get-collab-ticket";
+import { APP_NAME } from "@/features/pwa/lib/app-identity";
 import { verifyWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { getWorkspace } from "@/features/workspace/queries/get-workspace";
+import { getWorkspaceName } from "@/features/workspace/queries/get-workspace-name";
 import { db } from "@/lib/db";
 import { personLabel } from "@/lib/person-label";
 
@@ -16,6 +19,16 @@ export const revalidate = 0;
 export interface WorkspaceLayoutProps {
     children: ReactNode;
     params: Promise<{ workspaceId: string }>;
+}
+
+/** "Tasks · Halden Studio · Converge", and the bare name on its overview. */
+export async function generateMetadata({
+    params,
+}: WorkspaceLayoutProps): Promise<Metadata> {
+    const { workspaceId } = await params;
+    const name = await getWorkspaceName(workspaceId);
+    if (!name) return {};
+    return { title: { default: name, template: `%s · ${name} · ${APP_NAME}` } };
 }
 
 export default async function WorkspaceLayout({
