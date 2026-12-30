@@ -18,6 +18,7 @@ import { AUTH_TEXT_LINK } from "@/features/auth/components/auth-styles";
 import { AuthSubmitButton } from "@/features/auth/components/auth-submit-button";
 import { DevVerifyQuickLink } from "@/features/auth/components/dev-verify-quick-link";
 import { SocialAuthButtons } from "@/features/auth/components/social-auth-buttons";
+import { UNPROVEN_EMAIL_ERROR } from "@/features/auth/lib/provider-email-error";
 import { SAFE_TO_RETRY, settleAction } from "@/features/pwa/lib/action-failure";
 import { safeReturnPath, withReturnPath } from "@/lib/return-path";
 import { DEFAULT_LOGIN_REDIRECT } from "@/lib/routes";
@@ -81,6 +82,13 @@ export function LoginForm() {
             <p className="m-0 mb-7.5 text-paddock-subtle">
                 Pick up wherever your team left off.
             </p>
+
+            {!state && searchParams.get("error") === UNPROVEN_EMAIL_ERROR && (
+                <AuthNotice tone="danger" className="mb-5">
+                    Google or GitHub has not verified your email address. Verify
+                    it there, then sign in again.
+                </AuthNotice>
+            )}
 
             {state?.error === "unverified" && (
                 <div

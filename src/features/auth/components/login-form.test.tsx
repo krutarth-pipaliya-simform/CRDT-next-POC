@@ -13,8 +13,9 @@ jest.mock("@/features/auth/actions/resend-verification", () => ({
 }));
 jest.mock("next-auth/react", () => ({ signIn: jest.fn() }));
 jest.mock("next/navigation", () => ({
-    useSearchParams: () => new URLSearchParams(),
+    useSearchParams: () => mockParams,
 }));
+let mockParams = new URLSearchParams();
 
 it("keeps the email after a failed sign-in", async () => {
     jest.mocked(loginAction).mockResolvedValue({
@@ -32,4 +33,12 @@ it("keeps the email after a failed sign-in", async () => {
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Email")).toHaveValue("ada@x.co");
     expect(screen.getByLabelText("Password")).toHaveValue("");
+});
+
+it("says why Google or GitHub was refused", () => {
+    mockParams = new URLSearchParams({ error: "unverified-provider-email" });
+    render(<LoginForm />);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+        "has not verified your email address",
+    );
 });
