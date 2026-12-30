@@ -429,7 +429,9 @@ export function CollaborativeEditor({
                 workspaceId={workspaceId}
                 userId={currentUser.id}
                 onInsert={(data) => {
-                    if (editor && !isReadOnly) {
+                    // Ask the editor, not this render: the page may have
+                    // become read-only while the image was uploading.
+                    if (editor?.isEditable) {
                         editor
                             .chain()
                             .focus()
