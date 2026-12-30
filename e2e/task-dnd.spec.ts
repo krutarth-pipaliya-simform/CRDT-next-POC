@@ -250,6 +250,41 @@ test.describe("Kanban drag and drop", () => {
         await expect(page.locator("dialog[open]")).toHaveCount(1);
     });
 
+    test("keeps every step of keys pressed faster than the board draws", async ({
+        page,
+    }) => {
+        await db.task.createMany({
+            data: ["K1", "K2", "K3"].map((title, i) => ({
+                title,
+                status: "REVIEW" as const,
+                position: (i + 1) * 1024,
+                workspaceId,
+            })),
+        });
+        await openBoard(page);
+        const press = async (title: string, ...keys: string[]) => {
+            await card(page, title).focus();
+            for (const key of keys) await page.keyboard.press(key);
+        };
+
+        await press("K1", "Space", "ArrowDown", "ArrowDown", "Space");
+        await expect
+            .poll(() => storedOrder("REVIEW"))
+            .toEqual(["K2", "K3", "K1"]);
+
+        await press("K2", "Space", "ArrowLeft", "ArrowLeft", "Space");
+        await expect.poll(() => storedOrder("TODO")).toContain("K2");
+
+        // Escape does not wait for the keys before it.
+        await press("K3", "Space", "ArrowRight", "Escape");
+        await expect(column(page, "REVIEW")).not.toHaveClass(/ring-inset/);
+        await page.waitForTimeout(600);
+        expect(await storedOrder("REVIEW")).toEqual(["K3", "K1"]);
+        await db.task.deleteMany({
+            where: { workspaceId, title: { in: ["K1", "K2", "K3"] } },
+        });
+    });
+
     test("lands between two cards that have no room left between them", async ({
         page,
     }) => {

@@ -4,7 +4,6 @@ import { startTransition, useEffect, useId, useMemo, useRef } from "react";
 import {
     DndContext,
     DragOverlay,
-    KeyboardSensor,
     MeasuringStrategy,
     MouseSensor,
     TouchSensor,
@@ -41,6 +40,7 @@ import {
     dropPosition,
     findColumn,
 } from "../lib/board-dnd";
+import { BoardKeyboardSensor } from "../lib/board-keyboard-sensor";
 import { filterTasks } from "../stores/board-store";
 import {
     BoardStoreProvider,
@@ -262,7 +262,7 @@ function BoardView({
                 tolerance: 8,
             },
         }),
-        useSensor(KeyboardSensor, {
+        useSensor(BoardKeyboardSensor, {
             coordinateGetter: boardKeyboardCoordinates,
             // Enter opens the task, so only Space picks a card up.
             keyboardCodes: {
