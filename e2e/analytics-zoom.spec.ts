@@ -9,6 +9,14 @@ const PEOPLE = Array.from({ length: 7 }, (_, index) => `Zoomer ${index + 1}`);
 /** Rows the leaderboard shows at once. */
 const VISIBLE_ROWS = 5;
 
+/**
+ * How far inside the plot its first and last date are read. On the boundary
+ * pixel itself ECharts may round to the date past the end and show no tooltip,
+ * which depends on the zoom. Far less than half a day's width, so the date
+ * read is still the outermost one.
+ */
+const EDGE_INSET = 3;
+
 const DAY_LABEL = /^[A-Z][a-z]{2} \d{1,2}$/;
 const PERSON_LABEL = /^Zoomer \d$/;
 
@@ -119,7 +127,7 @@ test.describe("Analytics chart zoom (FR-18)", () => {
         const box = await boxOf(chart);
         // Leave the chart first, so an earlier tooltip cannot be read again.
         await page.mouse.move(box.x + box.width / 2, box.y - 4);
-        await expect(heading).toHaveCount(0);
+        await heading.waitFor({ state: "hidden" });
         await page.mouse.move(box.x + point.x, box.y + point.y);
         return heading.innerText({ timeout: 2000 });
     }
@@ -132,28 +140,30 @@ test.describe("Analytics chart zoom (FR-18)", () => {
         const box = await boxOf(chart);
         const heading = chart.getByText(DAY_LABEL).filter({ visible: true });
         const scan = async (from: number, step: number) => {
-            await page.mouse.move(box.x + box.width / 2, box.y - 4);
-            await expect(heading).toHaveCount(0);
-            const hasTooltip = async (moved: number, timeout: number) => {
+            const hasTooltip = async (moved: number) => {
+                // Clear the last place's tooltip, if it had one.
+                await page.mouse.move(box.x + box.width / 2, box.y - 4);
+                await heading.waitFor({ state: "hidden" });
                 const x = from + step * moved;
                 await page.mouse.move(box.x + x, box.y + box.height / 2);
                 return heading
-                    .waitFor({ timeout })
+                    .waitFor({ timeout: 1000 })
                     .then(() => true)
                     .catch(() => false);
             };
-            for (let moved = 1; moved < 80; moved += 4) {
-                if (!(await hasTooltip(moved, 150))) continue;
-                // Then to the pixel: a handle can be grabbed on a few only.
-                // Two steps back, in case a tooltip was slow to appear.
-                await page.mouse.move(box.x + box.width / 2, box.y - 4);
-                await expect(heading).toHaveCount(0);
-                for (let fine = Math.max(0, moved - 8); fine < moved; fine++) {
-                    if (await hasTooltip(fine, 300)) return from + step * fine;
-                }
-                return from + step * moved;
+            // To the pixel: a handle can be grabbed on a few only. Halving
+            // needs few places, so each gets time for a slow tooltip.
+            let outside = 0;
+            let inside = 80;
+            if (!(await hasTooltip(inside))) {
+                throw new Error("No tooltip near the end of the plot.");
             }
-            throw new Error("No tooltip near the end of the plot.");
+            while (inside - outside > 1) {
+                const middle = Math.floor((outside + inside) / 2);
+                if (await hasTooltip(middle)) inside = middle;
+                else outside = middle;
+            }
+            return from + step * inside;
         };
         return { start: await scan(0, 1), end: await scan(box.width, -1) };
     }
@@ -169,8 +179,8 @@ test.describe("Analytics chart zoom (FR-18)", () => {
         const read = async (x: number) =>
             labels.indexOf(await labelAt(page, chart, { x, y }, DAY_LABEL));
         return {
-            first: await read(plot.start),
-            last: await read(plot.end),
+            first: await read(plot.start + EDGE_INSET),
+            last: await read(plot.end - EDGE_INSET),
         };
     }
 
