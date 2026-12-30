@@ -28,6 +28,7 @@ import { cn } from "@/lib/cn";
 
 import { applyLink, INVALID_LINK_MESSAGE } from "../lib/apply-link";
 import { HEADING_LEVELS, selectFormatState } from "../lib/editor-format-state";
+import { useLinkPrompt } from "../hooks/use-link-prompt";
 
 export interface EditorToolbarProps {
     editor: Editor | null;
@@ -80,7 +81,7 @@ export function EditorToolbar({
     onOpenImageDialog,
     disabled = false,
 }: EditorToolbarProps) {
-    const [isLinkPromptOpen, setIsLinkPromptOpen] = useState(false);
+    const { isLinkPromptOpen, setIsLinkPromptOpen } = useLinkPrompt(editor);
     const [linkUrl, setLinkUrl] = useState("");
     const [focusIndex, setFocusIndex] = useState(0);
     const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);

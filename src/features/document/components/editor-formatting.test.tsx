@@ -214,6 +214,39 @@ describe.each([
         expect(address()).toHaveValue("javascript:alert(1)");
     });
 
+    it("asks for a link anew after going back to the text", async () => {
+        editor.commands.setContent(
+            '<p>word <a href="https://old.test/">other</a> last</p>',
+        );
+        editor.commands.setTextSelection({ from: 1, to: 5 });
+        render(menu());
+        const select = (from: number, to: number) =>
+            act(() => {
+                editor.view.dom.focus();
+                editor.commands.setTextSelection({ from, to });
+            });
+
+        await userEvent.click(button("Link"));
+        await userEvent.type(screen.getByLabelText("Link address"), "one.test");
+        select(6, 11);
+        expect(address()).toBeNull();
+        await userEvent.click(button("Link"));
+        expect(address()).toHaveValue("https://old.test/");
+        select(12, 16);
+        await userEvent.click(button("Link"));
+        expect(address()).toHaveValue("");
+    });
+
+    it("keeps the link field while a colleague's edit moves the selection", async () => {
+        render(menu());
+        await userEvent.click(button("Link"));
+        await userEvent.type(screen.getByLabelText("Link address"), "one");
+        act(() => editor.view.dispatch(editor.state.tr.insertText("Hey ", 1)));
+        expect(editor.state.selection.from).toBe(5);
+        expect(screen.getByLabelText("Link address")).toHaveValue("one");
+        expect(screen.getByLabelText("Link address")).toHaveFocus();
+    });
+
     it("starts from the link that is there, and can be left alone", async () => {
         editor.commands.setLink({ href: "https://old.test/" });
         render(menu());
