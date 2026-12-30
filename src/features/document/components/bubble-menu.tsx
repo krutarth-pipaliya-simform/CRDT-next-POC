@@ -26,6 +26,7 @@ import { isComposing } from "@/lib/is-composing";
 
 import { applyLink, INVALID_LINK_MESSAGE } from "../lib/apply-link";
 import { selectFormatState } from "../lib/editor-format-state";
+import { useLinkPrompt } from "../hooks/use-link-prompt";
 
 export interface EditorBubbleMenuProps {
     editor: Editor | null;
@@ -51,7 +52,7 @@ export function EditorBubbleMenu({
     editor,
     isReadOnly = false,
 }: EditorBubbleMenuProps) {
-    const [isLinkPromptOpen, setIsLinkPromptOpen] = useState(false);
+    const { isLinkPromptOpen, setIsLinkPromptOpen } = useLinkPrompt(editor);
     const [linkUrl, setLinkUrl] = useState("");
     const format = useEditorState({
         editor,
