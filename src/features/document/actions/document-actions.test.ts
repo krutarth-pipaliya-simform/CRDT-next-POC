@@ -154,6 +154,10 @@ it("only touches a document of the workspace the role was checked in", async () 
     expect(revalidatePath).toHaveBeenCalledWith("/w1/documents/d1");
     expect(db.document.delete).toHaveBeenCalledWith({ where });
     expect(forgetActivity).toHaveBeenCalledWith("w1", "d1");
+    // In this order, or an event being recorded right now would stay.
+    expect(db.document.delete.mock.invocationCallOrder[0]).toBeLessThan(
+        jest.mocked(forgetActivity).mock.invocationCallOrder[0],
+    );
 });
 
 it("does not rename a document that is gone", async () => {

@@ -273,7 +273,11 @@ describe("TeamActivityFeed", () => {
 
     it("puts new events first, and links to what they are about", () => {
         render(
-            <TeamActivityFeed workspaceId="w1" initialEvents={[event({})]} />,
+            <TeamActivityFeed
+                workspaceId="w1"
+                initialEvents={[event({})]}
+                asOf="2026-01-02T00:00:00.000Z"
+            />,
         );
         act(() => {
             setStatus("live");
@@ -301,7 +305,13 @@ describe("TeamActivityFeed", () => {
     });
 
     it("says what will show up here when it is empty", () => {
-        render(<TeamActivityFeed workspaceId="w1" initialEvents={[]} />);
+        render(
+            <TeamActivityFeed
+                workspaceId="w1"
+                initialEvents={[]}
+                asOf="2026-01-02T00:00:00.000Z"
+            />,
+        );
         expect(screen.getByText(/as they happen/)).toBeInTheDocument();
     });
 });

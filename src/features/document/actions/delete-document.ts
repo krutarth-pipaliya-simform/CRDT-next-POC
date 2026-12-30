@@ -41,8 +41,8 @@ export async function deleteDocumentAction(
 
     try {
         await db.$transaction([
-            forgetActivity(workspaceId, id),
             db.document.delete({ where: { id, workspaceId } }),
+            forgetActivity(workspaceId, id),
         ]);
 
         revalidatePath(`/${workspaceId}/documents`);
