@@ -120,6 +120,8 @@ export const sendMessageSchema = z.object({
         .optional(),
     body: z
         .string()
+        // FormData sends every line break as \r\n; count and store what was typed
+        .overwrite((value) => value.replace(/\r\n?/g, "\n"))
         .trim()
         .max(
             MESSAGE_MAX_LENGTH,

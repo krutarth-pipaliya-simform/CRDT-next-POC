@@ -94,6 +94,21 @@ describe("sendMessageSchema", () => {
         expect(sendMessageSchema.parse({ ...ids }).body).toBe("");
     });
 
+    it("counts and keeps a line break as one character", () => {
+        const typed = "a\n".repeat(MESSAGE_MAX_LENGTH / 2 - 1) + "ab";
+        const sent = typed.replaceAll("\n", "\r\n");
+
+        expect(sendMessageSchema.parse({ ...ids, body: sent }).body).toBe(
+            typed,
+        );
+        expect(
+            sendMessageSchema.safeParse({ ...ids, body: `${sent}c` }).success,
+        ).toBe(false);
+        expect(sendMessageSchema.parse({ ...ids, body: "a\rb" }).body).toBe(
+            "a\nb",
+        );
+    });
+
     it("caps the body length", () => {
         expect(
             sendMessageSchema.safeParse({
