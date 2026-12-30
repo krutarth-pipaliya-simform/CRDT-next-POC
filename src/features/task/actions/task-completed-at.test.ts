@@ -45,6 +45,7 @@ beforeEach(() => {
     resetDb();
     signInAs("u1");
     jest.useFakeTimers({ now: NOW });
+    db.task.findMany.mockResolvedValue([]);
     db.task.create.mockResolvedValue({ id: "t1", title: "T", assignee: null });
     db.task.update.mockResolvedValue({ id: "t1", title: "T", assignee: null });
 });

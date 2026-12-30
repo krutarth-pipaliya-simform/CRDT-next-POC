@@ -17,6 +17,14 @@ const envSchema = z.object({
         .default("development"),
     CORS_ORIGIN: z.string().default("*"),
     COLLAB_SECRET: z.string().optional(),
+    // Long enough for someone to come back to text that a closed tab did not
+    // manage to save: until then only the room (and that browser) has it.
+    COLLAB_ROOM_IDLE_SECONDS: z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(86_400)
+        .default(600),
 });
 
 /**
@@ -52,6 +60,8 @@ function parseEnv(): AppEnvConfig {
         CORS_ORIGIN: process.env.CORS_ORIGIN || "*",
         COLLAB_SECRET:
             process.env.COLLAB_SECRET || collabSecretFromDotEnv() || undefined,
+        COLLAB_ROOM_IDLE_SECONDS:
+            process.env.COLLAB_ROOM_IDLE_SECONDS || undefined,
     };
 
     const parsed = envSchema.safeParse(rawEnv);
@@ -64,7 +74,14 @@ function parseEnv(): AppEnvConfig {
         throw new Error("Server configuration validation failed.");
     }
 
-    const { PORT, HOST, NODE_ENV, CORS_ORIGIN, COLLAB_SECRET } = parsed.data;
+    const {
+        PORT,
+        HOST,
+        NODE_ENV,
+        CORS_ORIGIN,
+        COLLAB_SECRET,
+        COLLAB_ROOM_IDLE_SECONDS,
+    } = parsed.data;
 
     if (!COLLAB_SECRET && NODE_ENV === "production") {
         throw new Error(
@@ -85,6 +102,7 @@ function parseEnv(): AppEnvConfig {
         nodeEnv: NODE_ENV,
         corsOrigins,
         collabSecret: COLLAB_SECRET ?? DEV_COLLAB_SECRET,
+        roomIdleMs: COLLAB_ROOM_IDLE_SECONDS * 1000,
     };
 }
 

@@ -1,10 +1,12 @@
 "use server";
 
 import { auth } from "@/features/auth/lib/auth";
+import { getUserProfile } from "@/features/auth/lib/current-user";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { collabRooms, type CollabTicket } from "@/lib/collab-rooms";
 import { signCollabTicket } from "@/lib/collab-token";
 import { db } from "@/lib/db";
+import { personLabel } from "@/lib/person-label";
 import { reportError } from "@/lib/report-error";
 
 import { collabTargetSchema } from "../schemas";
@@ -33,6 +35,9 @@ function refuse(reason: TicketRefusal, error: string): GetCollabTicketResult {
  * public workspace, get read-only tickets: the collaboration server drops any
  * document update they send. The presence room holds no document at all, so
  * its tickets are read-only for everyone: only awareness gets through.
+ *
+ * The other rooms show names and pictures, so their tickets carry the caller's
+ * from the database: a client cannot appear under another name.
  */
 export async function getCollabTicketAction(
     input: unknown,
@@ -72,13 +77,23 @@ export async function getCollabTicketAction(
     const canWrite =
         target.kind !== "presence" && (role === "ADMIN" || role === "MEMBER");
 
+    const userId = session.user.id;
+    const me = target.kind === "presence" ? null : await getUserProfile(userId);
+
     try {
         return {
             success: true,
             data: signCollabTicket({
                 room,
-                userId: session.user.id,
+                userId,
                 access: canWrite ? "read-write" : "read-only",
+                person:
+                    target.kind === "presence"
+                        ? undefined
+                        : {
+                              name: personLabel({ id: userId, name: me?.name }),
+                              image: me?.image ?? null,
+                          },
                 sessionCheckedAt: session.checkedAt,
             }),
         };

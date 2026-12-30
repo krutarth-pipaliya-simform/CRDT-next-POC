@@ -12,12 +12,22 @@ import { liveAccessTtlSeconds } from "@/lib/live-access";
  */
 export const DEV_COLLAB_SECRET = "dev-only-collab-secret";
 
+/** The token travels in a URL, so a longer picture URL is left out of it. */
+const TICKET_IMAGE_MAX = 512;
+/** `NAME_MAX` in `src/schemas/awareness.ts`. */
+const TICKET_NAME_MAX = 100;
+
 export type CollabAccess = "read-write" | "read-only";
 
 export interface CollabGrant {
     room: string;
     userId: string;
     access: CollabAccess;
+    /**
+     * What others see in the room. The server puts these in place of whatever
+     * the client publishes. Presence rooms show neither and leave them out.
+     */
+    person?: { name: string; image: string | null };
     /** `Session.checkedAt` of the session that asks. */
     sessionCheckedAt?: number;
 }
@@ -36,7 +46,8 @@ export function collabSecret(): string {
 /**
  * Signs a ticket for one room. Format, which `server/src/services/collab-auth.ts`
  * verifies: `base64url(JSON {r: room, u: userId, a: "rw" | "ro", e: expiry in
- * epoch seconds})` + `.` + `base64url(HMAC-SHA256(secret, first part))`.
+ * epoch seconds, n?: name, i?: picture URL or null})` + `.` +
+ * `base64url(HMAC-SHA256(secret, first part))`.
  *
  * The collaboration server closes a socket whose ticket ran out, so the
  * browser renews it sooner (`startTicketRenewal`).
@@ -46,12 +57,20 @@ export function signCollabTicket(
     { now = Date.now(), secret = collabSecret() } = {},
 ): CollabTicket {
     const lifetimeSeconds = liveAccessTtlSeconds(grant.sessionCheckedAt, now);
+    const { person } = grant;
     const payload = Buffer.from(
         JSON.stringify({
             r: grant.room,
             u: grant.userId,
             a: grant.access === "read-only" ? "ro" : "rw",
             e: Math.floor(now / 1000) + lifetimeSeconds,
+            ...(person && {
+                n: person.name.slice(0, TICKET_NAME_MAX),
+                i:
+                    person.image && person.image.length <= TICKET_IMAGE_MAX
+                        ? person.image
+                        : null,
+            }),
         }),
     ).toString("base64url");
     const signature = createHmac("sha256", secret)

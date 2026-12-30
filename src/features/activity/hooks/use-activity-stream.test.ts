@@ -24,9 +24,12 @@ const event = (id: string, hour: number, workspaceId = "w1") =>
     }) satisfies ActivityPayload;
 
 const rendered = [event("a", 1)];
+const AS_OF = "2026-01-01T01:30:00.000Z";
 
 it("adds the events recorded while the stream was down", () => {
-    const { result } = renderHook(() => useActivityStream("w1", rendered));
+    const { result } = renderHook(() =>
+        useActivityStream("w1", rendered, AS_OF),
+    );
     expect(live.feeds()).toEqual([{ kind: "activity", workspaceId: "w1" }]);
     act(() => live.setStatus("offline"));
     expect(result.current.status).toBe("offline");
@@ -45,7 +48,9 @@ it("adds the events recorded while the stream was down", () => {
 });
 
 it("stays offline once access is gone, although the stream goes on", () => {
-    const { result } = renderHook(() => useActivityStream("w1", rendered));
+    const { result } = renderHook(() =>
+        useActivityStream("w1", rendered, AS_OF),
+    );
     act(() => live.setStatus("periodic"));
     expect(result.current.status).toBe("live");
     act(() => {
@@ -53,4 +58,34 @@ it("stays offline once access is gone, although the stream goes on", () => {
         live.setStatus("live");
     });
     expect(result.current.status).toBe("offline");
+});
+
+describe("events of a deleted task or document", () => {
+    const open = (initial: ActivityPayload[]) =>
+        renderHook(
+            ({ events, asOf }) => useActivityStream("w1", events, asOf),
+            { initialProps: { events: initial, asOf: AS_OF } },
+        );
+    type Feed = ReturnType<typeof open>["result"];
+    const ids = (result: Feed) => result.current.events.map(({ id }) => id);
+
+    it("go with the next connection, however they had arrived", () => {
+        const { result } = open(rendered);
+        act(() => live.emit("activity", event("b", 2)));
+        expect(ids(result)).toEqual(["b", "a"]);
+        act(() => live.emit("catch-up", { events: [] }));
+        expect(ids(result)).toEqual([]);
+        act(() => live.emit("activity", event("c", 3)));
+        expect(ids(result)).toEqual(["c"]);
+    });
+
+    it("go with a refresh, which keeps what arrived after it was read", () => {
+        const { result, rerender } = open(rendered);
+        act(() => {
+            live.emit("activity", event("b", 2));
+            live.emit("activity", event("d", 4));
+        });
+        rerender({ events: [], asOf: "2026-01-01T03:00:00.000Z" });
+        expect(ids(result)).toEqual(["d"]);
+    });
 });
