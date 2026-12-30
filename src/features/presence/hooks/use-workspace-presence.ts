@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 
+import { refreshAwarenessOnReconnect } from "@/features/collab/lib/provider-lifecycle";
 import { startTicketRenewal } from "@/features/collab/lib/ticket-renewal";
 import { collabRooms, type CollabTicket } from "@/lib/collab-rooms";
 import { reportError } from "@/lib/report-error";
@@ -124,6 +125,7 @@ export function useWorkspacePresence({
             doc.destroy();
             return;
         }
+        refreshAwarenessOnReconnect(provider);
         const stopRenewal = startTicketRenewal(provider, firstTicket, {
             kind: "presence",
             workspaceId,

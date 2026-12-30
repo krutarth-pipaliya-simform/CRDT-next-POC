@@ -1,4 +1,5 @@
 import {
+    nextTakeoverTimestamp,
     pickEditingSession,
     resolveEditingSession,
     type EditingSession,
@@ -40,6 +41,34 @@ describe("pickEditingSession", () => {
 
     it("is undefined for no sessions", () => {
         expect(pickEditingSession([])).toBeUndefined();
+    });
+});
+
+describe("nextTakeoverTimestamp", () => {
+    it("is now, or later than any takeover from a faster clock", () => {
+        expect(nextTakeoverTimestamp([session(1, 100)], 500)).toBe(500);
+        expect(nextTakeoverTimestamp([session(1, 100, 900)], 500)).toBe(901);
+    });
+
+    it.each([Number.MAX_SAFE_INTEGER, Infinity, NaN, 1e300, -5, 900.5])(
+        "takes %s for no takeover at all",
+        (absurd) => {
+            const other = session(1, 100, absurd);
+            const next = nextTakeoverTimestamp([other], 500);
+            expect(next).toBe(500);
+            const mine = session(2, 200, next);
+            expect(pickEditingSession([other, mine])).toBe(mine);
+            expect(pickEditingSession([mine, other])).toBe(mine);
+        },
+    );
+
+    it("gives two takeovers at once the same winner everywhere", () => {
+        const holder = session(1, 100, 900);
+        const next = nextTakeoverTimestamp([holder], 500);
+        const b = session(2, 200, next);
+        const c = session(3, 300, next);
+        expect(pickEditingSession([holder, b, c])).toBe(b);
+        expect(pickEditingSession([c, b, holder])).toBe(b);
     });
 });
 

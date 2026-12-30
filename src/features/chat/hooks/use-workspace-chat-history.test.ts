@@ -39,6 +39,7 @@ class FakeProvider {
     awareness: Awareness;
     synced = false;
     isInRoom = false;
+    isDestroyed = false;
     private onSync = new Set<(isSynced: boolean) => void>();
     constructor(
         _url: string,
@@ -59,6 +60,10 @@ class FakeProvider {
     }
     disconnect() {
         this.isInRoom = false;
+    }
+    destroy() {
+        this.isInRoom = false;
+        this.isDestroyed = true;
     }
     sync() {
         this.synced = true;
@@ -145,10 +150,12 @@ describe("leaving while a message is being stored", () => {
 
         unmount();
         expect(last.isInRoom).toBe(true);
+        expect(last.isDestroyed).toBe(false);
         store({ success: true, data: broadcastOf(message("m1", 1)) });
         await jest.advanceTimersByTimeAsync(0);
         expect(wasInRoom).toEqual([true]);
         expect(last.isInRoom).toBe(false);
+        expect(last.isDestroyed).toBe(true);
     });
 
     it("announces the queued ones after a refused one too", async () => {
@@ -179,6 +186,7 @@ describe("leaving while a message is being stored", () => {
         const { unmount } = open();
         unmount();
         expect(FakeProvider.last.isInRoom).toBe(false);
+        expect(FakeProvider.last.isDestroyed).toBe(true);
     });
 });
 
