@@ -99,4 +99,10 @@ describe("formatCalendarDate", () => {
         expect(formatCalendarDate(null)).toBeNull();
         expect(formatCalendarDate("nope")).toBeNull();
     });
+
+    it("gives the day in the zone it is asked for", () => {
+        const instant = new Date("2026-12-31T20:00:00Z");
+        expect(formatCalendarDate(instant, "UTC")).toBe("Dec 31, 2026");
+        expect(formatCalendarDate(instant, "Asia/Kolkata")).toBe("Jan 1, 2027");
+    });
 });

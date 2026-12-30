@@ -685,8 +685,22 @@ describe("getBillingHistory", () => {
                     id: "in_1",
                     number: "A-1",
                     created: 10,
-                    period_start: 20,
-                    period_end: 30,
+                    // The window for collecting items, not what is paid for.
+                    period_start: 10,
+                    period_end: 10,
+                    lines: {
+                        has_more: false,
+                        data: [
+                            {
+                                period: { start: 20, end: 30 },
+                                parent: {
+                                    subscription_item_details: {
+                                        proration: false,
+                                    },
+                                },
+                            },
+                        ],
+                    },
                     amount_due: 4900,
                     amount_paid: 0,
                     currency: "usd",
@@ -731,8 +745,10 @@ describe("getBillingHistory", () => {
                 {
                     id: "in_1",
                     createdAt: new Date(10_000),
-                    periodStart: new Date(20_000),
-                    periodEnd: new Date(30_000),
+                    period: {
+                        start: new Date(20_000),
+                        end: new Date(30_000),
+                    },
                     amountDue: 4900,
                     hostedUrl: "https://invoice.test",
                     pdfUrl: null,
