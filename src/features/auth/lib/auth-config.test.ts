@@ -4,6 +4,7 @@ import Credentials from "next-auth/providers/credentials";
 import GitHub from "next-auth/providers/github";
 import Google from "next-auth/providers/google";
 
+import { withForcedCheck } from "@/features/auth/lib/session-check";
 import { db, resetDb } from "@/test/mock-db";
 
 import "./auth";
@@ -19,7 +20,10 @@ jest.mock("next-auth/providers/credentials", () => jest.fn());
 jest.mock("next-auth/providers/github", () => jest.fn());
 jest.mock("next-auth/providers/google", () => jest.fn());
 jest.mock("@auth/prisma-adapter", () => ({
-    PrismaAdapter: () => ({ createUser: async (user: object) => user }),
+    PrismaAdapter: () => ({
+        createUser: async (user: object) => user,
+        getUserByAccount: async () => ({ id: "u1" }),
+    }),
 }));
 jest.mock("@/lib/db", () => jest.requireActual("@/test/mock-db"));
 jest.mock("@/lib/report-error", () => ({ reportError: jest.fn() }));
@@ -186,6 +190,56 @@ describe("signing in with Google or GitHub", () => {
         expect(await config.adapter?.createUser?.(user)).toMatchObject({
             emailVerified: expect.any(Date),
         });
+    });
+
+    describe("links only to the account this request found", () => {
+        const link = (userId: string) =>
+            config.adapter?.linkAccount?.({
+                ...account,
+                type: "oidc",
+                userId,
+            });
+
+        it("by its address, after a claim", async () => {
+            jest.mocked(findUserByEmail)
+                .mockResolvedValueOnce({
+                    ...verified,
+                    emailVerified: null,
+                    sessionVersion: 0,
+                } as FoundUser)
+                .mockResolvedValue({
+                    ...verified,
+                    sessionVersion: 1,
+                } as FoundUser);
+            db.user.updateMany.mockResolvedValue({ count: 1 });
+            db.$queryRaw.mockResolvedValue([{ sessionVersion: 1 }]);
+            await withForcedCheck(async () => {
+                await config.adapter?.getUserByEmail?.("ada@x.co");
+                await link("u1");
+            });
+            expect(db.account.create).toHaveBeenCalledTimes(1);
+        });
+
+        it("by creating it", async () => {
+            db.$queryRaw.mockResolvedValue([{ sessionVersion: 0 }]);
+            await withForcedCheck(async () => {
+                await config.adapter?.createUser?.({
+                    id: "new",
+                    email: "new@x.co",
+                    emailVerified: null,
+                });
+                await link("new");
+            });
+            expect(db.account.create).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    it("signs nobody in through a link removed meanwhile", async () => {
+        const find = () => config.adapter?.getUserByAccount?.(account);
+        db.account.findUnique.mockResolvedValueOnce({ userId: "u1" });
+        expect(await find()).toEqual({ id: "u1" });
+        db.account.findUnique.mockResolvedValueOnce(null);
+        expect(await find()).toBeNull();
     });
 
     it("names a claimed account after its owner, and no other", async () => {

@@ -4,6 +4,8 @@ import { db, resetDb } from "@/test/mock-db";
 import {
     USER_RECHECK_MS,
     checkSession,
+    noteVersion,
+    notedVersion,
     withForcedCheck,
     withRenewedSession,
 } from "./session-check";
@@ -82,6 +84,21 @@ it("checks at once when forced", async () => {
     await expect(
         withForcedCheck(() => checkSession(token)),
     ).resolves.toBeNull();
+});
+
+it("notes the version a forced check found, for that request only", async () => {
+    userAt(2);
+    const check = (sessionVersion: number) =>
+        withForcedCheck(async () => {
+            await checkSession({ id: "u1", sessionVersion });
+            return notedVersion("u1");
+        });
+    await expect(check(2)).resolves.toBe(2);
+    // An ended session proves nothing.
+    await expect(check(1)).resolves.toBeUndefined();
+
+    noteVersion("u1", 2);
+    expect(notedVersion("u1")).toBeUndefined();
 });
 
 it("renews only the session of the user who changed the password", async () => {

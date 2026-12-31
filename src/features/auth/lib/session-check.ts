@@ -27,7 +27,8 @@ interface Renewal {
 }
 
 const renewals = new AsyncLocalStorage<Renewal>();
-const forcedChecks = new AsyncLocalStorage<true>();
+/** Set while checks are forced; holds what `noteVersion` was given. */
+const forcedChecks = new AsyncLocalStorage<Map<string, number>>();
 
 /**
  * Runs `renew` with this user's session moved to the version their own
@@ -48,7 +49,23 @@ export function withRenewedSession<T>(
  * that must not work for a session that a new password already ended.
  */
 export function withForcedCheck<T>(handle: () => Promise<T>): Promise<T> {
-    return forcedChecks.run(true, handle);
+    return forcedChecks.run(new Map(), handle);
+}
+
+/**
+ * Remembers, for the rest of a `withForcedCheck` request, the session version a
+ * user had when the request established that it acts for them. Auth.js hands no
+ * version to the adapter's `linkAccount`, which must compare it. Note only the
+ * version that came with that proof (the session's own, or the read that found
+ * the address), never a later one.
+ */
+export function noteVersion(userId: string, sessionVersion: number): void {
+    forcedChecks.getStore()?.set(userId, sessionVersion);
+}
+
+/** What `noteVersion` was given for this user, in this request. */
+export function notedVersion(userId: string): number | undefined {
+    return forcedChecks.getStore()?.get(userId);
 }
 
 /**
@@ -79,12 +96,12 @@ export async function checkSession(token: JWT): Promise<JWT | null> {
     const isRecent = now - (token.userCheckedAt ?? 0) <= USER_RECHECK_MS;
     if (isRecent && !forcedChecks.getStore()) return token;
 
+    // Sessions from before versions existed count as version 0.
+    const version = token.sessionVersion ?? 0;
     try {
         const user = await readSessionVersion(userId);
-        // Sessions from before versions existed count as version 0.
-        if (!user || user.sessionVersion !== (token.sessionVersion ?? 0)) {
-            return null;
-        }
+        if (!user || user.sessionVersion !== version) return null;
+        noteVersion(userId, version);
         return { ...token, userCheckedAt: now };
     } catch (error) {
         // Keep the session and retry on the next request: ending it here would

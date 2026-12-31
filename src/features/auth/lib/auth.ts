@@ -13,6 +13,7 @@ import {
     fillProfile,
 } from "@/features/auth/lib/claim-account";
 import { findUserByEmail } from "@/features/auth/lib/find-user";
+import { linkProviderAccount } from "@/features/auth/lib/link-account";
 import {
     provenEmail,
     requestGitHubProfile,
@@ -20,7 +21,7 @@ import {
 import { db } from "@/lib/db";
 import { loginSchema } from "@/schemas/auth";
 
-import { checkSession } from "./session-check";
+import { checkSession, noteVersion } from "./session-check";
 import { sessionIdOf, startSession } from "./session-id";
 import { beginSignIn, isSignedOut, markSignedOut } from "./sign-out-marker";
 
@@ -47,11 +48,14 @@ export const {
         ...adapter,
         // Auth.js always stores a new address as unverified, but the `signIn`
         // callback lets only verified ones get here.
-        createUser: (user) =>
-            adapter.createUser!({
+        async createUser(user) {
+            const created = await adapter.createUser!({
                 ...user,
                 emailVerified: user.email ? new Date() : null,
-            }),
+            });
+            noteVersion(created.id, created.sessionVersion ?? 0);
+            return created;
+        },
         // Links a Google or GitHub sign-in to the account with that address
         // whatever its letter case. Auth.js lower-cases the provider's address
         // before asking, and before creating a new user.
@@ -67,7 +71,30 @@ export const {
                 await claimUnverifiedAccount({ ...user, email: user.email });
                 user = await findUserByEmail(user.email);
             }
-            return user?.email ? { ...user, email: user.email } : null;
+            if (!user?.email) return null;
+            // After the claim, which raises the version itself.
+            noteVersion(user.id, user.sessionVersion);
+            return { ...user, email: user.email };
+        },
+        linkAccount: linkProviderAccount,
+        // The adapter reads the link, then its user. A clean-up in between
+        // removes the link and raises the version, so the sign-in it ended
+        // would start a session under the new one. Hence the second look.
+        async getUserByAccount(key) {
+            const user = await adapter.getUserByAccount!(key);
+            const { provider, providerAccountId } = key;
+            const link =
+                user &&
+                (await db.account.findUnique({
+                    where: {
+                        provider_providerAccountId: {
+                            provider,
+                            providerAccountId,
+                        },
+                    },
+                    select: { userId: true },
+                }));
+            return link?.userId === user?.id ? user : null;
         },
     },
     pages: {
