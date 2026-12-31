@@ -38,7 +38,7 @@ to be green; unset items skip the corresponding step.
 | Name | Kind | Used by | Required | Purpose |
 | --- | --- | --- | --- | --- |
 | `SONAR_TOKEN` | secret | ci `sonar` | optional | Enables Sonar for `main` and pull requests into it. Unset (or fork PR) = job skips with a notice |
-| `SONAR_HOST_URL` | variable | ci `sonar` | SonarQube Server only | e.g. `https://sonar.example.com`; leave unset for SonarQube Cloud |
+| `SONAR_HOST_URL` | variable | ci `sonar` | SonarQube Server only | e.g. `https://sonar.example.com`. Unset = `https://sonarcloud.io`, SonarQube Cloud's EU instance, which hosts this project's organization |
 | `SONAR_PROJECT_KEY` | variable | ci `sonar` | optional | Defaults to the repository name |
 | `SONAR_ORGANIZATION` | variable | ci `sonar` | SonarQube Cloud only | Organization key |
 | `NEXT_PUBLIC_COLLAB_WS_URL` | variable | cd `images` | recommended | Public `ws(s)://` URL of the collab server. Inlined into the client bundle at build time |
@@ -415,8 +415,11 @@ pushes. `main`: also require a review and restrict who can push.
 
 Verified on GitHub: CI runs on pull requests and on pushes to `develop`; lint,
 type-check, unit tests with coverage, both builds and the e2e run pass there.
-The `sonar` job finishes in seconds because no `SONAR_TOKEN` is set, so nothing
-is analysed yet.
+`SONAR_TOKEN` is set, so the `sonar` job scans on `main` and on pull requests
+into it; elsewhere it skips. Its first real run, on the first release pull
+request, failed before analysing anything, because the unset `SONAR_HOST_URL`
+reached the scanner as an empty string. The job now falls back to
+`https://sonarcloud.io`.
 
 Verified locally: all three images build with Docker; `ci.yml` and `cd.yml`
 pass `actionlint`; the stack from `docker compose up --build` on one machine
@@ -431,7 +434,8 @@ repository's properties against SonarQube Community Build 26.12.
 Not verified: the `docker` job and its layer cache until the first pull request
 that has it; `cd.yml` on GitHub (GHCR push, SSH, a real host), because GitHub
 starts a `workflow_run` workflow only from the default branch and `cd.yml` is not
-on `main` yet; the `sonar` job itself.
+on `main` yet; a complete `sonar` scan on GitHub, which only a run for `main` or
+a pull request into it can show.
 
 ## How CD is gated
 
