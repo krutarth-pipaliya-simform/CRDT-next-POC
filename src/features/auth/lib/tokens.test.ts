@@ -82,6 +82,7 @@ describe("verifyToken", () => {
         db.verificationToken.findUnique.mockResolvedValue(unused());
         db.verificationToken.updateMany.mockResolvedValue({ count: 1 });
         db.user.findUnique.mockResolvedValue({ id: "u1", email: "a@b.co" });
+        db.user.updateMany.mockResolvedValue({ count: 1 });
 
         await expect(verifyToken("t")).resolves.toEqual({
             success: "Email verified successfully!",
@@ -91,10 +92,35 @@ describe("verifyToken", () => {
             where: { token: "t", identifier: "a@b.co" },
             data: { identifier: "verified:a@b.co" },
         });
-        expect(db.user.updateMany).toHaveBeenCalledWith({
-            where: { id: "u1", email: "a@b.co" },
-            data: { emailVerified: expect.any(Date) },
-        });
+    });
+
+    it.each([
+        ["removes", "unverified", 1],
+        ["keeps", "already verified", 0],
+    ])("%s what an %s account had", async (_what, _state, count) => {
+        db.verificationToken.findUnique.mockResolvedValue(unused());
+        db.verificationToken.updateMany.mockResolvedValue({ count: 1 });
+        db.user.findUnique.mockResolvedValue({ id: "u1", email: "a@b.co" });
+        db.user.updateMany.mockResolvedValue({ count });
+
+        await expect(verifyToken("t")).resolves.toHaveProperty("success");
+        // Matches unverified accounts only, and leaves the password.
+        expect(db.user.updateMany.mock.calls).toEqual([
+            [
+                {
+                    where: { id: "u1", email: "a@b.co", emailVerified: null },
+                    data: {
+                        emailVerified: expect.any(Date),
+                        sessionVersion: { increment: 1 },
+                    },
+                },
+            ],
+        ]);
+        for (const { deleteMany } of [db.account, db.pushSubscription]) {
+            expect(deleteMany.mock.calls).toEqual(
+                count ? [[{ where: { userId: "u1" } }]] : [],
+            );
+        }
     });
 
     const writesNothing = () => {
