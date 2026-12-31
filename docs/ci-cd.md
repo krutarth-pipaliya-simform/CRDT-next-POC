@@ -184,14 +184,17 @@ npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prism
 
 Everything written after the backup is lost if you restore it, so choose a quiet
 moment. `SHOW server_version;` in the SQL console gives the server's version: use
-that major version, or a newer one, in place of 17 here and under "Restore".
+exactly that major version in place of 17 here and under "Restore" (a newer one
+writes settings that an older server rejects). Every backup gets its own file, so
+a later one never replaces it; note its name:
 
 ```bash
-(umask 077 && docker run --rm -e DIRECT_URL postgres:17 sh -c 'pg_dump --format=custom "$DIRECT_URL"' > ~/before-baseline.dump)
-docker run --rm -i postgres:17 pg_restore --list < ~/before-baseline.dump
+BACKUP=~/before-baseline-$(date +%Y%m%d-%H%M%S).dump; echo "$BACKUP"
+(umask 077 && docker run --rm -e DIRECT_URL postgres:17 sh -c 'pg_dump --format=custom "$DIRECT_URL"' > "$BACKUP")
+docker run --rm -i postgres:17 pg_restore --list < "$BACKUP"
 ```
 
-The second command must list the tables. The file holds personal data: delete it
+The last command must list the tables. The file holds personal data: delete it
 when it is no longer needed.
 
 #### A. The schema `main` pushed
@@ -199,7 +202,8 @@ when it is no longer needed.
 1. A task status that the app does not know becomes `TODO`. Look in the SQL
    console (`prisma db execute` prints no rows):
    `SELECT "status", count(*) FROM "Task" GROUP BY 1;`
-2. Run `npx prisma migrate status` once more, check the host, then upgrade:
+2. Run `npx prisma migrate status` once more, check the name **and** the host (a
+   rehearsal copy can be on the same host), then upgrade:
 
    ```bash
    npx prisma db execute --file prisma/baseline/upgrade-pushed-schema.sql
@@ -251,20 +255,26 @@ fails half way and mixes old and new rows, with `--clean` too. The provider's ow
 snapshot or point-in-time restore to a new database or branch does the same job.
 
 1. Create the empty database at the provider, and put its direct address in the
-   same terminal: `read -rs DIRECT_URL && export DIRECT_URL`
-2. Restore. It must print no errors:
+   same terminal: `read -rs DIRECT_URL && export DIRECT_URL`. Run
+   `npx prisma migrate status` and check that it prints the name and host of the
+   **new** database.
+2. Restore. `echo "$BACKUP"` must print the file you want; set it if not. The
+   restore must print no errors:
 
    ```bash
-   docker run --rm -i -e DIRECT_URL postgres:17 sh -c 'pg_restore --no-owner --no-acl --dbname="$DIRECT_URL"' < ~/before-baseline.dump
+   docker run --rm -i -e DIRECT_URL postgres:17 sh -c 'pg_restore --no-owner --no-acl --dbname="$DIRECT_URL"' < "$BACKUP"
    ```
 
 3. Repeat the checks under 2: they must give the same row of the table as before.
-4. In a rehearsal, go on with A or B on this copy, delete it, and paste the real
-   database's address again before the real run. In an emergency,
-   point the app at it: change `DATABASE_URL` (pooled, if it was) and `DIRECT_URL`
+4. **In a rehearsal**, go on with A or B on this copy, then delete it. Before the
+   real run, paste the real database's address again and repeat 2 and 3: check the
+   name and host, and take a **new** backup, because the first one lacks everything
+   written since.
+
+   **In an emergency only**, point the app at it: change `DATABASE_URL` (pooled, if it was) and `DIRECT_URL`
    and redeploy the version that was running. On Vercel, changed variables reach
-   only new deployments. Then find the cause, rename the dump so that the next one
-   does not overwrite it, and start again from 1.
+   only new deployments. Then find the cause, keep the dump, and start again
+   from 1.
 
 #### On a deploy host
 
@@ -278,18 +288,23 @@ out. Then:
 - Backup:
 
   ```bash
-  (umask 077 && docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" --format=custom "$POSTGRES_DB"' > before-migration.dump)
-  docker compose exec -T postgres pg_restore --list < before-migration.dump
+  BACKUP=before-migration-$(date +%Y%m%d-%H%M%S).dump; echo "$BACKUP"
+  (umask 077 && docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" --format=custom "$POSTGRES_DB"' > "$BACKUP")
+  docker compose exec -T postgres pg_restore --list < "$BACKUP"
   ```
 
 - Restore, into a new database `restored` (take another name if it exists):
 
   ```bash
   docker compose exec -T postgres sh -c 'createdb -U "$POSTGRES_USER" restored'
-  docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" --no-owner --no-acl --dbname=restored' < before-migration.dump
+  docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" --no-owner --no-acl --dbname=restored' < "$BACKUP"
   ```
 
-  Then set `POSTGRES_DB=restored` in `.env`, export the three variables for the
+  In a rehearsal, run this first in the `migrate` shell, which otherwise works on
+  the live database, and check the name that `npx prisma migrate status` prints:
+  `export DATABASE_URL="${DATABASE_URL%/*}/restored"`
+
+  **In an emergency only**, set `POSTGRES_DB=restored` in `.env`, export the three variables for the
   version that was running (`docker compose ps` shows its images), and run
   `docker compose up -d --wait`.
 
