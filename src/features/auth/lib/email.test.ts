@@ -112,6 +112,7 @@ describe("sendVerificationEmail", () => {
         expect(mockNodemailer.createTransport).toHaveBeenCalledWith(
             expect.objectContaining({
                 host: "smtp.ethereal.email",
+                requireTLS: true,
                 auth: { user: "ethereal-user", pass: "ethereal-pass" },
             }),
         );
@@ -129,6 +130,10 @@ describe("sendVerificationEmail", () => {
         expect(mockNodemailer.createTransport).toHaveBeenCalledWith(
             expect.objectContaining({ host: "smtp.example.com", port: 2525 }),
         );
+        // A mail server without TLS, such as a local relay, stays usable.
+        expect(
+            mockNodemailer.createTransport.mock.lastCall?.[0],
+        ).not.toHaveProperty("requireTLS");
         expect(mockNodemailer.createTestAccount).not.toHaveBeenCalled();
         expect(console.log).not.toHaveBeenCalled();
         delete process.env.EMAIL_SERVER_PORT;

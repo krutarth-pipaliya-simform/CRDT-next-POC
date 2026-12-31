@@ -299,10 +299,14 @@ time,
 }
 
 /* ─── Utilities ─────────────────────────────────────────── */
-@utility no-scrollbar {
-    -ms-overflow-style: none;
-    scrollbar-width: none;
-    &::-webkit-scrollbar {
+/* Plain classes, so it takes no variants (`md:no-scrollbar`): inside `@utility`
+   the pseudo-element needs a top-level `&`, which CSS linters reject. */
+@layer utilities {
+    .no-scrollbar {
+        -ms-overflow-style: none;
+        scrollbar-width: none;
+    }
+    .no-scrollbar::-webkit-scrollbar {
         display: none;
     }
 }

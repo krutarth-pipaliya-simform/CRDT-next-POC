@@ -52,7 +52,7 @@ jest.mock("@/features/workspace/actions/update-workspace", () => ({
 
 const lost = () => new TypeError("Failed to fetch");
 // Waits: a button says it is busy for a moment after a failure shows.
-const click = async (name: string | RegExp) =>
+const clickButton = async (name: string | RegExp) =>
     userEvent.click(await screen.findByRole("button", { name }));
 
 beforeAll(() => {
@@ -119,15 +119,15 @@ it.each<[string, jest.Mock, ReactNode, string | null, string | RegExp]>([
         action.mockResolvedValueOnce({ error: "The server's own answer" });
         render(element);
 
-        if (opener) await click(opener);
-        await click(submit);
+        if (opener) await clickButton(opener);
+        await clickButton(submit);
         expect(await screen.findByRole("alert")).toHaveTextContent(
             /^The connection was lost, so we cannot tell .+\. .+\.$/,
         );
         // Reloading without a connection would lose the page.
         expect(mockRefresh).not.toHaveBeenCalled();
 
-        await click(submit);
+        await clickButton(submit);
         expect(
             await screen.findByText("The server's own answer"),
         ).toBeInTheDocument();
@@ -138,9 +138,9 @@ it.each<[string, jest.Mock, ReactNode, string | null, string | RegExp]>([
 it("keeps the name typed for a new workspace", async () => {
     jest.mocked(createWorkspaceAction).mockRejectedValueOnce(lost());
     render(<CreateWorkspaceDialog />);
-    await click("New Workspace");
+    await clickButton("New Workspace");
     await userEvent.type(screen.getByLabelText(/Workspace Name/), "Pit wall");
-    await click("Create");
+    await clickButton("Create");
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
         /look for it before trying again/,
@@ -155,7 +155,7 @@ it("keeps changed workspace settings", async () => {
     await userEvent.clear(name);
     await userEvent.type(name, "Pit wall");
     await userEvent.click(screen.getByRole("radio", { name: /Public/ }));
-    await click("Save changes");
+    await clickButton("Save changes");
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
         /safe to try again/,
@@ -171,14 +171,14 @@ describe("InviteSection", () => {
             data: { token: "abc" },
         } as Awaited<ReturnType<typeof createInvitationAction>>);
         render(<InviteSection workspaceId="w1" />);
-        await click("Generate invite link");
+        await clickButton("Generate invite link");
         return screen.findByLabelText(/Shareable link/);
     }
 
     it("keeps the last link when making another one fails", async () => {
         const link = await makeLink();
         jest.mocked(createInvitationAction).mockRejectedValueOnce(lost());
-        await click("Generate another link");
+        await clickButton("Generate another link");
 
         expect(await screen.findByRole("alert")).toHaveTextContent(
             /safe to try again/,

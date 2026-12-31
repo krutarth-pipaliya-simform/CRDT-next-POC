@@ -39,7 +39,9 @@ async function getTransporter() {
     globalThis.nodemailerTransporter = nodemailer.createTransport({
         host: "smtp.ethereal.email",
         port: 587,
+        // Port 587 starts in plain text: refuse to go on without STARTTLS.
         secure: false,
+        requireTLS: true,
         auth: {
             user: testAccount.user,
             pass: testAccount.pass,

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { IndexeddbPersistence } from "y-indexeddb";
 import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
@@ -12,6 +13,7 @@ import {
 } from "@/features/collab/lib/provider-lifecycle";
 import { useRetrier } from "@/hooks/use-retrier";
 import { collabRooms, type CollabTicket } from "@/lib/collab-rooms";
+import { createUuid } from "@/lib/create-uuid";
 import { isOutdatedPageError } from "@/lib/network-error";
 import { getUserColor } from "@/lib/presence";
 import { reportCallFailure, reportError } from "@/lib/report-error";
@@ -417,11 +419,7 @@ export function useDocumentCollab({
     // Publish this tab in the live room and follow the room
     useEffect(() => {
         if (!sessionIdRef.current) {
-            sessionIdRef.current =
-                typeof crypto !== "undefined" &&
-                typeof crypto.randomUUID === "function"
-                    ? crypto.randomUUID()
-                    : `sess-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+            sessionIdRef.current = createUuid();
         }
         if (joinedAtRef.current === 0) {
             joinedAtRef.current = Date.now();
@@ -553,13 +551,11 @@ export function useDocumentCollab({
                 setIsReadOnly((prev) => {
                     // Not for a guest, or once access is gone, whichever tab wins.
                     if (prev && mayEditRef.current) {
-                        import("sonner").then(({ toast }) => {
-                            toast.success("Edit access active", {
-                                description: verdict.alone
-                                    ? "You now have edit access to this document."
-                                    : "You have edit access in this session.",
-                                duration: 3000,
-                            });
+                        toast.success("Edit access active", {
+                            description: verdict.alone
+                                ? "You now have edit access to this document."
+                                : "You have edit access in this session.",
+                            duration: 3000,
                         });
                     }
                     return false;

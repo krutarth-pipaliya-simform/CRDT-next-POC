@@ -9,6 +9,7 @@ import {
     applyAwarenessUpdate,
     encodeAwarenessUpdate,
 } from "y-protocols/awareness";
+import { toast } from "sonner";
 import * as Y from "yjs";
 
 import { useCollabTicketRenewal } from "@/features/collab/hooks/use-collab-ticket-renewal";
@@ -19,6 +20,7 @@ import { readDocumentTitle, writeDocumentTitle } from "../lib/document-title";
 import { useDocumentCollab } from "./use-document-collab";
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+jest.mock("sonner", () => ({ toast: { success: jest.fn() } }));
 jest.mock("../actions/get-missing-update", () => ({
     getMissingUpdateAction: jest.fn(),
 }));
@@ -497,6 +499,11 @@ describe("useDocumentCollab with two tabs of one person", () => {
         if (closeOther) await closeOther();
         else act(() => hook.current.takeOverEditing());
         expect(hook.current.isReadOnly).toBe(false);
+        expect(toast.success).toHaveBeenCalledTimes(1);
+        expect(toast.success).toHaveBeenCalledWith(
+            "Edit access active",
+            expect.anything(),
+        );
         await wait(20_000);
         expect(mockSave).toHaveBeenCalledTimes(1);
         expect(savedText()).toBe("typed in the first tab");
@@ -537,6 +544,18 @@ describe("useDocumentCollab with two tabs of one person", () => {
         await hearOtherTab(null);
         await wait(10_000);
         expect(mockSave).not.toHaveBeenCalled();
+        expect(toast.success).not.toHaveBeenCalled();
+    });
+
+    it("gives each tab its own session id", () => {
+        const openTab = () => {
+            render();
+            return FakeProvider.last.awareness.getLocalState()?.session
+                .sessionId;
+        };
+        const first = openTab();
+        expect(first).toMatch(/^[\da-f-]{36}$/);
+        expect(openTab()).not.toBe(first);
     });
 });
 
