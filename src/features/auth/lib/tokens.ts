@@ -1,5 +1,7 @@
 import crypto from "crypto";
 
+import bcrypt from "bcryptjs";
+
 import { findUserByEmail } from "@/features/auth/lib/find-user";
 import { revokeUnprovenAccess } from "@/features/auth/lib/revoke-access";
 import { db } from "@/lib/db";
@@ -28,73 +30,139 @@ export async function generateVerificationToken(email: string) {
     return verificationToken;
 }
 
-type VerifyTokenResult =
-    { success: string; error?: never } | { error: string; success?: never };
+/** What a verification link can still do. */
+export type VerificationLinkStatus =
+    /** Verifies the address once the account's password is given. */
+    | "valid"
+    /** The address is verified already, by this link or in another way. */
+    | "verified"
+    /** Nobody can give a password: the account never had one. */
+    | "passwordless"
+    | "expired"
+    | "invalid";
+
+type VerificationLink =
+    | {
+          status: "valid";
+          identifier: string;
+          user: { id: string; email: string | null };
+          passwordHash: string;
+      }
+    | { status: Exclude<VerificationLinkStatus, "valid"> };
+
+async function readLink(token: string): Promise<VerificationLink> {
+    const record = await db.verificationToken.findUnique({ where: { token } });
+    if (!record) return { status: "invalid" };
+
+    const { identifier } = record;
+    const used = identifier.startsWith(USED_IDENTIFIER_PREFIX);
+    const user = await findUserByEmail(
+        used ? identifier.slice(USED_IDENTIFIER_PREFIX.length) : identifier,
+    );
+    if (user?.emailVerified) return { status: "verified" };
+    if (!user || used) return { status: "invalid" };
+
+    const secret = await db.user.findUnique({
+        where: { id: user.id },
+        select: { password: true },
+    });
+    if (!secret?.password) return { status: "passwordless" };
+    if (record.expires < new Date()) return { status: "expired" };
+    return { status: "valid", identifier, user, passwordHash: secret.password };
+}
+
+/** `email` is the account's address, which whoever has the link knows. */
+export type VerificationLinkView =
+    | { status: "valid"; email: string }
+    | { status: Exclude<VerificationLinkStatus, "valid"> };
+
+/** For the page behind the link. Only reads: mail scanners open links too. */
+export async function getVerificationLink(
+    token: string,
+): Promise<VerificationLinkView> {
+    const link = await readLink(token);
+    return link.status === "valid"
+        ? { status: "valid", email: link.user.email ?? "" }
+        : link;
+}
+
+export type VerifyTokenResult =
+    | { success: true }
+    | {
+          success: false;
+          reason:
+              | Exclude<VerificationLinkStatus, "valid" | "verified">
+              | "wrong-password"
+              | "changed";
+      };
+
+/** Rolls the transaction back, so that the link stays usable. */
+class AccountChangedError extends Error {}
 
 /**
- * Uses a verification link. A used token stays behind under another identifier,
- * so that opening the link again (a reload, or after a mail scanner) can say
- * that the address is verified. That is all a used token does: it never writes,
- * and the lookups for a resend do not see it.
+ * Uses a verification link, for someone who knows the account's password too.
+ * The link proves the inbox and the password proves who registered. With the
+ * link alone, a stranger who registered somebody else's address would get in
+ * as soon as the owner, or a mail scanner, opened it.
+ *
+ * A used token stays behind under another identifier, so that opening the link
+ * again can say that the address is verified. That is all it does: it never
+ * writes, and the lookups for a resend do not see it.
  *
  * The token is claimed with a conditional update, before the user row (the
- * order in which a password reset takes its locks). Of two opens at once one
- * claims it, and the other waits, then reads it as used.
+ * order in which a password reset takes its locks). The user row must still
+ * have the password that was checked.
  *
- * If this is what proves the address, sessions, linked Google and GitHub
- * sign-ins and notification subscriptions from before are removed: a stranger
- * may have set the account up. The password stays, because an ordinary new user
- * has just chosen it and logs in with it next.
+ * Sessions, linked Google and GitHub sign-ins and notification subscriptions
+ * from before are removed, because the address was not proven when they came.
  */
-export async function verifyToken(token: string): Promise<VerifyTokenResult> {
-    return db.$transaction(async (tx) => {
-        const find = () =>
-            tx.verificationToken.findUnique({ where: { token } });
+export async function verifyToken(
+    token: string,
+    password: string,
+): Promise<VerifyTokenResult> {
+    const link = await readLink(token);
+    if (link.status === "verified") return { success: true };
+    if (link.status !== "valid") {
+        return { success: false, reason: link.status };
+    }
+    const { identifier, user, passwordHash } = link;
 
-        let record = await find();
-        if (record && !record.identifier.startsWith(USED_IDENTIFIER_PREFIX)) {
-            if (record.expires < new Date()) {
-                return { error: "Token has expired!" };
-            }
+    // Outside the transaction: it is slow on purpose.
+    if (!(await bcrypt.compare(password, passwordHash))) {
+        return { success: false, reason: "wrong-password" };
+    }
 
-            const email = record.identifier;
-            const user = await findUserByEmail(email, tx);
-            if (!user) {
-                return { error: "User not found!" };
-            }
-
+    try {
+        await db.$transaction(async (tx) => {
             const claimed = await tx.verificationToken.updateMany({
-                where: { token, identifier: email },
-                data: { identifier: `${USED_IDENTIFIER_PREFIX}${email}` },
+                where: { token, identifier },
+                data: { identifier: `${USED_IDENTIFIER_PREFIX}${identifier}` },
             });
-            if (claimed.count > 0) {
-                const proven = await tx.user.updateMany({
+            const proven =
+                claimed.count > 0 &&
+                (await tx.user.updateMany({
                     where: {
                         id: user.id,
                         email: user.email,
                         emailVerified: null,
+                        password: passwordHash,
                     },
                     data: {
                         emailVerified: new Date(),
                         sessionVersion: { increment: 1 },
                     },
-                });
-                if (proven.count > 0) await revokeUnprovenAccess(user.id, tx);
-                return { success: "Email verified successfully!" };
-            }
-            // Used, or replaced by a newer link, since it was read.
-            record = await find();
-        }
+                }));
+            if (!proven || proven.count === 0) throw new AccountChangedError();
+            await revokeUnprovenAccess(user.id, tx);
+        });
+        return { success: true };
+    } catch (error) {
+        if (!(error instanceof AccountChangedError)) throw error;
+    }
 
-        if (record?.identifier.startsWith(USED_IDENTIFIER_PREFIX)) {
-            const user = await findUserByEmail(
-                record.identifier.slice(USED_IDENTIFIER_PREFIX.length),
-                tx,
-            );
-            if (user?.emailVerified) {
-                return { success: "Your email address is already verified." };
-            }
-        }
-        return { error: "Invalid token!" };
-    });
+    // Another tab, a newer link, a password reset or a Google sign-in was
+    // faster. Say how things stand now.
+    const { status } = await readLink(token);
+    if (status === "verified") return { success: true };
+    return { success: false, reason: status === "valid" ? "changed" : status };
 }

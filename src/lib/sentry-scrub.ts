@@ -10,8 +10,8 @@ import type { init } from "@sentry/nextjs";
  *
  * - `/invite/<token>` works like a password: anyone signed in who has it can
  *   join the workspace.
- * - `?token=` on `/reset-password` and `/verify-email` resets a password or
- *   verifies an account.
+ * - `?token=` on `/reset-password` and `/verify-email` resets a password or,
+ *   together with the password, verifies an account.
  * - A Web Push endpoint (`https://fcm.googleapis.com/fcm/send/<id>`) is all
  *   it takes to address someone's browser.
  *

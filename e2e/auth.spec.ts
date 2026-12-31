@@ -58,21 +58,33 @@ test.describe("Authentication", () => {
         return link;
     }
 
+    async function submitPassword(page: Page, password: string) {
+        await page.getByLabel("Password").fill(password);
+        await page
+            .getByRole("button", { name: "Verify email", exact: true })
+            .click();
+    }
+
+    async function verify(page: Page, link: string) {
+        await page.goto(link);
+        await submitPassword(page, TEST_PASSWORD);
+        await expect(
+            page.getByRole("heading", { name: "Email verified" }),
+        ).toBeVisible({ timeout: 15000 });
+    }
+
     test("registers, verifies through the emailed link, and signs in", async ({
         page,
     }) => {
         const verifyUrl = await register(page);
 
-        await page.goto(verifyUrl);
-        await expect(
-            page.getByRole("heading", { name: "Email verified" }),
-        ).toBeVisible({ timeout: 15000 });
+        await verify(page, verifyUrl);
 
         await page.getByRole("link", { name: "Proceed to log in" }).click();
         await expect(page).toHaveURL(/\/login/, { timeout: 15000 });
         await signIn(page, email);
 
-        // Opening it again (a reload, a mail scanner first) is no failure.
+        // Opening it again is no failure.
         await page.goto(verifyUrl);
         await expect(
             page.getByRole("heading", { name: "Email verified" }),
@@ -80,7 +92,7 @@ test.describe("Authentication", () => {
         await expect(page.getByText("already verified")).toBeVisible();
     });
 
-    test("keeps an unverified user out until the link is opened", async ({
+    test("keeps an unverified user out until the link and password are used", async ({
         page,
     }) => {
         const verifyUrl = await register(page);
@@ -107,10 +119,19 @@ test.describe("Authentication", () => {
             page.getByText("Your email is not verified."),
         ).toBeVisible();
 
+        // Nor does opening the real link, as a mail scanner does, or using it
+        // without the password, as the owner of a stranger's address would.
         await page.goto(verifyUrl);
+        await submitPassword(page, "not-the-password");
         await expect(
-            page.getByRole("heading", { name: "Email verified" }),
+            page.getByText("That is not the password of this account."),
         ).toBeVisible();
+        await submitLogin(page, email);
+        await expect(
+            page.getByText("Your email is not verified."),
+        ).toBeVisible();
+
+        await verify(page, verifyUrl);
         await signIn(page, email);
     });
 

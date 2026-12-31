@@ -1,5 +1,8 @@
+import bcrypt from "bcryptjs";
+
 import {
     generateVerificationToken,
+    getVerificationLink,
     verifyToken,
 } from "@/features/auth/lib/tokens";
 import { db, resetDb } from "@/test/mock-db";
@@ -38,77 +41,103 @@ describe("generateVerificationToken", () => {
     });
 });
 
-describe("verifyToken", () => {
-    it("rejects an unknown token", async () => {
-        db.verificationToken.findUnique.mockResolvedValue(null);
-        await expect(verifyToken("t")).resolves.toEqual({
-            error: "Invalid token!",
+const PASSWORD = "password-1";
+const HASH = bcrypt.hashSync(PASSWORD, 4);
+
+const unused = (inMs = 60_000) => ({
+    identifier: "a@b.co",
+    token: "t",
+    expires: new Date(Date.now() + inMs),
+});
+const used = () => ({ ...unused(), identifier: "verified:a@b.co" });
+const account = (fields: object = {}) => ({
+    id: "u1",
+    email: "a@b.co",
+    emailVerified: null,
+    password: HASH,
+    ...fields,
+});
+
+function arrange(link: object | null, user: object | null) {
+    db.verificationToken.findUnique.mockResolvedValue(link);
+    db.user.findUnique.mockResolvedValue(user);
+    db.$queryRaw.mockResolvedValue([]);
+    db.verificationToken.updateMany.mockResolvedValue({ count: 1 });
+    db.user.updateMany.mockResolvedValue({ count: 1 });
+}
+
+function expectNoWrites() {
+    expect(db.verificationToken.updateMany).not.toHaveBeenCalled();
+    expect(db.user.updateMany).not.toHaveBeenCalled();
+    expect(db.account.deleteMany).not.toHaveBeenCalled();
+    expect(db.pushSubscription.deleteMany).not.toHaveBeenCalled();
+}
+
+const verified = { emailVerified: new Date() };
+
+describe.each([
+    ["an unknown link", null, account(), "invalid"],
+    ["a link whose user is gone", unused(), null, "invalid"],
+    ["an expired link", unused(-1000), account(), "expired"],
+    ["no password", unused(), account({ password: null }), "passwordless"],
+    ["neither", unused(-1000), account({ password: null }), "passwordless"],
+    ["a used link, gone user", used(), null, "invalid"],
+    ["a used link, new account", used(), account(), "invalid"],
+    ["a used link", used(), account(verified), "verified"],
+    ["a verified account", unused(), account(verified), "verified"],
+    ["an expired link, verified", unused(-1), account(verified), "verified"],
+])("with %s", (_what, link, user, status) => {
+    beforeEach(() => arrange(link, user));
+
+    it(`is ${status}, and writes nothing`, async () => {
+        await expect(getVerificationLink("t")).resolves.toEqual({ status });
+        await expect(verifyToken("t", PASSWORD)).resolves.toEqual(
+            status === "verified"
+                ? { success: true }
+                : { success: false, reason: status },
+        );
+        expectNoWrites();
+    });
+});
+
+describe("with a link that works", () => {
+    beforeEach(() => arrange(unused(), account()));
+
+    it("changes nothing when it is only opened", async () => {
+        await expect(getVerificationLink("t")).resolves.toEqual({
+            status: "valid",
+            email: "a@b.co",
         });
+        expectNoWrites();
     });
 
-    it("rejects an expired token", async () => {
-        db.verificationToken.findUnique.mockResolvedValue({
-            identifier: "a@b.co",
-            token: "t",
-            expires: new Date(Date.now() - 1000),
+    it("changes nothing for a wrong password", async () => {
+        await expect(verifyToken("t", "password-2")).resolves.toEqual({
+            success: false,
+            reason: "wrong-password",
         });
-        await expect(verifyToken("t")).resolves.toEqual({
-            error: "Token has expired!",
-        });
-        expect(db.user.updateMany).not.toHaveBeenCalled();
+        expectNoWrites();
     });
 
-    it("rejects a token whose user is gone", async () => {
-        db.verificationToken.findUnique.mockResolvedValue({
-            identifier: "a@b.co",
-            token: "t",
-            expires: new Date(Date.now() + 1000),
-        });
-        db.user.findUnique.mockResolvedValue(null);
-        db.$queryRaw.mockResolvedValue([]);
-        await expect(verifyToken("t")).resolves.toEqual({
-            error: "User not found!",
-        });
-    });
-
-    const unused = () => ({
-        identifier: "a@b.co",
-        token: "t",
-        expires: new Date(Date.now() + 1000),
-    });
-    const used = () => ({ ...unused(), identifier: "verified:a@b.co" });
-
-    it("verifies the email and marks the token used", async () => {
-        db.verificationToken.findUnique.mockResolvedValue(unused());
-        db.verificationToken.updateMany.mockResolvedValue({ count: 1 });
-        db.user.findUnique.mockResolvedValue({ id: "u1", email: "a@b.co" });
-        db.user.updateMany.mockResolvedValue({ count: 1 });
-
-        await expect(verifyToken("t")).resolves.toEqual({
-            success: "Email verified successfully!",
+    it("verifies the address and removes earlier access", async () => {
+        await expect(verifyToken("t", PASSWORD)).resolves.toEqual({
+            success: true,
         });
         // Only if nobody used or replaced it since.
         expect(db.verificationToken.updateMany).toHaveBeenCalledWith({
             where: { token: "t", identifier: "a@b.co" },
             data: { identifier: "verified:a@b.co" },
         });
-    });
-
-    it.each([
-        ["removes", "unverified", 1],
-        ["keeps", "already verified", 0],
-    ])("%s what an %s account had", async (_what, _state, count) => {
-        db.verificationToken.findUnique.mockResolvedValue(unused());
-        db.verificationToken.updateMany.mockResolvedValue({ count: 1 });
-        db.user.findUnique.mockResolvedValue({ id: "u1", email: "a@b.co" });
-        db.user.updateMany.mockResolvedValue({ count });
-
-        await expect(verifyToken("t")).resolves.toHaveProperty("success");
-        // Matches unverified accounts only, and leaves the password.
+        // Only with the password that was checked, which stays.
         expect(db.user.updateMany.mock.calls).toEqual([
             [
                 {
-                    where: { id: "u1", email: "a@b.co", emailVerified: null },
+                    where: {
+                        id: "u1",
+                        email: "a@b.co",
+                        emailVerified: null,
+                        password: HASH,
+                    },
                     data: {
                         emailVerified: expect.any(Date),
                         sessionVersion: { increment: 1 },
@@ -117,62 +146,37 @@ describe("verifyToken", () => {
             ],
         ]);
         for (const { deleteMany } of [db.account, db.pushSubscription]) {
-            expect(deleteMany.mock.calls).toEqual(
-                count ? [[{ where: { userId: "u1" } }]] : [],
-            );
+            expect(deleteMany.mock.calls).toEqual([
+                [{ where: { userId: "u1" } }],
+            ]);
         }
     });
 
-    const writesNothing = () => {
-        expect(db.verificationToken.updateMany).not.toHaveBeenCalled();
-        expect(db.user.updateMany).not.toHaveBeenCalled();
-    };
-
-    it("says a used link's address is verified, and changes nothing", async () => {
-        db.verificationToken.findUnique.mockResolvedValue(used());
-        db.user.findUnique.mockResolvedValue({
-            id: "u1",
-            emailVerified: new Date(),
-        });
-        await expect(verifyToken("t")).resolves.toEqual({
-            success: "Your email address is already verified.",
-        });
-        expect(db.user.findUnique).toHaveBeenCalledWith(
-            expect.objectContaining({ where: { email: "a@b.co" } }),
-        );
-        writesNothing();
-    });
-
     it.each([
-        ["nobody has the address any more", null],
-        ["its new account is unverified", { id: "u2", emailVerified: null }],
-    ])("refuses a used link when %s", async (_when, user) => {
-        db.verificationToken.findUnique.mockResolvedValue(used());
-        db.user.findUnique.mockResolvedValue(user);
-        db.$queryRaw.mockResolvedValue([]);
-        await expect(verifyToken("t")).resolves.toEqual({
-            error: "Invalid token!",
-        });
-        writesNothing();
-    });
-
-    it.each([
-        ["was used", used(), { success: expect.stringContaining("already") }],
-        ["was replaced", null, { error: "Invalid token!" }],
+        ["was used", 0, used(), account(verified), { success: true }],
+        ["was replaced", 0, null, account(), { reason: "invalid" }],
+        ["has another password", 1, unused(), account(), { reason: "changed" }],
     ])(
-        "does not throw when the link %s meanwhile",
-        async (_what, now, result) => {
-            db.verificationToken.findUnique
-                .mockResolvedValueOnce(unused())
-                .mockResolvedValueOnce(now);
-            db.verificationToken.updateMany.mockResolvedValue({ count: 0 });
-            db.user.findUnique.mockResolvedValue({
-                id: "u1",
-                email: "a@b.co",
-                emailVerified: new Date(),
+        "keeps earlier access when it %s meanwhile",
+        async (_what, claimed, link, user, result) => {
+            db.verificationToken.updateMany.mockImplementation(async () => {
+                db.verificationToken.findUnique.mockResolvedValue(link);
+                db.user.findUnique.mockResolvedValue(user);
+                return { count: claimed };
             });
-            await expect(verifyToken("t")).resolves.toEqual(result);
-            expect(db.user.updateMany).not.toHaveBeenCalled();
+            db.user.updateMany.mockResolvedValue({ count: 0 });
+            await expect(verifyToken("t", PASSWORD)).resolves.toMatchObject(
+                result,
+            );
+            expect(db.account.deleteMany).not.toHaveBeenCalled();
+            // Rolled back, so that the link is not used up.
+            const [transaction] = db.$transaction.mock.results;
+            await expect(transaction?.value).rejects.toThrow();
         },
     );
+
+    it("passes a failed query on", async () => {
+        db.user.updateMany.mockRejectedValue(new Error("down"));
+        await expect(verifyToken("t", PASSWORD)).rejects.toThrow("down");
+    });
 });
