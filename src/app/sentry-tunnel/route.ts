@@ -27,5 +27,13 @@ export async function POST(request: Request): Promise<Response> {
 
     const headers = new Headers(request.headers);
     headers.set("referer", scrubText(referer));
-    return tunnel.POST(new Request(request, { headers }));
+    // Built from its parts: in production Next.js hands over a wrapped request,
+    // and `new Request(request)` throws on it.
+    return tunnel.POST(
+        new Request(request.url, {
+            method: "POST",
+            headers,
+            body: await request.arrayBuffer(),
+        }),
+    );
 }
