@@ -1,4 +1,5 @@
 import { uploadProfilePicture } from "@/features/profile/actions/upload-image";
+import { UploadsNotConfiguredError } from "@/lib/upload-rules";
 import { saveUpload } from "@/lib/upload-storage";
 import { signInAs } from "@/test/mock-auth";
 import { db, resetDb } from "@/test/mock-db";
@@ -46,6 +47,18 @@ describe("uploadProfilePicture", () => {
         expect(jest.mocked(saveUpload).mock.calls[0]?.[0][1]).toMatch(
             /\.jpeg$/,
         );
+    });
+
+    it("says so when this server has nowhere to keep files", async () => {
+        jest.mocked(saveUpload).mockRejectedValue(
+            new UploadsNotConfiguredError(),
+        );
+        await expect(upload(PNG)).resolves.toEqual({
+            success: false,
+            error: expect.stringContaining("not set up on this server"),
+            code: "NOT_CONFIGURED",
+        });
+        expect(db.user.updateMany).not.toHaveBeenCalled();
     });
 
     it("stores a real image", async () => {

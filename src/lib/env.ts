@@ -61,6 +61,12 @@ const envSchema = z.object({
     VAPID_PRIVATE_KEY: optionalText,
     VAPID_SUBJECT: optionalText,
 
+    // Upload storage (a private Vercel Blob store). Either one turns it on;
+    // without them uploads stay on the local disk, and are refused on Vercel.
+    // Vercel sets BLOB_STORE_ID when a store is connected to the project.
+    BLOB_STORE_ID: optionalText,
+    BLOB_READ_WRITE_TOKEN: optionalText,
+
     // Monitoring (Sentry). All optional: without a DSN the SDK is never
     // initialised. The SDK reads these through `src/lib/sentry-config.ts`
     // (tolerant of blanks and typos); they are listed here so the full set of

@@ -1,5 +1,10 @@
+import fs from "fs/promises";
+
+jest.mock("fs/promises");
+
 afterEach(() => {
     delete process.env.BUILT_FOR_VERCEL;
+    jest.restoreAllMocks();
 });
 
 /** The limits are fixed when the modules load, as they are in a build. */
@@ -40,4 +45,16 @@ it("allows and names 4 MB on Vercel, whose requests end at 4.5 MB", async () => 
     });
     expect(picture.findPictureProblem(largest)).toBeNull();
     expect(chat.chatAttachmentSchema.safeParse(largest).success).toBe(true);
+});
+
+it("refuses to store on Vercel's disk, and tells the operator what to do", async () => {
+    process.env.BUILT_FOR_VERCEL = "1";
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    const { saveUpload } = await import("@/lib/upload-storage");
+
+    await expect(
+        saveUpload(["profiles", "a.png"], new Uint8Array([1])),
+    ).rejects.toThrow("File uploads are not set up on this server yet");
+    expect(fs.writeFile).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("Vercel Blob"));
 });

@@ -2,6 +2,7 @@ import { markChatReadAction } from "@/features/chat/actions/mark-chat-read";
 import { sendMessageAction } from "@/features/chat/actions/send-message";
 import { notify } from "@/features/notification/lib/notify";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
+import { UploadsNotConfiguredError } from "@/lib/upload-rules";
 import { deleteUpload, saveUpload } from "@/lib/upload-storage";
 import { signInAs, signOutSession } from "@/test/mock-auth";
 import { db, resetDb } from "@/test/mock-db";
@@ -138,6 +139,16 @@ describe("sendMessageAction", () => {
         jest.mocked(saveUpload).mockRejectedValue(new Error("disk full"));
         expect(await send("look", png())).toMatchObject({
             error: expect.stringContaining("could not be saved"),
+        });
+        expect(db.message.create).not.toHaveBeenCalled();
+    });
+
+    it("says so when this server has nowhere to keep files", async () => {
+        jest.mocked(saveUpload).mockRejectedValue(
+            new UploadsNotConfiguredError(),
+        );
+        expect(await send("look", png())).toMatchObject({
+            error: expect.stringContaining("not set up on this server"),
         });
         expect(db.message.create).not.toHaveBeenCalled();
     });

@@ -7,7 +7,7 @@ import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { sniffAttachment } from "@/features/chat/lib/sniff-attachment";
 import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
-import { toMegabytes } from "@/lib/upload-rules";
+import { toMegabytes, UploadsNotConfiguredError } from "@/lib/upload-rules";
 import { deleteUpload, saveUpload } from "@/lib/upload-storage";
 import type { ChatAttachmentSignature } from "@/schemas/chat";
 import { DOCUMENT_IMAGE_MAX_BYTES } from "@/schemas/document";
@@ -122,6 +122,9 @@ export async function uploadDocumentImageAction(
             data: { url, receipt: signUploadReceipt(url, session.user.id) },
         };
     } catch (error) {
+        if (error instanceof UploadsNotConfiguredError) {
+            return { success: false, error: error.message };
+        }
         reportError("[Upload Document Image] Error:", error);
         return {
             success: false,
