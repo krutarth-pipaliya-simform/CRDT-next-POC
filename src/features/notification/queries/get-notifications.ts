@@ -3,7 +3,12 @@ import { Prisma } from "@prisma/client";
 import { auth } from "@/features/auth/lib/auth";
 import { db } from "@/lib/db";
 
-import { NOTIFICATION_BELL_LIMIT, type NotificationItem } from "../types";
+import { queryUnread, toUnreadCounts } from "../lib/unread-counts";
+import {
+    NOTIFICATION_BELL_LIMIT,
+    type NotificationItem,
+    type UnreadCounts,
+} from "../types";
 
 import "server-only";
 
@@ -25,14 +30,13 @@ const NOTIFICATION_SELECT = {
     },
 } as const;
 
-export interface NotificationInbox {
+export interface NotificationInbox extends UnreadCounts {
     notifications: NotificationItem[];
-    unreadCount: number;
 }
 
 /**
  * Returns the signed-in user's most recent notifications across every workspace,
- * together with their total unread count. Scoped to the caller by construction —
+ * together with their unread counts. Scoped to the caller by construction —
  * `recipientId` is always the session user, never a client-supplied value.
  */
 export async function getNotifications(
@@ -42,7 +46,7 @@ export async function getNotifications(
     const userId = session?.user?.id;
 
     if (!userId) {
-        return { notifications: [], unreadCount: 0 };
+        return { notifications: [], unreadCount: 0, unreadByWorkspace: {} };
     }
 
     return getNotificationsForUser(userId, limit);
@@ -59,7 +63,7 @@ export async function getNotificationsForUser(
     userId: string,
     limit: number = NOTIFICATION_BELL_LIMIT,
 ): Promise<NotificationInbox> {
-    const [notifications, unreadCount] = await db.$transaction(
+    const [notifications, unread] = await db.$transaction(
         [
             db.notification.findMany({
                 where: { recipientId: userId },
@@ -68,14 +72,12 @@ export async function getNotificationsForUser(
                 orderBy: [{ createdAt: "desc" }, { id: "desc" }],
                 take: limit,
             }),
-            db.notification.count({
-                where: { recipientId: userId, readAt: null },
-            }),
+            queryUnread(userId),
         ],
         { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
 
-    return { notifications, unreadCount };
+    return { notifications, ...toUnreadCounts(unread) };
 }
 
 export { NOTIFICATION_SELECT };

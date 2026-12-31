@@ -3,7 +3,8 @@ name: CI
 # Pull request validation: lint, type-check, unit tests + coverage, build,
 # Docker images (built, never pushed), e2e.
 # The `sonar` job at the bottom runs after `quality` and consumes its coverage
-# artifact; it is skipped cleanly when SONAR_TOKEN is not available.
+# artifact; it is skipped cleanly when SONAR_TOKEN is not available, and for
+# everything but `main` (see the job).
 #
 # RULES FOR MAINTAINERS (also in AGENTS.md):
 #  * Installs use `npm ci --legacy-peer-deps` (Tiptap's strict peer range).
@@ -232,12 +233,18 @@ jobs:
     steps:
       # Secrets are unavailable in job-level `if`, so gate on a step output.
       # Fork PRs and repos without SONAR_TOKEN skip cleanly (green).
+      # SonarQube Cloud's Free plan analyses only the main branch and pull requests
+      # into it, so a run for `develop` skips too.
       - name: Check Sonar configuration
         id: gate
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}
         run: |
-          if [ -z "$SONAR_TOKEN" ]; then
+          if [ "$TARGET_BRANCH" != "main" ]; then
+            echo "::notice title=Sonar skipped::Only main and pull requests into main are analysed (SonarQube Cloud Free plan)."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          elif [ -z "$SONAR_TOKEN" ]; then
             echo "::notice title=Sonar skipped::SONAR_TOKEN is not available (not configured, or a fork PR). Skipping analysis."
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           else

@@ -2,7 +2,6 @@
  * @jest-environment jsdom
  */
 import Collaboration from "@tiptap/extension-collaboration";
-import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
 import { Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import {
@@ -15,11 +14,12 @@ import * as Y from "yjs";
 
 import { reportError } from "@/lib/report-error";
 
+import { CheckedCollaborationCursor } from "./checked-collaboration-cursor";
 import { PendingCaret } from "./pending-caret";
 
 jest.mock("@/lib/report-error", () => ({ reportError: jest.fn() }));
 
-const USER = { name: "Someone", color: "#112233" };
+const USER = { id: "ada", name: "Someone", color: "#112233" };
 
 /** Bob's editor on the lines "Ada:" and "Bob:", with Ada in the same room. */
 function openBob({ syncHandler = true } = {}) {
@@ -49,7 +49,7 @@ function openBob({ syncHandler = true } = {}) {
         extensions: [
             StarterKit.configure({ history: false }),
             Collaboration.configure({ document: doc }),
-            CollaborationCursor.configure({ provider, user: USER }),
+            CheckedCollaborationCursor.configure({ provider, user: USER }),
             PendingCaret.configure({ provider }),
         ],
     });

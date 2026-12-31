@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { requireUserId } from "@/features/auth/lib/session";
@@ -9,6 +10,8 @@ import {
 } from "@/features/workspace/lib/rbac";
 import { getWorkspace } from "@/features/workspace/queries/get-workspace";
 import { getWorkspaceMembers } from "@/features/workspace/queries/get-workspace-members";
+
+export const metadata: Metadata = { title: "Tasks" };
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;

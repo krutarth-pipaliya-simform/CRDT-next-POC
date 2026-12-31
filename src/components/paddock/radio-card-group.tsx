@@ -25,6 +25,8 @@ export interface RadioCardGroupProps {
  * and the "1 of 2" announcement all come from the platform with no script.
  * The card restyles from `:has(:checked)`. Because the clip-path would cut an
  * outline away, keyboard focus is drawn as an inset ring inside the card.
+ * The outline is the label's own ground showing around the face, so the face
+ * must fill a card that is stretched to match a taller neighbour.
  */
 export function RadioCardGroup({
     name,
@@ -45,7 +47,7 @@ export function RadioCardGroup({
                         <label
                             key={option.value}
                             htmlFor={id}
-                            className="paddock-press paddock-notch group/radio block cursor-pointer bg-paddock-ink p-[1.5px]"
+                            className="paddock-press paddock-notch group/radio flex cursor-pointer flex-col bg-paddock-ink p-[1.5px]"
                         >
                             <input
                                 id={id}
@@ -58,7 +60,7 @@ export function RadioCardGroup({
                             />
                             <span
                                 className={cn(
-                                    "paddock-notch flex flex-col gap-2.5 px-5.5 pt-5.5 pb-11",
+                                    "paddock-notch flex grow flex-col gap-2.5 px-5.5 pt-5.5 pb-11",
                                     "bg-paddock-sheet text-paddock-ink",
                                     "group-has-[:checked]/radio:bg-paddock-inverse group-has-[:checked]/radio:text-paddock-on-inverse",
                                     "group-has-[:focus-visible]/radio:shadow-[inset_0_0_0_3px_var(--color-paddock-lime),inset_0_0_0_5px_var(--color-paddock-ink)]",

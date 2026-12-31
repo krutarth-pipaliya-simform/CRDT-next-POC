@@ -15,6 +15,7 @@ function model() {
         findUnique: jest.fn(),
         findUniqueOrThrow: jest.fn(),
         count: jest.fn(),
+        groupBy: jest.fn(),
         create: jest.fn(),
         createMany: jest.fn(),
         createManyAndReturn: jest.fn(),

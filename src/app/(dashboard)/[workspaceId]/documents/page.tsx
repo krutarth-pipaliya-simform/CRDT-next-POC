@@ -1,9 +1,12 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { DocumentList } from "@/features/document/components/document-list";
 import { getWorkspaceDocuments } from "@/features/document/queries/get-workspace-documents";
 import { verifyWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { getWorkspace } from "@/features/workspace/queries/get-workspace";
+
+export const metadata: Metadata = { title: "Documents" };
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;

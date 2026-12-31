@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { PAGE_CONTAINER } from "@/components/layout/layout-styles";
@@ -11,6 +12,8 @@ import { ACTIVITY_FEED_LIMIT } from "@/features/notification/types";
 import { verifyWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { getWorkspace } from "@/features/workspace/queries/get-workspace";
 import { cn } from "@/lib/cn";
+
+export const metadata: Metadata = { title: "Activity" };
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -28,6 +31,7 @@ export default async function ActivityPage({ params }: ActivityPageProps) {
         notFound();
     }
 
+    const asOf = new Date().toISOString();
     const [events, activity] = await Promise.all([
         getActivityEvents(workspaceId),
         getWorkspaceActivity(workspaceId, ACTIVITY_FEED_LIMIT),
@@ -52,6 +56,7 @@ export default async function ActivityPage({ params }: ActivityPageProps) {
                     <TeamActivityFeed
                         workspaceId={workspaceId}
                         initialEvents={events}
+                        asOf={asOf}
                     />
                 </div>
 

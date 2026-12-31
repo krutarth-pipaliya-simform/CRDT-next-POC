@@ -22,6 +22,7 @@ class FakeProvider {
     awareness: Awareness;
     connect = jest.fn();
     destroy = jest.fn();
+    on = jest.fn();
     constructor(
         readonly url: string,
         readonly room: string,

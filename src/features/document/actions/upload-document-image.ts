@@ -10,6 +10,8 @@ import { reportError } from "@/lib/report-error";
 import { deleteUpload, saveUpload } from "@/lib/upload-storage";
 import type { ChatAttachmentSignature } from "@/schemas/chat";
 
+import { signUploadReceipt } from "../lib/upload-receipt";
+
 /**
  * The stored extension comes from this table, never from the uploaded file's
  * name, and the bytes must match the signature. An SVG is only checked to be
@@ -28,7 +30,11 @@ const ALLOWED_TYPES: Record<
 const MAX_SIZE = 5 * 1024 * 1024; // 5 MB
 
 export type UploadDocumentImageResult =
-    | { success: true; data: { url: string } }
+    | {
+          success: true;
+          /** `receipt` lets the uploader discard it again for a while. */
+          data: { url: string; receipt: string };
+      }
     | { success: false; error: string };
 
 export async function uploadDocumentImageAction(
@@ -112,7 +118,7 @@ export async function uploadDocumentImageAction(
 
         return {
             success: true,
-            data: { url },
+            data: { url, receipt: signUploadReceipt(url, session.user.id) },
         };
     } catch (error) {
         reportError("[Upload Document Image] Error:", error);

@@ -21,6 +21,21 @@ export const personNameSchema = z
     .min(2, "Name must be at least 2 characters")
     .max(50, "Name must be at most 50 characters");
 
+/** bcrypt reads only this many bytes and ignores the rest. */
+const PASSWORD_MAX_BYTES = 72;
+
+/**
+ * A password being set. Signing in and "current password" must not use this:
+ * a longer password from before the limit still has to work there.
+ */
+export const newPasswordSchema = z
+    .string()
+    .min(8, "Password must be at least 8 characters")
+    .refine(
+        (value) => new TextEncoder().encode(value).length <= PASSWORD_MAX_BYTES,
+        "Password is too long. Use at most 72 characters, fewer with emoji or accented letters.",
+    );
+
 export const loginSchema = z.object({
     email: emailSchema,
     password: z.string().min(1, "Password is required"),
@@ -29,7 +44,7 @@ export const loginSchema = z.object({
 export const registerSchema = z.object({
     name: personNameSchema,
     email: emailSchema,
-    password: z.string().min(8, "Password must be at least 8 characters"),
+    password: newPasswordSchema,
 });
 
 export const forgotPasswordSchema = z.object({
@@ -39,7 +54,7 @@ export const forgotPasswordSchema = z.object({
 export const resetPasswordSchema = z
     .object({
         token: z.string().regex(/^[a-f0-9]{64}$/, "Invalid reset link"),
-        password: z.string().min(8, "Password must be at least 8 characters"),
+        password: newPasswordSchema,
         confirmPassword: z.string().min(1, "Please confirm your new password"),
     })
     .refine((data) => data.password === data.confirmPassword, {

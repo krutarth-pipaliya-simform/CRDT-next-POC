@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
 
 import { PAGE_CONTAINER } from "@/components/layout/layout-styles";
@@ -19,6 +20,8 @@ import { WorkspaceSearchBar } from "@/features/workspace/components/workspace-se
 import { getPublicWorkspaces } from "@/features/workspace/queries/get-public-workspaces";
 import { getWorkspacesForUser } from "@/features/workspace/queries/get-workspaces";
 import { cn } from "@/lib/cn";
+
+export const metadata: Metadata = { title: "Your workspaces" };
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;

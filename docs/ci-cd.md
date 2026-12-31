@@ -20,7 +20,8 @@ feature/* ──PR──▶ develop ──PR──▶ main
    └──────┬────────┴──────────────┴────────────┴─────────────────────┘
           │        docker: app, tools, collab images in parallel (not pushed)
           ▼ coverage artifact
-        sonar  (skipped cleanly without SONAR_TOKEN / on fork PRs)
+        sonar  (main and PRs into main only; skipped cleanly without
+                SONAR_TOKEN / on fork PRs)
           scan + quality gate wait
 
    cd.yml (after a successful CI run for a push to main, + manual dispatch)
@@ -36,7 +37,7 @@ to be green; unset items skip the corresponding step.
 
 | Name | Kind | Used by | Required | Purpose |
 | --- | --- | --- | --- | --- |
-| `SONAR_TOKEN` | secret | ci `sonar` | optional | Enables Sonar. Unset (or fork PR) = job skips with a notice |
+| `SONAR_TOKEN` | secret | ci `sonar` | optional | Enables Sonar for `main` and pull requests into it. Unset (or fork PR) = job skips with a notice |
 | `SONAR_HOST_URL` | variable | ci `sonar` | SonarQube Server only | e.g. `https://sonar.example.com`; leave unset for SonarQube Cloud |
 | `SONAR_PROJECT_KEY` | variable | ci `sonar` | optional | Defaults to the repository name |
 | `SONAR_ORGANIZATION` | variable | ci `sonar` | SonarQube Cloud only | Organization key |
@@ -87,6 +88,12 @@ is excluded. A production build would not do: it never uses the Stripe stub.
 `coverage` artifact from `quality` (produced by `npm run test:coverage`) and
 runs `SonarSource/sonarqube-scan-action` with `sonar.qualitygate.wait=true`.
 It covers code smells, security hotspots/vulnerabilities and coverage.
+
+The scan runs only for `main` and for pull requests into `main`: SonarQube
+Cloud's Free plan analyses nothing else. Runs for `develop` skip it with a
+notice, so new findings show up on the release pull request. On a plan that
+covers every branch, remove the `TARGET_BRANCH` check in the job's first step.
+Turn off Automatic Analysis in the Sonar project, or the CI scan fails.
 
 In SonarQube Server and Community Build, the default "Sonar way" gate looks at
 new code only: no new issues, every new security hotspot reviewed, at least 80%
@@ -221,6 +228,7 @@ docker compose up --build   # app :3000, collab :1234, postgres internal
 
 Optional compose variables: `APP_PORT`, `COLLAB_PORT`, `POSTGRES_*`,
 `NEXT_PUBLIC_COLLAB_WS_URL`, `COLLAB_CORS_ORIGIN` (restrict it in production),
+`COLLAB_ROOM_IDLE_SECONDS` (how long an empty room stays in memory, default 600),
 `COLLAB_SENTRY_DSN` (error monitoring of the collab server, read at runtime from
 the host's `.env`, so CD needs no variable for it).
 

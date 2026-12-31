@@ -71,7 +71,10 @@ describe("an image from the page's own user", () => {
     it("is stored as sent, named by its type and not by the file", async () => {
         expect(await upload("image/gif")).toEqual({
             success: true,
-            data: { url: "/api/uploads/documents/a.gif" },
+            data: {
+                url: "/api/uploads/documents/a.gif",
+                receipt: expect.any(String),
+            },
         });
         const [[folder, workspaceId, name], bytes] =
             jest.mocked(saveUpload).mock.calls[0];

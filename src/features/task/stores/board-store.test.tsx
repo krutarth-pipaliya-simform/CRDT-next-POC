@@ -48,6 +48,15 @@ describe("filterTasks", () => {
         expect(filterTasks(tasks, "hopper").map((t) => t.id)).toEqual(["b"]);
         expect(filterTasks(tasks, "zzz")).toEqual([]);
     });
+
+    it("ignores spaces around the query but not inside it", () => {
+        expect(filterTasks(tasks, "login ").map((t) => t.id)).toEqual(["a"]);
+        expect(filterTasks(tasks, "  oauth").map((t) => t.id)).toEqual(["a"]);
+        expect(filterTasks(tasks, " fix login ").map((t) => t.id)).toEqual([
+            "a",
+        ]);
+        expect(filterTasks(tasks, "fixlogin")).toEqual([]);
+    });
 });
 
 describe("createBoardStore", () => {
