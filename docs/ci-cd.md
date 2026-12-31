@@ -138,64 +138,198 @@ controllers, middleware and `config/env.ts`) count as 0%.
 
 ### Baseline a database created with `prisma db push`
 
-1. Check that the database already matches the schema. This must print
-   "No difference detected":
-   `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code`.
-   If it lists differences, run `npx prisma db push` from this commit first
-   (read its data-loss warnings). Baselining a database that is behind would
-   mark the missing tables as created, and the app would fail at runtime.
-2. For each folder in `prisma/migrations`, oldest first:
-   `npx prisma migrate resolve --applied <name>`.
-3. `normalize_user_email` changes rows, not tables, so marking it applied
-   skips its work. Run it once by hand (it is safe to repeat):
-   `npx prisma db execute --file prisma/migrations/20261222120000_normalize_user_email/migration.sql`.
-4. `user_email_lower_index` adds an index that Prisma cannot describe, so
-   neither `db push` nor the check in step 1 notices that it is missing. Create
-   it by hand too (also safe to repeat):
-   `npx prisma db execute --file prisma/migrations/20261223120000_user_email_lower_index/migration.sql`.
+Such a database has the tables but no complete migration history, so
+`prisma migrate deploy` stops with P3005 or fails. Do this once; later releases
+need only `migrate deploy`. Three rules:
 
-Exception: if the differences in step 1 include the missing unique index on
-`WorkspaceMember` (`workspaceId`, `userId`), alone or among others, do not
-start with `db push`: it cannot build the index over duplicate memberships and
-never merges them. First run the migration that merges the duplicates and adds
-the index:
-`npx prisma db execute --file prisma/migrations/20261222090000_unique_workspace_member/migration.sql`.
-Then start again at step 1: `db push` can now apply whatever is left, and step
-2 marks every migration as applied, this one included.
+- **If `migrate deploy` fails or is interrupted, stop and restore the backup.**
+  Do not repeat it or use `migrate resolve`: half of a migration may have stayed.
+- Never run `prisma db push`, and never accept a data-loss warning.
+- Rehearse all of it on a restored copy first (see "Restore").
 
-An older database can lack two columns which that migration reads, and it then
-stops with `column "joinedAt" does not exist` (or `assigneeId`) and changes
-nothing. Add them, then run it again:
+#### 1. Prepare
+
+You need Docker, a SQL console for the database (the provider's will do) and a
+checkout, after `npm ci --legacy-peer-deps`, of the exact commit you will deploy:
+the head of the release pull request until it is merged, then `main`. It must
+contain `prisma/baseline`. On a deploy host, read "On a deploy host" first.
+
+Use **one terminal** for everything: a new one has no `DIRECT_URL` and silently
+uses the database in `.env`. Paste the database's direct (not pooled) address,
+without `?schema=` or `?pgbouncer=`, which `pg_dump` rejects (`?sslmode=` is
+fine). Nothing is shown while you paste:
 
 ```bash
-npx prisma db execute --stdin <<'SQL'
-ALTER TABLE "WorkspaceMember" ADD COLUMN IF NOT EXISTS "joinedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
-ALTER TABLE "Task" ADD COLUMN IF NOT EXISTS "assigneeId" TEXT;
-SQL
+read -rs DIRECT_URL && export DIRECT_URL
 ```
 
-If `db push` then warns that `Task.status` would be dropped and recreated, do
-not accept that: every task would lose its status. Convert the column in place,
-as `20261218090000_sync_schema` does, and run `db push` again:
+#### 2. Find out what the database has
+
+These commands only read. The first prints the name and host: check them.
 
 ```bash
-npx prisma db execute --stdin <<'SQL'
-BEGIN;
-CREATE TYPE "TaskStatus" AS ENUM ('BACKLOG', 'TODO', 'IN_PROGRESS', 'REVIEW', 'DONE');
-ALTER TABLE "Task" ALTER COLUMN "status" DROP DEFAULT;
-ALTER TABLE "Task" ALTER COLUMN "status" TYPE "TaskStatus" USING (
-    CASE WHEN "status" IN ('BACKLOG', 'TODO', 'IN_PROGRESS', 'REVIEW', 'DONE')
-         THEN "status"::"TaskStatus" ELSE 'TODO'::"TaskStatus" END
-), ALTER COLUMN "status" SET DEFAULT 'TODO';
-COMMIT;
-SQL
+npx prisma migrate status
+npx prisma migrate diff --from-config-datasource --to-schema prisma/baseline/pushed-schema.prisma --exit-code
+npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
 ```
 
-On a deploy host, where Postgres is not published and there is no checkout,
-run the same commands in the `migrate` container, with `APP_IMAGE` and
-`APP_TAG` set to the release being deployed:
-`docker compose run --rm migrate npx prisma ...` (add `-T` after `--rm` for the
-commands that read SQL from standard input).
+| `status` lists as not yet applied | "No difference detected" from | Do |
+| --- | --- | --- |
+| every migration | the first `diff` (what `main` pushed, commit `fc43dba`) | A |
+| all but `20260821091821_init` and `20260821100500_update_auth_schema` | the first `diff` | A, with only the last command of A3 |
+| every migration | the second `diff` (this checkout's schema) | B |
+| anything else | | **Stop.** Do not run `migrate deploy`. Work out the steps on a restored copy |
+
+#### 3. Back up, just before A or B
+
+Everything written after the backup is lost if you restore it, so choose a quiet
+moment. `SHOW server_version;` in the SQL console gives the server's version: use
+exactly that major version in place of 17 here and under "Restore" (a newer one
+writes settings that an older server rejects). Every backup gets its own file, so
+a later one never replaces it; note its name:
+
+```bash
+BACKUP=~/before-baseline-$(date +%Y%m%d-%H%M%S).dump; echo "$BACKUP"
+(umask 077 && docker run --rm -e DIRECT_URL postgres:17 sh -c 'pg_dump --format=custom "$DIRECT_URL"' > "$BACKUP")
+docker run --rm -i postgres:17 pg_restore --list < "$BACKUP"
+```
+
+The last command must list the tables. The file holds personal data: delete it
+when it is no longer needed.
+
+#### A. The schema `main` pushed
+
+1. A task status that the app does not know becomes `TODO`. Look in the SQL
+   console (`prisma db execute` prints no rows):
+   `SELECT "status", count(*) FROM "Task" GROUP BY 1;`
+2. Run `npx prisma migrate status` once more, check the name **and** the host (a
+   rehearsal copy can be on the same host), then upgrade:
+
+   ```bash
+   npx prisma db execute --file prisma/baseline/upgrade-pushed-schema.sql
+   ```
+
+   The file is one transaction, so an error changes nothing. **If the command was
+   interrupted**, the server may still finish it. Wait until this returns no rows:
+   `SELECT pid FROM pg_stat_activity WHERE query LIKE '-- One-time upgrade%' AND state <> 'idle';`
+   Then run the first `diff` again. "No difference detected": repeat this step.
+   Otherwise repeat it too, but expect `type "UserStatus" already exists`, which
+   means that it was applied: go on with 3. Any other error: restore.
+3. Mark the migrations it stands for as applied, and **only** those. P3008
+   (already recorded) is fine:
+
+   ```bash
+   npx prisma migrate resolve --applied 20260821091821_init
+   npx prisma migrate resolve --applied 20260821100500_update_auth_schema
+   npx prisma migrate resolve --applied 20261218090000_sync_schema
+   ```
+
+4. Run all the others: `npx prisma migrate deploy`. If it does not end with "All
+   migrations have been successfully applied", restore.
+5. The second `diff` must now print "No difference detected". Deploy at once: see
+   "Between the migration and the deployment".
+
+#### B. The schema of this checkout
+
+1. Mark every migration as applied. P3008 is fine:
+
+   ```bash
+   for m in prisma/migrations/*/; do npx prisma migrate resolve --applied "$(basename "$m")"; done
+   ```
+
+2. That skips what migrations do to rows, and an index that Prisma cannot see. Run
+   those by hand; all are safe to repeat:
+   - `npx prisma db execute --file prisma/migrations/20261222120000_normalize_user_email/migration.sql`
+   - `npx prisma db execute --file prisma/migrations/20261223120000_user_email_lower_index/migration.sql`
+   - `npx prisma db execute --file prisma/baseline/backfill-current-schema.sql`
+     (completion dates of finished tasks, targets of document notifications)
+3. This list ends at `20261230120000_notification_target`. Read every later
+   migration, and if it changes rows, make that change by hand too.
+4. `npx prisma migrate deploy` must print "No pending migrations to apply", and the
+   second `diff` "No difference detected".
+
+#### Restore
+
+Always into a **new, empty database**, never over the old one: `pg_restore` there
+fails half way and mixes old and new rows, with `--clean` too. The provider's own
+snapshot or point-in-time restore to a new database or branch does the same job.
+
+1. Create the empty database at the provider, and put its direct address in the
+   same terminal: `read -rs DIRECT_URL && export DIRECT_URL`. Run
+   `npx prisma migrate status` and check that it prints the name and host of the
+   **new** database.
+2. Restore. `echo "$BACKUP"` must print the file you want; set it if not. The
+   restore must print no errors:
+
+   ```bash
+   docker run --rm -i -e DIRECT_URL postgres:17 sh -c 'pg_restore --no-owner --no-acl --dbname="$DIRECT_URL"' < "$BACKUP"
+   ```
+
+3. Repeat the checks under 2: they must give the same row of the table as before.
+4. **In a rehearsal**, go on with A or B on this copy, then delete it. Before the
+   real run, paste the real database's address again and repeat 2 and 3: check the
+   name and host, and take a **new** backup, because the first one lacks everything
+   written since.
+
+   **In an emergency only**, point the app at it: change `DATABASE_URL` (pooled, if it was) and `DIRECT_URL`
+   and redeploy the version that was running. On Vercel, changed variables reach
+   only new deployments. Then find the cause, keep the dump, and start again
+   from 1.
+
+#### On a deploy host
+
+Postgres is not published there and there is no checkout. Export `APP_IMAGE`,
+`COLLAB_IMAGE` and `APP_TAG` for the release being deployed. Leave `DIRECT_URL`
+out. Then:
+
+- Every `npx prisma` command: run it in the shell that
+  `docker compose run --rm migrate sh` opens.
+- SQL console: `docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"'`
+- Backup:
+
+  ```bash
+  BACKUP=before-migration-$(date +%Y%m%d-%H%M%S).dump; echo "$BACKUP"
+  (umask 077 && docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" --format=custom "$POSTGRES_DB"' > "$BACKUP")
+  docker compose exec -T postgres pg_restore --list < "$BACKUP"
+  ```
+
+- Restore, into a new database `restored` (take another name if it exists):
+
+  ```bash
+  docker compose exec -T postgres sh -c 'createdb -U "$POSTGRES_USER" restored'
+  docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" --no-owner --no-acl --dbname=restored' < "$BACKUP"
+  ```
+
+  In a rehearsal, run this first in the `migrate` shell, which otherwise works on
+  the live database, and check the name that `npx prisma migrate status` prints:
+  `export DATABASE_URL="${DATABASE_URL%/*}/restored"`
+
+  **In an emergency only**, set `POSTGRES_DB=restored` in `.env`, export the three variables for the
+  version that was running (`docker compose ps` shows its images), and run
+  `docker compose up -d --wait`.
+
+### Between the migration and the deployment
+
+Migrate first, then deploy at once: the new version needs the new schema. If a
+merge to `main` deploys by itself, as a connected Vercel project does, migrate
+before that merge. Choose a quiet moment, because the version from before
+`normalize_user_email` keeps running on the changed data until it is replaced:
+
+- It looks an address up exactly as typed. Someone registered as `Ada@x.co` is
+  now stored as `ada@x.co` and **cannot sign in with a password** by typing the
+  old spelling; `ada@x.co` works. The new version accepts both.
+- Someone can still register there with capitals, even for an address that already
+  has an account. So after the deployment run `normalize_user_email` once more
+  (`npx prisma db execute --file prisma/migrations/20261222120000_normalize_user_email/migration.sql`)
+  and the query under "Accounts that differ only by letter case".
+
+Going back to that old version brings the first problem back for as long as it
+runs.
+
+**Previews must not share the production database.** A preview runs the code of
+its own branch, which may expect another schema, and everything done there
+changes real data. On Vercel, give the Preview environment its own `DATABASE_URL`
+and `DIRECT_URL`, and set the production values for Production only.
 
 ### Accounts that differ only by letter case
 
@@ -250,11 +384,20 @@ The deploy job copies `docker-compose.yml`, then, with `APP_IMAGE`,
    migration stops the deploy with the old version still up. The job log shows only
    the migration's name and the error codes; the full output, which can quote rows,
    is in `$DEPLOY_PATH/migrate.log` on the host. Prisma then refuses
-   every later deploy, a rollback too (P3009), until the migration is marked:
-   `docker compose run --rm migrate npx prisma migrate resolve --rolled-back <name>`.
+   every later deploy, a rollback too (P3009). See "When a migration fails".
 3. `docker compose up -d --wait`. The app is away for a few seconds, and the job
    fails when it does not become healthy. It then lists the container states; read
    the log on the host with `docker compose logs app`.
+
+**When a migration fails** or is interrupted, part of it may have stayed: Prisma
+sends its statements one by one, unless the file has its own `BEGIN` and `COMMIT`.
+So restore the backup into a new database, as under "On a deploy host" above, and
+fix the migration before the next deploy. The deploy job makes no backup: take one
+before you release a migration. Without one, compare the database with the
+migration's file by hand. Then either run what is missing and mark it with
+`npx prisma migrate resolve --applied <name>`, or undo what stayed and mark it with
+`--rolled-back`. Marking alone is not enough: with `--rolled-back` the next deploy
+fails on what is already there, with `--applied` the rest never runs.
 
 The old version runs on the new schema from step 2 until step 3, and for as long
 as a failed deploy stays unresolved. So a migration must keep the previous
