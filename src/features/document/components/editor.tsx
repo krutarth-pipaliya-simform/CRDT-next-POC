@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
 import Collaboration from "@tiptap/extension-collaboration";
 import Highlight from "@tiptap/extension-highlight";
 import Image from "@tiptap/extension-image";
@@ -32,10 +31,10 @@ import { useDocumentCollab } from "../hooks/use-document-collab";
 import { useTabTitle } from "../hooks/use-tab-title";
 import { CharacterLimit } from "../lib/character-limit";
 import { CheckedCollaborationCursor } from "../lib/checked-collaboration-cursor";
+import { EditorCodeBlock } from "../lib/editor-code-block";
 import { EditorLink } from "../lib/editor-link";
 import { PendingCaret } from "../lib/pending-caret";
 import { caretScrollRoom, trackShortViewport } from "../lib/short-viewport";
-import { lowlight } from "../lib/syntax-highlighter";
 import type { DocumentDetail } from "../types";
 import { EditorBubbleMenu } from "./bubble-menu";
 import {
@@ -133,51 +132,7 @@ export function CollaborativeEditor({
                 placeholder: "Type '/' for commands or start typing...",
             }),
             CharacterLimit,
-            CodeBlockLowlight.extend({
-                addKeyboardShortcuts() {
-                    return {
-                        ...this.parent?.(),
-                        "Mod-a": ({ editor }) => {
-                            const { state } = editor;
-                            const { $from } = state.selection;
-                            if ($from.parent.type.name === "codeBlock") {
-                                const start = $from.start();
-                                const end = $from.end();
-                                // If already fully selected, let the default select-all happen
-                                if (
-                                    state.selection.from === start &&
-                                    state.selection.to === end
-                                ) {
-                                    import("sonner").then(({ toast }) => {
-                                        toast("Entire document selected", {
-                                            duration: 2000,
-                                        });
-                                    });
-                                    return false;
-                                }
-
-                                const result = editor.commands.setTextSelection(
-                                    { from: start, to: end },
-                                );
-                                import("sonner").then(({ toast }) => {
-                                    toast("Code block selected", {
-                                        description:
-                                            "Press Ctrl+A again to select the entire document.",
-                                        duration: 2500,
-                                    });
-                                });
-                                return result;
-                            }
-                            return false;
-                        },
-                    };
-                },
-            }).configure({
-                lowlight,
-                HTMLAttributes: {
-                    spellcheck: "false",
-                },
-            }),
+            EditorCodeBlock,
             Table.configure({
                 resizable: true,
             }),
