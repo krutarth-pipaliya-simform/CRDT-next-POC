@@ -30,6 +30,7 @@ function model() {
 
 export const db = {
     user: model(),
+    account: model(),
     verificationToken: model(),
     workspace: model(),
     workspaceMember: model(),

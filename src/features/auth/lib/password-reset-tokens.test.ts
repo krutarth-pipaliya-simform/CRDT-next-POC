@@ -239,4 +239,22 @@ describe("consumePasswordResetToken", () => {
             verifiedAt,
         );
     });
+
+    it.each([
+        ["removes", "unverified", null],
+        ["keeps", "verified", new Date("2025-01-01")],
+    ])("%s sign-ins and push of an %s account", async (what, _, verified) => {
+        record();
+        db.verificationToken.deleteMany.mockResolvedValue({ count: 1 });
+        db.user.findUnique.mockResolvedValue({
+            id: "u1",
+            emailVerified: verified,
+        });
+        await consumePasswordResetToken("raw", "new-hash");
+        for (const { deleteMany } of [db.account, db.pushSubscription]) {
+            expect(deleteMany.mock.calls).toEqual(
+                what === "removes" ? [[{ where: { userId: "u1" } }]] : [],
+            );
+        }
+    });
 });

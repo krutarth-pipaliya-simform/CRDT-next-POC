@@ -3,6 +3,7 @@ import crypto from "crypto";
 import type { Prisma } from "@prisma/client";
 
 import { findUserByEmail } from "@/features/auth/lib/find-user";
+import { revokeUnprovenAccess } from "@/features/auth/lib/revoke-access";
 import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
 
@@ -121,7 +122,9 @@ export type ConsumePasswordResetTokenResult =
  * redemptions only the one that deletes the row writes a password. Following
  * the link proves the inbox is the user's, so an unverified email becomes
  * verified, and every other outstanding reset token for the address dies too.
- * Raising the session version ends every session the account has.
+ * Raising the session version ends every session the account has. If this is what
+ * proves the address, a stranger may have set the account up, so their linked
+ * sign-ins go too; a verified account keeps its own.
  */
 export async function consumePasswordResetToken(
     rawToken: string,
@@ -184,6 +187,8 @@ export async function consumePasswordResetToken(
                     emailVerified: user.emailVerified ?? new Date(),
                 },
             });
+
+            if (!user.emailVerified) await revokeUnprovenAccess(user.id, tx);
 
             await tx.verificationToken.deleteMany({
                 where: { identifier: record.identifier },

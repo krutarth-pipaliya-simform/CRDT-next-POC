@@ -102,10 +102,10 @@ describe("the push subscription route", () => {
     }
 
     it("replaces and removes only the caller's own", async () => {
-        jest.mocked(rotatePushSubscription).mockResolvedValue(true);
+        jest.mocked(rotatePushSubscription).mockResolvedValue("saved");
         expect(await call(rotateSubscription, ROTATE)).toBe(204);
         expect(rotatePushSubscription).toHaveBeenCalledWith(
-            "u1",
+            expect.objectContaining({ user: { id: "u1" } }),
             oldEndpoint,
             subscription,
         );
@@ -114,7 +114,7 @@ describe("the push subscription route", () => {
     });
 
     it("answers 404 for a subscription that is not the caller's", async () => {
-        jest.mocked(rotatePushSubscription).mockResolvedValue(false);
+        jest.mocked(rotatePushSubscription).mockResolvedValue("not_yours");
         expect(await call(rotateSubscription, ROTATE)).toBe(404);
     });
 

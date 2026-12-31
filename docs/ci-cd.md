@@ -132,6 +132,10 @@ controllers, middleware and `config/env.ts`) count as 0%.
 - **First deploy with `User.sessionVersion`**: while the old and new app
   versions run together, a password changed on the old one does not end other
   sessions, and someone who logs in there may be asked to log in again.
+- **First deploy with `verify_google_accounts`**: someone who signs up with
+  Google on the old version after the migration ran is not marked as verified.
+  Run the file again after the deploy (see "Between the migration and the
+  deployment" for the command).
 - **Migrations connect through `DIRECT_URL`** when it is set, else
   `DATABASE_URL` (`prisma.config.ts`). Set it when `DATABASE_URL` is a
   transaction pooler such as PgBouncer. Compose only sets `DATABASE_URL`.
@@ -243,7 +247,10 @@ when it is no longer needed.
    - `npx prisma db execute --file prisma/migrations/20261223120000_user_email_lower_index/migration.sql`
    - `npx prisma db execute --file prisma/baseline/backfill-current-schema.sql`
      (completion dates of finished tasks, targets of document notifications)
-3. This list ends at `20261230120000_notification_target`. Read every later
+   - `npx prisma db execute --file prisma/migrations/20261231090000_verify_google_accounts/migration.sql`
+     (marks proven Google accounts as verified; without it they are signed out
+     everywhere at their next Google sign-in)
+3. This list ends at `20261231090000_verify_google_accounts`. Read every later
    migration, and if it changes rows, make that change by hand too.
 4. `npx prisma migrate deploy` must print "No pending migrations to apply", and the
    second `diff` "No difference detected".
@@ -322,6 +329,9 @@ before that merge. Choose a quiet moment, because the version from before
   has an account. So after the deployment run `normalize_user_email` once more
   (`npx prisma db execute --file prisma/migrations/20261222120000_normalize_user_email/migration.sql`)
   and the query under "Accounts that differ only by letter case".
+- Someone who signs up there with Google is not marked as verified. So after the
+  deployment run `verify_google_accounts` once more too
+  (`npx prisma db execute --file prisma/migrations/20261231090000_verify_google_accounts/migration.sql`).
 
 Going back to that old version brings the first problem back for as long as it
 runs.

@@ -1,7 +1,5 @@
 import { createECDH } from "node:crypto";
 
-import { Prisma } from "@prisma/client";
-
 import { DELETE, POST } from "@/app/api/push/subscription/route";
 import {
     checkPushSubscriptionAction,
@@ -41,7 +39,9 @@ function request(method: string, body: unknown, origin = "http://app.test") {
 beforeEach(() => {
     resetDb();
     signInAs("u1");
+    db.$queryRaw.mockResolvedValue([{ sessionVersion: 0 }]);
     pushSubscription.findMany.mockResolvedValue([]);
+    pushSubscription.createMany.mockResolvedValue({ count: 1 });
     pushSubscription.updateMany.mockResolvedValue({ count: 1 });
     jest.mocked(getVapidDetails).mockReturnValue({
         subject: "mailto:a@b.c",
@@ -51,7 +51,7 @@ beforeEach(() => {
 });
 
 function expectNoWrites() {
-    expect(pushSubscription.create).not.toHaveBeenCalled();
+    expect(pushSubscription.createMany).not.toHaveBeenCalled();
     expect(pushSubscription.updateMany).not.toHaveBeenCalled();
     expect(pushSubscription.deleteMany).not.toHaveBeenCalled();
 }
@@ -63,7 +63,9 @@ it("registers the browser for the session's user, not one named in the input", a
         userId: "victim",
     });
     expect(result).toEqual({ success: true });
-    expect(pushSubscription.create.mock.calls[0]?.[0].data.userId).toBe("u1");
+    expect(pushSubscription.createMany.mock.calls[0]?.[0].data[0].userId).toBe(
+        "u1",
+    );
 });
 
 it("writes nothing when signed out", async () => {
@@ -91,13 +93,20 @@ it("refuses endpoints outside the push services everywhere", async () => {
 
 it("refuses an endpoint registered with other keys", async () => {
     pushSubscription.updateMany.mockResolvedValue({ count: 0 });
-    pushSubscription.create.mockRejectedValue(
-        new Prisma.PrismaClientKnownRequestError("duplicate", {
-            code: "P2002",
-            clientVersion: "test",
-        }),
-    );
+    pushSubscription.createMany.mockResolvedValue({ count: 0 });
     expect((await subscribeToPushAction(subscription)).success).toBe(false);
+});
+
+it("refuses a session that ended since its last check", async () => {
+    db.$queryRaw.mockResolvedValue([{ sessionVersion: 1 }]);
+    expect(await subscribeToPushAction(subscription)).toEqual({
+        success: false,
+        error: "Your session has ended. Log in again.",
+    });
+    expectNoWrites();
+    const rotation = { oldEndpoint: endpoint, subscription };
+    expect((await POST(request("POST", rotation))).status).toBe(401);
+    expect(pushSubscription.createMany).not.toHaveBeenCalled();
 });
 
 it("refuses to subscribe when push is not configured", async () => {

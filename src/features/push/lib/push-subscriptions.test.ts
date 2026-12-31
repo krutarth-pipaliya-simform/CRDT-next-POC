@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import type { Session } from "next-auth";
 
 import {
     MAX_SUBSCRIPTIONS_PER_USER,
@@ -17,19 +17,23 @@ const { pushSubscription } = db;
 
 beforeEach(() => {
     resetDb();
+    db.$queryRaw.mockResolvedValue([{ sessionVersion: 2 }]);
+    pushSubscription.createMany.mockResolvedValue({ count: 1 });
     pushSubscription.findMany.mockResolvedValue([]);
     pushSubscription.updateMany.mockResolvedValue({ count: 1 });
 });
 
-const duplicate = () =>
-    new Prisma.PrismaClientKnownRequestError("duplicate", {
-        code: "P2002",
-        clientVersion: "test",
-    });
+const session = (id: string): Session => ({
+    user: { id },
+    sessionVersion: 2,
+    expires: "",
+});
 
 describe("savePushSubscription", () => {
     it("moves another account's row only when the keys are the same", async () => {
-        expect(await savePushSubscription("second", input)).toBe(true);
+        expect(await savePushSubscription(session("second"), input)).toBe(
+            "saved",
+        );
 
         const { where, data } = pushSubscription.updateMany.mock.calls[0]?.[0];
         expect(where).toEqual({
@@ -39,45 +43,62 @@ describe("savePushSubscription", () => {
         // The one row for this browser changes owner: none is left that
         // could still deliver to the first account.
         expect(data).toMatchObject({ userId: "second" });
-        expect(pushSubscription.create).not.toHaveBeenCalled();
+        expect(pushSubscription.createMany).not.toHaveBeenCalled();
     });
 
     it("creates the row of a new browser", async () => {
         pushSubscription.updateMany.mockResolvedValue({ count: 0 });
-        expect(await savePushSubscription("u1", input)).toBe(true);
-        expect(pushSubscription.create.mock.calls[0]?.[0].data).toMatchObject({
-            userId: "u1",
-            endpoint: ENDPOINT,
-            p256dh: "p",
-            auth: "a",
+        expect(await savePushSubscription(session("u1"), input)).toBe("saved");
+        expect(pushSubscription.createMany.mock.calls[0]?.[0]).toMatchObject({
+            data: [
+                { userId: "u1", endpoint: ENDPOINT, p256dh: "p", auth: "a" },
+            ],
+            // A duplicate error would end the transaction.
+            skipDuplicates: true,
         });
     });
 
     it("refuses someone else's endpoint with other keys", async () => {
         pushSubscription.updateMany.mockResolvedValue({ count: 0 });
-        pushSubscription.create.mockRejectedValue(duplicate());
-        expect(await savePushSubscription("attacker", input)).toBe(false);
+        pushSubscription.createMany.mockResolvedValue({ count: 0 });
+        expect(await savePushSubscription(session("attacker"), input)).toBe(
+            "not_yours",
+        );
     });
 
     it("accepts a row the same browser created at the same moment", async () => {
         pushSubscription.updateMany
             .mockResolvedValueOnce({ count: 0 })
             .mockResolvedValueOnce({ count: 1 });
-        pushSubscription.create.mockRejectedValue(duplicate());
-        expect(await savePushSubscription("u1", input)).toBe(true);
+        pushSubscription.createMany.mockResolvedValue({ count: 0 });
+        expect(await savePushSubscription(session("u1"), input)).toBe("saved");
     });
 
     it("passes any other database error on", async () => {
         pushSubscription.updateMany.mockResolvedValue({ count: 0 });
-        pushSubscription.create.mockRejectedValue(new Error("down"));
-        await expect(savePushSubscription("u1", input)).rejects.toThrow("down");
+        pushSubscription.createMany.mockRejectedValue(new Error("down"));
+        await expect(
+            savePushSubscription(session("u1"), input),
+        ).rejects.toThrow("down");
     });
+});
+
+it.each([
+    ["was raised", [{ sessionVersion: 3 }]],
+    ["is gone with its user", []],
+])("writes nothing once the session's version %s", async (_when, rows) => {
+    db.$queryRaw.mockResolvedValue(rows);
+    expect(await savePushSubscription(session("u1"), input)).toBe(
+        "session_ended",
+    );
+    expect(pushSubscription.updateMany).not.toHaveBeenCalled();
+    expect(pushSubscription.createMany).not.toHaveBeenCalled();
 });
 
 it("drops the longest unused browsers above the cap", async () => {
     pushSubscription.findMany.mockResolvedValue([{ id: "s1" }, { id: "s2" }]);
 
-    await savePushSubscription("u1", input);
+    await savePushSubscription(session("u1"), input);
 
     expect(pushSubscription.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -92,7 +113,7 @@ it("drops the longest unused browsers above the cap", async () => {
 });
 
 it("deletes nothing below the cap", async () => {
-    await savePushSubscription("u1", input);
+    await savePushSubscription(session("u1"), input);
     expect(pushSubscription.deleteMany).not.toHaveBeenCalled();
 });
 
@@ -113,7 +134,9 @@ describe("rotatePushSubscription", () => {
 
     it("replaces the old endpoint of its owner", async () => {
         pushSubscription.updateMany.mockResolvedValue({ count: 1 });
-        expect(await rotatePushSubscription("u1", old, input)).toBe(true);
+        expect(await rotatePushSubscription(session("u1"), old, input)).toBe(
+            "saved",
+        );
         expect(pushSubscription.updateMany.mock.calls[1]?.[0].where).toEqual(
             expect.objectContaining({ endpoint: ENDPOINT }),
         );
@@ -124,22 +147,36 @@ describe("rotatePushSubscription", () => {
 
     it("keeps the row when only the keys changed", async () => {
         pushSubscription.updateMany.mockResolvedValue({ count: 1 });
-        expect(await rotatePushSubscription("u1", ENDPOINT, input)).toBe(true);
+        expect(
+            await rotatePushSubscription(session("u1"), ENDPOINT, input),
+        ).toBe("saved");
         expect(pushSubscription.deleteMany).not.toHaveBeenCalled();
     });
 
     it("refuses an endpoint the account did not own", async () => {
         pushSubscription.updateMany.mockResolvedValue({ count: 0 });
-        expect(await rotatePushSubscription("u2", old, input)).toBe(false);
-        expect(pushSubscription.create).not.toHaveBeenCalled();
+        expect(await rotatePushSubscription(session("u2"), old, input)).toBe(
+            "not_yours",
+        );
+        expect(pushSubscription.createMany).not.toHaveBeenCalled();
     });
 
     it("keeps the old row when the new endpoint is someone else's", async () => {
         pushSubscription.updateMany
             .mockResolvedValueOnce({ count: 1 })
             .mockResolvedValue({ count: 0 });
-        pushSubscription.create.mockRejectedValue(duplicate());
-        expect(await rotatePushSubscription("u1", old, input)).toBe(false);
+        pushSubscription.createMany.mockResolvedValue({ count: 0 });
+        expect(await rotatePushSubscription(session("u1"), old, input)).toBe(
+            "not_yours",
+        );
+        expect(pushSubscription.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it("keeps the old row when the session has ended", async () => {
+        db.$queryRaw.mockResolvedValue([{ sessionVersion: 3 }]);
+        expect(await rotatePushSubscription(session("u1"), old, input)).toBe(
+            "session_ended",
+        );
         expect(pushSubscription.deleteMany).not.toHaveBeenCalled();
     });
 
@@ -147,6 +184,8 @@ describe("rotatePushSubscription", () => {
         pushSubscription.updateMany
             .mockResolvedValueOnce({ count: 0 }) // the old row is gone
             .mockResolvedValueOnce({ count: 1 }); // the new one is ours
-        expect(await rotatePushSubscription("u1", old, input)).toBe(true);
+        expect(await rotatePushSubscription(session("u1"), old, input)).toBe(
+            "saved",
+        );
     });
 });

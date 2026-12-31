@@ -1,5 +1,7 @@
-import { Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
+import type { Session } from "next-auth";
 
+import { lockUserAtVersion } from "@/features/auth/lib/lock-user";
 import { db } from "@/lib/db";
 
 import type { PushSubscriptionInput } from "../schemas";
@@ -9,17 +11,40 @@ import "server-only";
 /** Browsers one person can have on at once; the longest unused goes first. */
 export const MAX_SUBSCRIPTIONS_PER_USER = 10;
 
+/** `not_yours`: the endpoint belongs to another account or browser. */
+export type SavePushResult = "saved" | "not_yours" | "session_ended";
+
 /**
- * Registers a browser for `userId`. The endpoint is unique, so when another
- * account used this browser before, the row moves and that account stops
- * being delivered here. That needs the keys the row already has, which only
+ * Registers a browser for the session's user, unless that session has ended:
+ * the check of a session can be a minute old, and one that ended since must not
+ * leave a browser behind that goes on receiving notifications.
+ *
+ * The endpoint is unique, so when another account used this browser before, the
+ * row moves and that account stops being delivered here. That needs the keys the row already has, which only
  * that browser knows: an endpoint that leaked is not enough to take someone's
- * notifications away. Returns false when the keys do not match.
+ * notifications away.
  */
 export async function savePushSubscription(
+    session: Session,
+    { endpoint, keys }: PushSubscriptionInput,
+): Promise<SavePushResult> {
+    return db.$transaction(
+        async (tx) => {
+            const { id } = session.user;
+            const version = session.sessionVersion ?? 0;
+            return (await lockUserAtVersion(tx, id, version))
+                ? store(tx, id, { endpoint, keys })
+                : "session_ended";
+        },
+        { isolationLevel: "ReadCommitted" },
+    );
+}
+
+async function store(
+    tx: Prisma.TransactionClient,
     userId: string,
     { endpoint, keys }: PushSubscriptionInput,
-): Promise<boolean> {
+): Promise<SavePushResult> {
     const values = {
         userId,
         p256dh: keys.p256dh,
@@ -28,7 +53,7 @@ export async function savePushSubscription(
     };
     // One conditional write, so two requests cannot both pass a check first.
     const claim = async () => {
-        const { count } = await db.pushSubscription.updateMany({
+        const { count } = await tx.pushSubscription.updateMany({
             where: {
                 endpoint,
                 OR: [{ userId }, { p256dh: keys.p256dh, auth: keys.auth }],
@@ -39,31 +64,28 @@ export async function savePushSubscription(
     };
 
     if (!(await claim())) {
-        try {
-            await db.pushSubscription.create({ data: { endpoint, ...values } });
-        } catch (error) {
-            // P2002: the row exists after all. Either it was created a moment
-            // ago by this same browser, or its keys are not these.
-            const exists =
-                error instanceof Prisma.PrismaClientKnownRequestError &&
-                error.code === "P2002";
-            if (!exists) throw error;
-            if (!(await claim())) return false;
-        }
+        // Skipping, because a duplicate error would end the transaction.
+        const { count } = await tx.pushSubscription.createMany({
+            data: [{ endpoint, ...values }],
+            skipDuplicates: true,
+        });
+        // The row exists after all. Either it was created a moment ago by this
+        // same browser, or its keys are not these.
+        if (count === 0 && !(await claim())) return "not_yours";
     }
 
-    const surplus = await db.pushSubscription.findMany({
+    const surplus = await tx.pushSubscription.findMany({
         where: { userId },
         orderBy: { lastSeenAt: "desc" },
         skip: MAX_SUBSCRIPTIONS_PER_USER,
         select: { id: true },
     });
     if (surplus.length > 0) {
-        await db.pushSubscription.deleteMany({
+        await tx.pushSubscription.deleteMany({
             where: { id: { in: surplus.map(({ id }) => id) } },
         });
     }
-    return true;
+    return "saved";
 }
 
 /** Only the owner's own row: an endpoint alone does not let you remove it. */
@@ -87,21 +109,24 @@ export async function touchPushSubscription(
 }
 
 /**
- * Follows a browser that replaced its subscription; false if it was not ours.
+ * Follows a browser that replaced its subscription.
  * Safe to repeat: the browser retries when it did not hear the answer.
  */
 export async function rotatePushSubscription(
-    userId: string,
+    session: Session,
     oldEndpoint: string,
     subscription: PushSubscriptionInput,
-): Promise<boolean> {
+): Promise<SavePushResult> {
+    const userId = session.user.id;
     if (!(await touchPushSubscription(userId, oldEndpoint))) {
-        return touchPushSubscription(userId, subscription.endpoint);
+        return (await touchPushSubscription(userId, subscription.endpoint))
+            ? "saved"
+            : "not_yours";
     }
 
-    if (!(await savePushSubscription(userId, subscription))) return false;
-    if (subscription.endpoint !== oldEndpoint) {
+    const result = await savePushSubscription(session, subscription);
+    if (result === "saved" && subscription.endpoint !== oldEndpoint) {
         await removePushSubscription(userId, oldEndpoint);
     }
-    return true;
+    return result;
 }

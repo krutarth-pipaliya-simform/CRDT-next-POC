@@ -1,7 +1,10 @@
 import bcrypt from "bcryptjs";
 import NextAuth, { type NextAuthConfig, type Session } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
+import GitHub from "next-auth/providers/github";
+import Google from "next-auth/providers/google";
 
+import { withForcedCheck } from "@/features/auth/lib/session-check";
 import { db, resetDb } from "@/test/mock-db";
 
 import "./auth";
@@ -16,7 +19,12 @@ jest.mock("next-auth/jwt", () => ({ decode: jest.fn() }));
 jest.mock("next-auth/providers/credentials", () => jest.fn());
 jest.mock("next-auth/providers/github", () => jest.fn());
 jest.mock("next-auth/providers/google", () => jest.fn());
-jest.mock("@auth/prisma-adapter", () => ({ PrismaAdapter: () => ({}) }));
+jest.mock("@auth/prisma-adapter", () => ({
+    PrismaAdapter: () => ({
+        createUser: async (user: object) => user,
+        getUserByAccount: async () => ({ id: "u1" }),
+    }),
+}));
 jest.mock("@/lib/db", () => jest.requireActual("@/test/mock-db"));
 jest.mock("@/lib/report-error", () => ({ reportError: jest.fn() }));
 jest.mock("./find-user", () => ({ findUserByEmail: jest.fn() }));
@@ -31,6 +39,8 @@ const config = jest.mocked(NextAuth).mock.calls[0][0] as NextAuthConfig;
 const { authorize } = jest.mocked(Credentials).mock.calls[0][0] as unknown as {
     authorize: (credentials: object) => Promise<{ id: string } | null>;
 };
+const google = jest.mocked(Google).mock.calls[0][0];
+const github = jest.mocked(GitHub).mock.calls[0][0];
 
 const verified = { id: "u1", email: "ada@x.co", emailVerified: new Date() };
 type FoundUser = Awaited<ReturnType<typeof findUserByEmail>>;
@@ -105,4 +115,146 @@ it("links a Google sign-in to the account whatever its letter case", async () =>
     expect(await getUserByEmail?.("ada@x.co")).toMatchObject({ id: "u1" });
     found(null);
     expect(await getUserByEmail?.("bob@x.co")).toBeNull();
+});
+
+describe("signing in with Google or GitHub", () => {
+    const signIn = (account: object, profile?: object) =>
+        config.callbacks?.signIn?.({
+            user: {},
+            account,
+            profile,
+        } as Parameters<
+            NonNullable<NonNullable<NextAuthConfig["callbacks"]>["signIn"]>
+        >[0]);
+    const account = {
+        type: "oidc",
+        provider: "google",
+        providerAccountId: "g",
+    };
+
+    it("needs an address the provider verified", async () => {
+        db.account.findUnique.mockResolvedValue(null);
+        const profile = { email: "ada@x.co", email_verified: true };
+        expect(await signIn(account, profile)).toBe(true);
+        expect(
+            await signIn(account, { ...profile, email_verified: false }),
+        ).toMatch(/^\/login\?error=/);
+        expect(await signIn({ type: "credentials" })).toBe(true);
+    });
+
+    it("hands Auth.js no Google address that is not verified", async () => {
+        const mapped = async (email_verified: boolean) =>
+            google?.profile?.(
+                {
+                    sub: "g",
+                    name: "Ada",
+                    email: "ada@x.co",
+                    email_verified,
+                } as Parameters<NonNullable<typeof google.profile>>[0],
+                {},
+            );
+        expect(await mapped(true)).toMatchObject({ email: "ada@x.co" });
+        expect(await mapped(false)).toMatchObject({ email: null });
+        // GitHub's own check is in `requestGitHubProfile`.
+        expect(github?.userinfo).toHaveProperty("request");
+    });
+
+    it("links to an unverified account only after claiming it", async () => {
+        const claimed = { ...verified, sessionVersion: 1 };
+        jest.mocked(findUserByEmail)
+            .mockResolvedValueOnce({
+                ...verified,
+                emailVerified: null,
+                sessionVersion: 0,
+            } as FoundUser)
+            .mockResolvedValueOnce(claimed as FoundUser);
+        db.user.updateMany.mockResolvedValue({ count: 1 });
+
+        // The new session starts from the version after the claim.
+        expect(await config.adapter?.getUserByEmail?.("ada@x.co")).toEqual(
+            claimed,
+        );
+        expect(db.user.updateMany.mock.calls[0][0].data).toMatchObject({
+            password: null,
+            sessionVersion: { increment: 1 },
+        });
+    });
+
+    it("leaves a verified account as it is", async () => {
+        await config.adapter?.getUserByEmail?.("ada@x.co");
+        expect(db.$transaction).not.toHaveBeenCalled();
+    });
+
+    it("stores a new address as verified", async () => {
+        const user = { id: "x", email: "new@x.co", emailVerified: null };
+        expect(await config.adapter?.createUser?.(user)).toMatchObject({
+            emailVerified: expect.any(Date),
+        });
+    });
+
+    describe("links only to the account this request found", () => {
+        const link = (userId: string) =>
+            config.adapter?.linkAccount?.({
+                ...account,
+                type: "oidc",
+                userId,
+            });
+
+        it("by its address, after a claim", async () => {
+            jest.mocked(findUserByEmail)
+                .mockResolvedValueOnce({
+                    ...verified,
+                    emailVerified: null,
+                    sessionVersion: 0,
+                } as FoundUser)
+                .mockResolvedValue({
+                    ...verified,
+                    sessionVersion: 1,
+                } as FoundUser);
+            db.user.updateMany.mockResolvedValue({ count: 1 });
+            db.$queryRaw.mockResolvedValue([{ sessionVersion: 1 }]);
+            await withForcedCheck(async () => {
+                await config.adapter?.getUserByEmail?.("ada@x.co");
+                await link("u1");
+            });
+            expect(db.account.create).toHaveBeenCalledTimes(1);
+        });
+
+        it("by creating it", async () => {
+            db.$queryRaw.mockResolvedValue([{ sessionVersion: 0 }]);
+            await withForcedCheck(async () => {
+                await config.adapter?.createUser?.({
+                    id: "new",
+                    email: "new@x.co",
+                    emailVerified: null,
+                });
+                await link("new");
+            });
+            expect(db.account.create).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    it("signs nobody in through a link removed meanwhile", async () => {
+        const find = () => config.adapter?.getUserByAccount?.(account);
+        db.account.findUnique.mockResolvedValueOnce({ userId: "u1" });
+        expect(await find()).toEqual({ id: "u1" });
+        db.account.findUnique.mockResolvedValueOnce(null);
+        expect(await find()).toBeNull();
+    });
+
+    it("names a claimed account after its owner, and no other", async () => {
+        type Linked = Parameters<
+            NonNullable<NonNullable<NextAuthConfig["events"]>["linkAccount"]>
+        >[0];
+        const link = (name: string | null) =>
+            config.events?.linkAccount?.({
+                user: { id: "u1", name },
+                account,
+                profile: { name: "Ada" },
+            } as Linked);
+        await link("Kept");
+        expect(db.user.updateMany).not.toHaveBeenCalled();
+        await link(null);
+        expect(db.user.updateMany.mock.calls[0][0].data.name).toBe("Ada");
+    });
 });
