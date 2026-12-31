@@ -41,6 +41,7 @@ it("says that the password is wrong", async () => {
     await expect(verify()).resolves.toEqual({
         success: false,
         error: "That is not the password of this account.",
+        field: "password",
     });
 });
 

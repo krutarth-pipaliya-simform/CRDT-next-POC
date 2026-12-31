@@ -19,7 +19,7 @@ import { normalizeEmail } from "@/schemas/auth";
  * already.
  *
  * Call it only for an account just read as unverified, with the session version
- * from that read. A password reset or an opened verification link verifies the
+ * from that read. A password reset or a used verification link verifies the
  * address and raises the version, so if either came first this does nothing.
  * After a reset the password is the inbox owner's; after a verification link it
  * belongs to someone who has both the inbox and the password.

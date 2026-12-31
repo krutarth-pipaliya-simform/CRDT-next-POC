@@ -66,7 +66,9 @@ export function VerifyEmailCard({
                     />
                 </div>
 
-                <p className="m-0 max-w-[25rem] text-paddock-subtle">{body}</p>
+                <p className="m-0 max-w-[25rem] break-words text-paddock-subtle">
+                    {body}
+                </p>
 
                 {children}
             </NotchedCard>

@@ -18,11 +18,20 @@ import { settleAction } from "@/features/pwa/lib/action-failure";
 
 export interface VerifyEmailFormProps {
     token: string;
+    /** The address being verified. */
+    email: string;
     /** The login page, with where the person was going. */
     loginHref: string;
 }
 
-export function VerifyEmailForm({ token, loginHref }: VerifyEmailFormProps) {
+/** The form with the focus is gone; the result takes it and is read out. */
+const takeFocus = (element: HTMLElement | null) => element?.focus();
+
+export function VerifyEmailForm({
+    token,
+    email,
+    loginHref,
+}: VerifyEmailFormProps) {
     const [state, formAction, isPending] = useActionState(
         (previous: VerifyEmailResult | null, formData: FormData) =>
             settleAction(verifyEmailAction(previous, formData), {
@@ -35,19 +44,31 @@ export function VerifyEmailForm({ token, loginHref }: VerifyEmailFormProps) {
 
     if (state?.success) {
         return (
-            <EmailVerifiedCard
-                body="Your email address is verified. You can log in now."
-                loginHref={loginHref}
-            />
+            <div
+                ref={takeFocus}
+                tabIndex={-1}
+                role="status"
+                className="flex w-full justify-center outline-none"
+            >
+                <EmailVerifiedCard
+                    body="Your email address is verified. You can log in now."
+                    loginHref={loginHref}
+                />
+            </div>
         );
     }
+
+    // Gone while it runs, so a repeat is announced again.
+    const error = isPending ? undefined : state?.error;
+    const onPassword =
+        state !== null && "field" in state && state.field === "password";
 
     return (
         <VerifyEmailCard
             tag="One more step"
             serif="Verify your"
             heavy="email"
-            body="Enter the password you chose when you signed up."
+            body={`Enter the password you chose when you signed up as ${email}.`}
             Icon={KeyRound}
         >
             <form
@@ -55,6 +76,14 @@ export function VerifyEmailForm({ token, loginHref }: VerifyEmailFormProps) {
                 className="mt-2 flex w-full max-w-[25rem] flex-col gap-4 text-left"
             >
                 <input type="hidden" name="token" value={token} />
+                {/* Tells a password manager which account this is. */}
+                <input
+                    type="text"
+                    autoComplete="username"
+                    value={email}
+                    readOnly
+                    hidden
+                />
                 <PaddockInput
                     id="password"
                     name="password"
@@ -63,11 +92,11 @@ export function VerifyEmailForm({ token, loginHref }: VerifyEmailFormProps) {
                     placeholder="••••••••"
                     autoComplete="current-password"
                     required
+                    error={onPassword ? error : undefined}
                 />
 
-                {/* Gone while it runs, so a repeat is announced again. */}
-                {state?.success === false && !isPending && (
-                    <AuthNotice tone="danger">{state.error}</AuthNotice>
+                {error && !onPassword && (
+                    <AuthNotice tone="danger">{error}</AuthNotice>
                 )}
 
                 <AuthSubmitButton pendingText="Verifying…" className="w-full">

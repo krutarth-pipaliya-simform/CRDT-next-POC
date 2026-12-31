@@ -10,7 +10,7 @@ import InvitePage from "@/app/invite/[token]/page";
 import LandingPage from "@/app/page";
 import { ThemeProvider } from "@/components/theme/theme-provider";
 import { getPasswordResetTokenStatus } from "@/features/auth/lib/password-reset-tokens";
-import { getVerificationLinkStatus } from "@/features/auth/lib/tokens";
+import { getVerificationLink } from "@/features/auth/lib/tokens";
 import { hasInvitedAccess } from "@/features/workspace/lib/invited-access";
 import { getInvitationByToken } from "@/features/workspace/queries/get-invitation";
 import { signInAs, signOutSession } from "@/test/mock-auth";
@@ -24,7 +24,7 @@ jest.mock("next/navigation", () => ({
     },
 }));
 jest.mock("@/features/auth/lib/tokens", () => ({
-    getVerificationLinkStatus: jest.fn(),
+    getVerificationLink: jest.fn(),
 }));
 jest.mock("@/features/auth/components/verify-email-form", () => ({
     VerifyEmailForm: (props: { token: string; loginHref: string }) => (
@@ -149,7 +149,10 @@ describe("the email verification page", () => {
     const loginHref = `/login?callbackUrl=${encodeURIComponent("/invite/abc")}`;
 
     it("asks for the password, and keeps where the person was going", async () => {
-        jest.mocked(getVerificationLinkStatus).mockResolvedValue("valid");
+        jest.mocked(getVerificationLink).mockResolvedValue({
+            status: "valid",
+            email: "a@b.co",
+        });
         await open({ token, callbackUrl: "/invite/abc" });
         expect(
             screen.getByText(`Form ${token} ${loginHref}`),
@@ -157,7 +160,9 @@ describe("the email verification page", () => {
     });
 
     it("says that the address is verified already", async () => {
-        jest.mocked(getVerificationLinkStatus).mockResolvedValue("verified");
+        jest.mocked(getVerificationLink).mockResolvedValue({
+            status: "verified",
+        });
         await open({ token, callbackUrl: "/invite/abc" });
         expect(heading()).toMatch(/verified/);
         expect(link("Proceed to log in")).toBe(loginHref);
@@ -173,16 +178,24 @@ describe("the email verification page", () => {
             "/forgot-password",
         ],
     ] as const)("explains a link that is %s", async (status, why, cta, to) => {
-        jest.mocked(getVerificationLinkStatus).mockResolvedValue(status);
+        jest.mocked(getVerificationLink).mockResolvedValue({ status });
         await open({ token });
         expect(heading()).toMatch(/failed/);
         expect(screen.getByText(why)).toBeInTheDocument();
         expect(link(cta)).toBe(to);
     });
 
+    it("offers a password reset too when the link expired", async () => {
+        jest.mocked(getVerificationLink).mockResolvedValue({
+            status: "expired",
+        });
+        await open({ token });
+        expect(link("Choose a new password")).toBe("/forgot-password");
+    });
+
     it("looks nothing up for a malformed link", async () => {
         await open({ token: "../nope" });
-        expect(getVerificationLinkStatus).not.toHaveBeenCalled();
+        expect(getVerificationLink).not.toHaveBeenCalled();
         expect(heading()).toMatch(/failed/);
     });
 
@@ -190,7 +203,7 @@ describe("the email verification page", () => {
         "looks nothing up without one token (%j)",
         async (params) => {
             await open(params as Record<string, string[]>);
-            expect(getVerificationLinkStatus).not.toHaveBeenCalled();
+            expect(getVerificationLink).not.toHaveBeenCalled();
             expect(heading()).toMatch(/No link/);
         },
     );

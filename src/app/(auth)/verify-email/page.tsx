@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Link2, X } from "lucide-react";
 
 import { PaddockLinkButton } from "@/components/paddock/paddock-button";
+import { AUTH_TEXT_LINK } from "@/features/auth/components/auth-styles";
 import { EmailVerifiedCard } from "@/features/auth/components/email-verified-card";
 import { PublicScreen } from "@/features/auth/components/public-screen";
 import { VerifyEmailCard } from "@/features/auth/components/verify-email-card";
 import { VerifyEmailForm } from "@/features/auth/components/verify-email-form";
-import { getVerificationLinkStatus } from "@/features/auth/lib/tokens";
+import { getVerificationLink } from "@/features/auth/lib/tokens";
 import { VERIFICATION_PROBLEMS } from "@/features/auth/lib/verification-problem";
 import { withReturnPath } from "@/lib/return-path";
 import { verifyEmailSchema } from "@/schemas/auth";
@@ -56,13 +58,20 @@ async function cardFor(
     }
 
     const wellFormed = verifyEmailSchema.shape.token.safeParse(token).success;
-    const status = wellFormed
-        ? await getVerificationLinkStatus(token)
-        : "invalid";
+    const link = wellFormed
+        ? await getVerificationLink(token)
+        : ({ status: "invalid" } as const);
 
-    if (status === "valid") {
-        return <VerifyEmailForm token={token} loginHref={loginHref} />;
+    if (link.status === "valid") {
+        return (
+            <VerifyEmailForm
+                token={token}
+                email={link.email}
+                loginHref={loginHref}
+            />
+        );
     }
+    const { status } = link;
     if (status === "verified") {
         return (
             <EmailVerifiedCard
@@ -88,6 +97,13 @@ async function cardFor(
             >
                 {passwordless ? "Choose a password" : "Back to log in"}
             </PaddockLinkButton>
+            {/* Logging in needs the password, which the owner of an address
+                that someone else registered does not have. */}
+            {status === "expired" ? (
+                <Link href="/forgot-password" className={AUTH_TEXT_LINK}>
+                    Choose a new password
+                </Link>
+            ) : null}
         </VerifyEmailCard>
     );
 }

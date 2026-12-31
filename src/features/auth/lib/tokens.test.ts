@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 
 import {
     generateVerificationToken,
-    getVerificationLinkStatus,
+    getVerificationLink,
     verifyToken,
 } from "@/features/auth/lib/tokens";
 import { db, resetDb } from "@/test/mock-db";
@@ -80,6 +80,7 @@ describe.each([
     ["a link whose user is gone", unused(), null, "invalid"],
     ["an expired link", unused(-1000), account(), "expired"],
     ["no password", unused(), account({ password: null }), "passwordless"],
+    ["neither", unused(-1000), account({ password: null }), "passwordless"],
     ["a used link, gone user", used(), null, "invalid"],
     ["a used link, new account", used(), account(), "invalid"],
     ["a used link", used(), account(verified), "verified"],
@@ -89,7 +90,7 @@ describe.each([
     beforeEach(() => arrange(link, user));
 
     it(`is ${status}, and writes nothing`, async () => {
-        await expect(getVerificationLinkStatus("t")).resolves.toBe(status);
+        await expect(getVerificationLink("t")).resolves.toEqual({ status });
         await expect(verifyToken("t", PASSWORD)).resolves.toEqual(
             status === "verified"
                 ? { success: true }
@@ -103,7 +104,10 @@ describe("with a link that works", () => {
     beforeEach(() => arrange(unused(), account()));
 
     it("changes nothing when it is only opened", async () => {
-        await expect(getVerificationLinkStatus("t")).resolves.toBe("valid");
+        await expect(getVerificationLink("t")).resolves.toEqual({
+            status: "valid",
+            email: "a@b.co",
+        });
         expectNoWrites();
     });
 
@@ -165,6 +169,9 @@ describe("with a link that works", () => {
                 result,
             );
             expect(db.account.deleteMany).not.toHaveBeenCalled();
+            // Rolled back, so that the link is not used up.
+            const [transaction] = db.$transaction.mock.results;
+            await expect(transaction?.value).rejects.toThrow();
         },
     );
 

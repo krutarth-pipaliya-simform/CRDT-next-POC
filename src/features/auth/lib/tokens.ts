@@ -61,21 +61,29 @@ async function readLink(token: string): Promise<VerificationLink> {
     );
     if (user?.emailVerified) return { status: "verified" };
     if (!user || used) return { status: "invalid" };
-    if (record.expires < new Date()) return { status: "expired" };
 
     const secret = await db.user.findUnique({
         where: { id: user.id },
         select: { password: true },
     });
     if (!secret?.password) return { status: "passwordless" };
+    if (record.expires < new Date()) return { status: "expired" };
     return { status: "valid", identifier, user, passwordHash: secret.password };
 }
 
+/** `email` is the account's address, which whoever has the link knows. */
+export type VerificationLinkView =
+    | { status: "valid"; email: string }
+    | { status: Exclude<VerificationLinkStatus, "valid"> };
+
 /** For the page behind the link. Only reads: mail scanners open links too. */
-export async function getVerificationLinkStatus(
+export async function getVerificationLink(
     token: string,
-): Promise<VerificationLinkStatus> {
-    return (await readLink(token)).status;
+): Promise<VerificationLinkView> {
+    const link = await readLink(token);
+    return link.status === "valid"
+        ? { status: "valid", email: link.user.email ?? "" }
+        : link;
 }
 
 export type VerifyTokenResult =

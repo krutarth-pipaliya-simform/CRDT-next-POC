@@ -6,7 +6,9 @@ import { reportError } from "@/lib/report-error";
 import { verifyEmailSchema } from "@/schemas/auth";
 
 export type VerifyEmailResult =
-    { success: true } | { success: false; error: string };
+    | { success: true }
+    /** `field` is set when the error is about that input. */
+    | { success: false; error: string; field?: "password" };
 
 export async function verifyEmailAction(
     state: unknown,
@@ -27,9 +29,12 @@ export async function verifyEmailAction(
             parsed.data.token,
             parsed.data.password,
         );
-        return result.success
-            ? result
-            : { success: false, error: VERIFICATION_PROBLEMS[result.reason] };
+        if (result.success) return result;
+        return {
+            success: false,
+            error: VERIFICATION_PROBLEMS[result.reason],
+            field: result.reason === "wrong-password" ? "password" : undefined,
+        };
     } catch (error) {
         reportError("Verify email error:", error);
         return {
