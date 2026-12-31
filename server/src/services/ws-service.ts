@@ -28,7 +28,7 @@ function readUpgradeRequest(
     req: IncomingMessage,
 ): { room: string; token: string | null } | null {
     try {
-        const url = new URL(req.url || "/", "http://collab.local");
+        const url = new URL(req.url || "/", "https://collab.local");
         const room =
             url.searchParams.get("room") ||
             decodeURIComponent(url.pathname.slice(1)) ||

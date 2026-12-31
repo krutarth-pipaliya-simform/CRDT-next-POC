@@ -16,7 +16,17 @@ export function createApp(): Application {
     // Security Headers
     app.use(
         helmet({
-            contentSecurityPolicy: false,
+            // Only JSON and plain text are served, so a browser that opens a
+            // response needs to load, frame or submit nothing.
+            contentSecurityPolicy: {
+                useDefaults: false,
+                directives: {
+                    defaultSrc: ["'none'"],
+                    baseUri: ["'none'"],
+                    formAction: ["'none'"],
+                    frameAncestors: ["'none'"],
+                },
+            },
             crossOriginEmbedderPolicy: false,
         }),
     );

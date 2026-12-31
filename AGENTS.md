@@ -315,6 +315,7 @@ All TypeScript/React source files MUST strictly follow these ordering and naming
 
 - **Standalone `server/` Directory**: The Node.js Express collaboration server lives in `server/` with its own `package.json` and `tsconfig.json`.
 - **Root `tsconfig.json` Exclusion**: The root `tsconfig.json` MUST exclude `"server"` so Next.js / Vercel builds do not attempt to typecheck Express/Helmet/CORS dependencies from the root Next.js build environment.
+- **The Collab Server Sends No HTML.** Its Content-Security-Policy (`server/src/app.ts`) is `default-src 'none'`; a page added there would need its own policy.
 
 ---
 
