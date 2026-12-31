@@ -11,17 +11,36 @@ jest.mock("@sentry/nextjs/tunnel", () => ({
 const DSN = "https://key@o1.ingest.sentry.io/1";
 const TOKEN = "a".repeat(64);
 
+/**
+ * Like the request Next.js hands over in production, which is a Proxy. Node 24
+ * keeps a request's state in private fields, which a Proxy does not have; Node
+ * 22 reads it through symbols, so refusing those fails the same way on both.
+ */
+function wrapped(request: Request): Request {
+    return new Proxy(request, {
+        get(target, key) {
+            if (typeof key === "symbol") {
+                throw new TypeError("Cannot read private member #state");
+            }
+            const value = Reflect.get(target, key, target);
+            return typeof value === "function" ? value.bind(target) : value;
+        },
+    });
+}
+
 async function post(headers: Record<string, string>) {
     let route!: typeof import("./route");
     await jest.isolateModulesAsync(async () => {
         route = await import("./route");
     });
     await route.POST(
-        new Request("http://app.test/monitoring", {
-            method: "POST",
-            body: "envelope",
-            headers,
-        }),
+        wrapped(
+            new Request("http://app.test/monitoring", {
+                method: "POST",
+                body: "envelope",
+                headers,
+            }),
+        ),
     );
     return forward.mock.calls[0][0];
 }
