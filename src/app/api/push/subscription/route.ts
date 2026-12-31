@@ -36,12 +36,13 @@ export async function POST(request: Request): Promise<Response> {
     if (!validated.success) return new Response(null, { status: 400 });
 
     const { oldEndpoint, subscription } = validated.data;
-    const rotated = await rotatePushSubscription(
-        session.user.id,
+    const result = await rotatePushSubscription(
+        session,
         oldEndpoint,
         subscription,
     );
-    return new Response(null, { status: rotated ? 204 : 404 });
+    if (result === "session_ended") return signedOut();
+    return new Response(null, { status: result === "saved" ? 204 : 404 });
 }
 
 export async function DELETE(request: Request): Promise<Response> {

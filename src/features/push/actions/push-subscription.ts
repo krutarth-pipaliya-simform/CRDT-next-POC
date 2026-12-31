@@ -17,6 +17,8 @@ export type PushActionResult =
 export type CheckPushResult =
     { success: true; data: { owned: boolean } } | { success: false };
 
+const SESSION_ENDED = "Your session has ended. Log in again.";
+
 /** Turns system notifications on for the browser that owns the subscription. */
 export async function subscribeToPushAction(
     input: unknown,
@@ -25,7 +27,7 @@ export async function subscribeToPushAction(
     if (!session?.user?.id) {
         return {
             success: false,
-            error: "Your session has ended. Log in again.",
+            error: SESSION_ENDED,
         };
     }
     if (!getVapidDetails()) {
@@ -44,16 +46,15 @@ export async function subscribeToPushAction(
     }
 
     try {
-        const saved = await savePushSubscription(
-            session.user.id,
-            validated.data,
-        );
-        return saved
-            ? { success: true }
-            : {
-                  success: false,
-                  error: "This browser is registered to another account. Try again.",
-              };
+        const result = await savePushSubscription(session, validated.data);
+        if (result === "saved") return { success: true };
+        return {
+            success: false,
+            error:
+                result === "session_ended"
+                    ? SESSION_ENDED
+                    : "This browser is registered to another account. Try again.",
+        };
     } catch (error) {
         reportError("[push] subscribe failed", error);
         return {
@@ -70,7 +71,7 @@ export async function unsubscribeFromPushAction(
     if (!session?.user?.id) {
         return {
             success: false,
-            error: "Your session has ended. Log in again.",
+            error: SESSION_ENDED,
         };
     }
 

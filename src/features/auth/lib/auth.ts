@@ -205,6 +205,7 @@ export const {
                 if (userId) {
                     session.user.id = userId;
                     session.sessionId = sessionIdOf(token, userId);
+                    session.sessionVersion = token.sessionVersion ?? 0;
                     session.checkedAt = token.userCheckedAt;
                 }
             }

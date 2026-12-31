@@ -7,6 +7,8 @@ declare module "next-auth" {
          * saved pages to it, so they never outlive the sign-in (FR-22).
          */
         sessionId?: string;
+        /** `User.sessionVersion` at sign-in; see `lockUserAtVersion`. */
+        sessionVersion?: number;
         /** When it was last checked against its user (ms epoch). */
         checkedAt?: number;
         user: {
