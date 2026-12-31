@@ -65,6 +65,9 @@ const INVITE_PATH = new RegExp(
 );
 const PUSH_ENDPOINT =
     /(https:\/\/(?:fcm\.googleapis\.com|[\w.-]+\.(?:push\.services\.mozilla\.com|push\.apple\.com|notify\.windows\.com))\/)[^\s"'<>]+/gi;
+// The private file store: which one it is, and the name of the file in it.
+const BLOB_ADDRESS =
+    /\b[\w-]{1,64}(\.private\.blob\.vercel-storage\.com)(?:\/[^\s"'<>]*)?/gi;
 // Also in a fragment (`#access_token=`), and without its `?`, as in the
 // `url.query` attribute.
 const SECRET_QUERY = new RegExp(
@@ -121,6 +124,7 @@ function scrubString(text: string, depth: number): string {
     const scrubbed = (scrubJson(text, depth) ?? scrubFields(text))
         .replace(INVITE_PATH, "$1[token]")
         .replace(PUSH_ENDPOINT, "$1[endpoint]")
+        .replace(BLOB_ADDRESS, "[store]$1")
         .replace(SECRET_QUERY, (match, start: string, code: string, value) =>
             code && URL_ERROR_CODE.test(value) ? match : start + FILTERED,
         )
