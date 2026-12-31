@@ -77,7 +77,7 @@ export function useChatReadReceipts({
         ReadonlyMap<string, ChatReadReceipt>
     >(() =>
         initialReceipts.reduce<ReadonlyMap<string, ChatReadReceipt>>(
-            mergeReceipt,
+            (merged, receipt) => mergeReceipt(merged, receipt),
             new Map(),
         ),
     );
@@ -109,7 +109,12 @@ export function useChatReadReceipts({
             });
             if (incoming.length === 0) return;
 
-            setReceipts((previous) => incoming.reduce(mergeReceipt, previous));
+            setReceipts((previous) =>
+                incoming.reduce(
+                    (merged, receipt) => mergeReceipt(merged, receipt),
+                    previous,
+                ),
+            );
         };
 
         syncFromDoc();
