@@ -88,7 +88,8 @@ export async function startBlobStandIn(port = 0) {
         const after = url.searchParams.get("cursor") ?? "";
         const found = [...files.keys()]
             .filter((name) => name.startsWith(prefix) && name > after)
-            .sort();
+            // The same order as `name > after`, which localeCompare is not.
+            .sort((a, b) => (a < b ? -1 : 1));
         const page = found.slice(0, PAGE_SIZE);
         json(200, {
             blobs: page.map(describe),
