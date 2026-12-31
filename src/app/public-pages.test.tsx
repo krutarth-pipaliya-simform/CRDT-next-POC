@@ -10,7 +10,7 @@ import InvitePage from "@/app/invite/[token]/page";
 import LandingPage from "@/app/page";
 import { ThemeProvider } from "@/components/theme/theme-provider";
 import { getPasswordResetTokenStatus } from "@/features/auth/lib/password-reset-tokens";
-import { verifyToken } from "@/features/auth/lib/tokens";
+import { getVerificationLinkStatus } from "@/features/auth/lib/tokens";
 import { hasInvitedAccess } from "@/features/workspace/lib/invited-access";
 import { getInvitationByToken } from "@/features/workspace/queries/get-invitation";
 import { signInAs, signOutSession } from "@/test/mock-auth";
@@ -23,7 +23,14 @@ jest.mock("next/navigation", () => ({
         throw new Error(`REDIRECT:${url}`);
     },
 }));
-jest.mock("@/features/auth/lib/tokens", () => ({ verifyToken: jest.fn() }));
+jest.mock("@/features/auth/lib/tokens", () => ({
+    getVerificationLinkStatus: jest.fn(),
+}));
+jest.mock("@/features/auth/components/verify-email-form", () => ({
+    VerifyEmailForm: (props: { token: string; loginHref: string }) => (
+        <p>{`Form ${props.token} ${props.loginHref}`}</p>
+    ),
+}));
 jest.mock("@/features/auth/lib/password-reset-tokens", () => ({
     getPasswordResetTokenStatus: jest.fn(),
 }));
@@ -136,31 +143,54 @@ describe("the invitation page", () => {
 });
 
 describe("the email verification page", () => {
+    const token = "a".repeat(64);
     const open = (params: Record<string, string | string[]>) =>
         show(VerifyEmailPage({ searchParams: Promise.resolve(params) }));
+    const loginHref = `/login?callbackUrl=${encodeURIComponent("/invite/abc")}`;
 
-    it("confirms, and keeps where the person was going", async () => {
-        jest.mocked(verifyToken).mockResolvedValue({ success: "All set." });
-        await open({ token: "tok", callbackUrl: "/invite/abc" });
-        expect(verifyToken).toHaveBeenCalledWith("tok");
-        expect(heading()).toMatch(/verified/);
-        expect(link("Proceed to log in")).toBe(
-            `/login?callbackUrl=${encodeURIComponent("/invite/abc")}`,
-        );
+    it("asks for the password, and keeps where the person was going", async () => {
+        jest.mocked(getVerificationLinkStatus).mockResolvedValue("valid");
+        await open({ token, callbackUrl: "/invite/abc" });
+        expect(
+            screen.getByText(`Form ${token} ${loginHref}`),
+        ).toBeInTheDocument();
     });
 
-    it("says why a link did not work", async () => {
-        jest.mocked(verifyToken).mockResolvedValue({ error: "Token expired" });
-        await open({ token: "tok" });
+    it("says that the address is verified already", async () => {
+        jest.mocked(getVerificationLinkStatus).mockResolvedValue("verified");
+        await open({ token, callbackUrl: "/invite/abc" });
+        expect(heading()).toMatch(/verified/);
+        expect(link("Proceed to log in")).toBe(loginHref);
+    });
+
+    it.each([
+        ["expired", /expired/, "Back to log in", "/login"],
+        ["invalid", /invalid/, "Back to log in", "/login"],
+        [
+            "passwordless",
+            /no password/,
+            "Choose a password",
+            "/forgot-password",
+        ],
+    ] as const)("explains a link that is %s", async (status, why, cta, to) => {
+        jest.mocked(getVerificationLinkStatus).mockResolvedValue(status);
+        await open({ token });
         expect(heading()).toMatch(/failed/);
-        expect(screen.getByText("Token expired")).toBeInTheDocument();
+        expect(screen.getByText(why)).toBeInTheDocument();
+        expect(link(cta)).toBe(to);
+    });
+
+    it("looks nothing up for a malformed link", async () => {
+        await open({ token: "../nope" });
+        expect(getVerificationLinkStatus).not.toHaveBeenCalled();
+        expect(heading()).toMatch(/failed/);
     });
 
     it.each([{}, { token: ["a", "b"] }])(
         "looks nothing up without one token (%j)",
         async (params) => {
             await open(params as Record<string, string[]>);
-            expect(verifyToken).not.toHaveBeenCalled();
+            expect(getVerificationLinkStatus).not.toHaveBeenCalled();
             expect(heading()).toMatch(/No link/);
         },
     );

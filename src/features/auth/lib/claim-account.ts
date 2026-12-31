@@ -22,7 +22,7 @@ import { normalizeEmail } from "@/schemas/auth";
  * from that read. A password reset or an opened verification link verifies the
  * address and raises the version, so if either came first this does nothing.
  * After a reset the password is the inbox owner's; after a verification link it
- * is still the one the account was registered with, which may be a stranger's.
+ * belongs to someone who has both the inbox and the password.
  * A password changed by an open session in the meantime does not stop this.
  * Links go first, the order in which redeeming one takes its locks, so the two
  * cannot deadlock.

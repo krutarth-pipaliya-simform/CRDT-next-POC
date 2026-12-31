@@ -71,7 +71,7 @@ export async function sendVerificationEmail(
         html: `
             <div style="font-family: sans-serif; padding: 20px;">
                 <h2>Welcome to Converge!</h2>
-                <p>Please verify your email address by clicking the button below:</p>
+                <p>Please verify your email address with the button below. You will be asked for the password you chose:</p>
                 <div style="margin: 20px 0;">
                     <a href="${verifyUrl}" style="background-color: #000; color: #fff; padding: 12px 24px; text-decoration: none; border-radius: 6px; display: inline-block;">
                         Verify Email Address
@@ -79,7 +79,7 @@ export async function sendVerificationEmail(
                 </div>
                 <p>Or copy and paste this link into your browser:</p>
                 <p><a href="${verifyUrl}">${verifyUrl}</a></p>
-                <p style="color: #666; font-size: 14px;">This link will expire in 24 hours.</p>
+                <p style="color: #666; font-size: 14px;">This link will expire in 24 hours. If you did not sign up, ignore this email: nobody can log in to the account.</p>
             </div>
         `,
     });
