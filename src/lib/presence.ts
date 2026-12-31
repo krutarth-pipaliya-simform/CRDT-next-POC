@@ -50,8 +50,9 @@ export function getPresenceSlot(
 ): number {
     let hash = 0;
     for (let i = 0; i < userId.length; i++) {
-        hash = (hash << 5) - hash + userId.charCodeAt(i);
-        hash |= 0;
+        // `Math.imul(x, 1)` wraps to a signed 32-bit integer. `Math.trunc`
+        // does not, and would change people's colours.
+        hash = Math.imul((hash << 5) - hash + userId.charCodeAt(i), 1);
     }
     return Math.abs(hash) % slotCount;
 }

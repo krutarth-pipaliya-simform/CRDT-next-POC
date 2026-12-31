@@ -1,3 +1,5 @@
+import { stripTrailingSlashes } from "@/lib/strip-trailing-slashes";
+
 /**
  * Pure (no env, no `server-only`) so the unconfigured states can be unit
  * tested. `cms-config.ts` feeds it the real environment.
@@ -24,6 +26,6 @@ export function resolveCmsContext(
     }
     return {
         success: true,
-        data: { baseUrl: apiUrl.replace(/\/+$/, ""), token },
+        data: { baseUrl: stripTrailingSlashes(apiUrl), token },
     };
 }

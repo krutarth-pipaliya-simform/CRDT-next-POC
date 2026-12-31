@@ -1,11 +1,6 @@
 "use client";
 
-import {
-    useOptimistic,
-    useRef,
-    useTransition,
-    type KeyboardEvent,
-} from "react";
+import { useOptimistic, useRef, useTransition } from "react";
 import { LogOut, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -17,7 +12,7 @@ import { updateUserStatusAction } from "@/features/presence/actions/update-user-
 import { StatusBadge } from "@/features/presence/components/status-badge";
 import { profileHref } from "@/features/profile/lib/profile-href";
 import { InstallAppItem } from "@/features/pwa/components/install-app-item";
-import { useOutsideClick } from "@/hooks/use-outside-click";
+import { useDismissiblePanel } from "@/hooks/use-dismissible-panel";
 import { cn } from "@/lib/cn";
 import { reportCallFailure } from "@/lib/report-error";
 import {
@@ -52,6 +47,7 @@ export function AccountMenu({ user, status, sessionId }: AccountMenuProps) {
     const { open, toggle, close } = useShellPanel("account");
     const pathname = usePathname();
     const containerRef = useRef<HTMLDivElement>(null);
+    const triggerRef = useRef<HTMLButtonElement>(null);
     // The status being saved, shown until the re-rendered header brings it
     // (the action revalidates the layout within the same transition)
     const [shownStatus, setShownStatus] = useOptimistic(status);
@@ -71,22 +67,12 @@ export function AccountMenu({ user, status, sessionId }: AccountMenuProps) {
         });
     }
 
-    useOutsideClick(containerRef, close, open);
-
-    function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-        if (event.key === "Escape" && open) {
-            event.stopPropagation();
-            close();
-        }
-    }
+    useDismissiblePanel(containerRef, triggerRef, close, open);
 
     return (
-        <div
-            ref={containerRef}
-            onKeyDown={handleKeyDown}
-            className="relative shrink-0"
-        >
+        <div ref={containerRef} className="relative shrink-0">
             <button
+                ref={triggerRef}
                 type="button"
                 onClick={toggle}
                 aria-expanded={open}

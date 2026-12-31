@@ -78,6 +78,7 @@ describe("exportFileName", () => {
         expect(exportFileName("  Tasks / Done! ", "png")).toBe(
             "tasks-done.png",
         );
+        expect(exportFileName("--- Q1 -- plan ---", "csv")).toBe("q1-plan.csv");
     });
 
     it("falls back to 'chart' when nothing usable remains", () => {

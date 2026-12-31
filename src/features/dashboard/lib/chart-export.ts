@@ -32,7 +32,8 @@ export function exportFileName(title: string, extension: "csv" | "png") {
     const slug = title
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-+|-+$/g, "");
+        // Runs are already one dash, so there is at most one at each end.
+        .replace(/^-|-$/g, "");
     return `${slug || "chart"}.${extension}`;
 }
 

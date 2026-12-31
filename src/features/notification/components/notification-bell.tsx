@@ -1,12 +1,6 @@
 "use client";
 
-import {
-    useCallback,
-    useEffect,
-    useMemo,
-    useRef,
-    type KeyboardEvent,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { Bell } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -14,7 +8,7 @@ import { toast } from "sonner";
 
 import { Tag } from "@/components/paddock/tag";
 import { reconcilePushSubscription } from "@/features/push/lib/push-client";
-import { useOutsideClick } from "@/hooks/use-outside-click";
+import { useDismissiblePanel } from "@/hooks/use-dismissible-panel";
 import { cn } from "@/lib/cn";
 import { useShellPanel } from "@/stores/shell-ui-store";
 
@@ -55,13 +49,14 @@ export interface NotificationBellProps {
 export function NotificationBell({ muted = false }: NotificationBellProps) {
     const { open: isOpen, toggle, close } = useShellPanel("notifications");
     const dropdownRef = useRef<HTMLDivElement>(null);
+    const triggerRef = useRef<HTMLButtonElement>(null);
     const params = useParams();
     // The inbox spans every workspace; inside one, "all activity" means that
     // workspace's, not whichever sent the newest notification.
     const currentWorkspaceId =
         typeof params.workspaceId === "string" ? params.workspaceId : null;
 
-    useOutsideClick(dropdownRef, close, isOpen);
+    useDismissiblePanel(dropdownRef, triggerRef, close, isOpen);
 
     const handleIncoming = useCallback(
         (incoming: NotificationPayload[]) => {
@@ -119,25 +114,15 @@ export function NotificationBell({ muted = false }: NotificationBellProps) {
         [markRead, close],
     );
 
-    function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-        if (event.key === "Escape" && isOpen) {
-            event.stopPropagation();
-            close();
-        }
-    }
-
     const badgeLabel = unreadCount > 9 ? "9+" : String(unreadCount);
     const streamStatus = STREAM_STATUS[status];
 
     return (
         // On a phone the dropdown is placed against the sticky header, not the
         // bell: the bell sits too far left for a full-width panel to hang off.
-        <div
-            className="sm:relative"
-            ref={dropdownRef}
-            onKeyDown={handleKeyDown}
-        >
+        <div className="sm:relative" ref={dropdownRef}>
             <button
+                ref={triggerRef}
                 type="button"
                 onClick={toggle}
                 aria-expanded={isOpen}

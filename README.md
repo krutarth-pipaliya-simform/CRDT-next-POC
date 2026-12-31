@@ -104,6 +104,7 @@ Every page of the product is built in Paddock: off-white paper, olive ink, one a
         - Extracted `UserAvatar` (`src/components/ui/user-avatar.tsx`) with centralized initials generation and image fallback logic.
         - Extracted `EmptyState` (`src/components/ui/empty-state.tsx`) and `PageHeader` (`src/components/layout/page-header.tsx`) unifying all workspace and dashboard sub-pages.
         - Extracted `useOutsideClick` (`src/hooks/use-outside-click.ts`) eliminating duplicated DOM event listeners across navigation dropdowns.
+        - Extracted `useDismissiblePanel` (`src/hooks/use-dismissible-panel.ts`): the workspace switcher, account menu and notification bell close on a press outside or on Escape, and Escape returns focus to the button that opened them.
         - Extracted `SocialAuthButtons` and `DevVerifyQuickLink` (`src/features/auth/components/`) unifying OAuth sign-in and development verification links across login and registration flows.
         - Unified `WorkspaceCard` (`src/features/workspace/components/workspace-card.tsx`) to support both my-workspaces and public discovery cards seamlessly.
         - Extracted `getAppUrl` (`src/lib/url.ts`) for centralized server-side base URL resolution from request headers.

@@ -14,7 +14,11 @@ function openPwaDb(): Promise<IDBDatabase> {
             request.result.createObjectStore(META_STORE, { keyPath: "name" });
         };
         request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
+        request.onerror = () =>
+            reject(
+                request.error ??
+                    new Error("The offline database could not be opened."),
+            );
     });
 }
 
@@ -34,8 +38,13 @@ export async function withPwaStore<T>(
             const transaction = database.transaction(storeName, mode);
             const request = run(transaction.objectStore(storeName));
             transaction.oncomplete = () => resolve(request.result);
-            transaction.onerror = () => reject(transaction.error);
-            transaction.onabort = () => reject(transaction.error);
+            // A failed request aborts the transaction too. Only `abort` is
+            // handled, because `transaction.error` is still null at `error`.
+            transaction.onabort = () =>
+                reject(
+                    transaction.error ??
+                        new Error("The offline transaction was aborted."),
+                );
         });
     } finally {
         database.close();

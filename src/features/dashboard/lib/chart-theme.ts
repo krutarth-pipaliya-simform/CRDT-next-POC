@@ -190,7 +190,7 @@ export function withAlpha(color: string, alpha: number): string {
     if (!hex) {
         return color;
     }
-    const value = parseInt(hex[1], 16);
+    const value = Number.parseInt(hex[1], 16);
     const r = (value >> 16) & 255;
     const g = (value >> 8) & 255;
     const b = value & 255;
