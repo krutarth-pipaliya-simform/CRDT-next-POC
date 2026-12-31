@@ -132,6 +132,9 @@ controllers, middleware and `config/env.ts`) count as 0%.
 - **First deploy with `User.sessionVersion`**: while the old and new app
   versions run together, a password changed on the old one does not end other
   sessions, and someone who logs in there may be asked to log in again.
+- **First deploy with `verify_google_accounts`**: someone who signs up with
+  Google on the old version after the migration ran is not marked as verified.
+  Run the file again after the deploy (see the baseline steps for the command).
 - **Migrations connect through `DIRECT_URL`** when it is set, else
   `DATABASE_URL` (`prisma.config.ts`). Set it when `DATABASE_URL` is a
   transaction pooler such as PgBouncer. Compose only sets `DATABASE_URL`.
@@ -153,6 +156,10 @@ controllers, middleware and `config/env.ts`) count as 0%.
    neither `db push` nor the check in step 1 notices that it is missing. Create
    it by hand too (also safe to repeat):
    `npx prisma db execute --file prisma/migrations/20261223120000_user_email_lower_index/migration.sql`.
+5. `verify_google_accounts` also changes rows only, so run it once by hand
+   (also safe to repeat). Without it, people who signed up with Google are
+   signed out everywhere at their next Google sign-in:
+   `npx prisma db execute --file prisma/migrations/20261231090000_verify_google_accounts/migration.sql`.
 
 Exception: if the differences in step 1 include the missing unique index on
 `WorkspaceMember` (`workspaceId`, `userId`), alone or among others, do not
