@@ -58,6 +58,14 @@ describe("useDismissiblePanel", () => {
         expect(screen.getByLabelText("elsewhere")).toHaveFocus();
     });
 
+    it("ignores an Escape that something inside already handled", async () => {
+        await userEvent.tab();
+        item()?.addEventListener("keydown", (event) => event.preventDefault());
+        await userEvent.keyboard("{Escape}");
+        expect(item()).toBeInTheDocument();
+        expect(item()).toHaveFocus();
+    });
+
     it("closes on a press outside without taking focus from it", async () => {
         await userEvent.click(screen.getByLabelText("elsewhere"));
         expect(item()).toBeNull();

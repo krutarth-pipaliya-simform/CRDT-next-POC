@@ -274,6 +274,21 @@ it("offers no way to add or edit to someone who can only read", () => {
     expect(screen.queryByRole("button", { name: /task/i })).toBeNull();
 });
 
+it("does not call a card unavailable to someone who can only open it", async () => {
+    render(board({ canEdit: false }));
+    const card = screen.getByRole("article", { name: "Task: Alpha" });
+    expect(card).not.toHaveAttribute("aria-disabled", "true");
+    expect(card).toHaveProperty("tabIndex", 0);
+    expect(card).toHaveAccessibleDescription(/enter/i);
+
+    act(() => card.focus());
+    await userEvent.keyboard(" ");
+    expect(card).not.toHaveAttribute("aria-pressed");
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Alpha")).toBeInTheDocument();
+    expect(moveTaskAction).not.toHaveBeenCalled();
+});
+
 it("says so when the person's role changes", () => {
     const { rerender } = render(board());
     expect(toast).not.toHaveBeenCalled();

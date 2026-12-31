@@ -328,6 +328,13 @@ export function EditorToolbar({
         buttonRefs.current[wrapped]?.focus();
     };
 
+    // The focused control goes with the field, so focus returns to the button
+    // that opened it; otherwise it would fall to the page.
+    const cancelLink = () => {
+        setIsLinkPromptOpen(false);
+        moveTo(tools.findIndex((tool) => tool.id === "link"));
+    };
+
     const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
         // Only the tools rove; the link field keeps its own arrow keys.
         const from = buttonRefs.current.findIndex(
@@ -430,7 +437,7 @@ export function EditorToolbar({
                                 e.preventDefault();
                                 setLink();
                             } else if (e.key === "Escape") {
-                                setIsLinkPromptOpen(false);
+                                cancelLink();
                             }
                         }}
                         className="h-11 w-48 rounded-full bg-paddock-night-fg/10 px-4 text-sm text-paddock-night-fg placeholder:text-paddock-night-subtle"
@@ -446,7 +453,7 @@ export function EditorToolbar({
                     <button
                         type="button"
                         aria-label="Cancel link"
-                        onClick={() => setIsLinkPromptOpen(false)}
+                        onClick={cancelLink}
                         className="flex size-11 cursor-pointer items-center justify-center rounded-full text-paddock-night-fg hover:bg-paddock-night-fg/14"
                     >
                         <X className={ICON} aria-hidden="true" />

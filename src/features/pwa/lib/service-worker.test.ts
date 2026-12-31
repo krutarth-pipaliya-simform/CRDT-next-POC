@@ -1031,3 +1031,28 @@ describe("outbox replay", () => {
         expect(outbox(worker)).toEqual([]);
     });
 });
+
+describe("database failures", () => {
+    // The sync event is where a database error leaves the worker.
+    const sync = (worker: Worker) =>
+        worker.fire("sync", { tag: constants.OUTBOX_SYNC_TAG });
+
+    it("reports the error that aborted a transaction", async () => {
+        const worker = startWorker();
+        const error = new DOMException("disk full", "QuotaExceededError");
+        worker.indexedDB.failRequests(error);
+        await expect(sync(worker)).rejects.toBe(error);
+    });
+
+    it("reports an Error when a transaction aborts without one", async () => {
+        const worker = startWorker();
+        worker.indexedDB.failRequests(null);
+        await expect(sync(worker)).rejects.toThrow("was aborted");
+    });
+
+    it("reports an Error when the database cannot open without one", async () => {
+        const worker = startWorker();
+        worker.indexedDB.failOpen(null);
+        await expect(sync(worker)).rejects.toThrow("could not be opened");
+    });
+});

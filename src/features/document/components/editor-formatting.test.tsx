@@ -189,9 +189,15 @@ describe.each([
         "the toolbar",
         "Set link",
         () => <EditorToolbar editor={editor} onOpenImageDialog={() => {}} />,
+        () => button("Link"),
     ],
-    ["the bubble menu", "Set", () => <EditorBubbleMenu editor={editor} />],
-])("links from %s", (_, submit, menu) => {
+    [
+        "the bubble menu",
+        "Set",
+        () => <EditorBubbleMenu editor={editor} />,
+        () => editor.view.dom,
+    ],
+])("links from %s", (_, submit, menu, focusAfterCancel) => {
     const address = () => screen.queryByLabelText("Link address");
     const type = async (url: string) => {
         render(menu());
@@ -267,6 +273,37 @@ describe.each([
         await userEvent.click(button("Link"));
         await userEvent.click(button("Cancel link"));
         expect(href()).toBe("https://old.test/");
+    });
+
+    it.each([
+        ["Escape", () => userEvent.keyboard("{Escape}")],
+        ["the cancel button", () => userEvent.click(button("Cancel link"))],
+    ])("keeps the keyboard's place after %s", async (_way, cancel) => {
+        render(menu());
+        await userEvent.click(button("Link"));
+        expect(address()).toHaveFocus();
+        await cancel();
+        expect(address()).toBeNull();
+        expect(focusAfterCancel()).toHaveFocus();
+        const { from, to } = editor.state.selection;
+        expect([from, to]).toEqual([1, 5]);
+    });
+
+    it("leaves focus where the person put it by pressing elsewhere", async () => {
+        render(
+            <>
+                {menu()}
+                <button type="button">Elsewhere</button>
+            </>,
+        );
+        await userEvent.click(button("Link"));
+        await userEvent.click(screen.getByText("Elsewhere"));
+        expect(screen.getByText("Elsewhere")).toHaveFocus();
+
+        await userEvent.click(screen.getByLabelText("Link address"));
+        act(() => editor.view.focus());
+        expect(address()).toBeNull();
+        expect(editor.view.dom).toHaveFocus();
     });
 });
 
