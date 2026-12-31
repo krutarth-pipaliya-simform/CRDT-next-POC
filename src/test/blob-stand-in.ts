@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage } from "http";
  * A local stand-in for the parts of Vercel Blob the app uses, so the real SDK
  * runs in tests without an account. It speaks the wire format of
  * `@vercel/blob` 3 and refuses what a private store refuses: a wrong token,
- * public access, and overwriting.
+ * public access, and overwriting that was not asked for.
  */
 const STORE_ID = "teststore";
 export const BLOB_STAND_IN_TOKEN = `vercel_blob_rw_${STORE_ID}_secret`;
@@ -23,6 +23,8 @@ export async function startBlobStandIn(port = 0) {
     const files = new Map<string, Buffer>();
     const requests: string[] = [];
     let isDown = false;
+    let losesNextAnswer = false;
+    let rateLimits: (number | null)[] = [];
 
     const describe = (pathname: string) => ({
         url: `https://${BLOB_STAND_IN_HOST}/${pathname}`,
@@ -60,14 +62,24 @@ export async function startBlobStandIn(port = 0) {
             const pathname = url.searchParams.get("pathname") ?? "";
             if (
                 request.headers["x-vercel-blob-access"] !== "private" ||
-                files.has(pathname)
+                (files.has(pathname) &&
+                    request.headers["x-allow-overwrite"] !== "1")
             ) {
                 return refuse(400, "bad_request");
             }
             files.set(pathname, body);
+            if (losesNextAnswer) {
+                losesNextAnswer = false;
+                return response.destroy();
+            }
             return json(200, describe(pathname));
         }
         if (request.method === "POST" && url.pathname === "/api/delete") {
+            const retryAfter = rateLimits.shift() ?? null;
+            if (retryAfter !== null) {
+                response.setHeader("retry-after", String(retryAfter));
+                return refuse(429, "rate_limited");
+            }
             const { urls }: { urls: string[] } = JSON.parse(body.toString());
             for (const pathname of urls) files.delete(pathname);
             return json(200, null);
@@ -103,6 +115,14 @@ export async function startBlobStandIn(port = 0) {
         requests,
         setDown: (down: boolean) => {
             isDown = down;
+        },
+        /** The next file is stored, but the connection drops before the answer. */
+        loseNextAnswer: () => {
+            losesNextAnswer = true;
+        },
+        /** For each coming delete request: seconds to wait, or `null` to obey. */
+        limitDeletes: (...seconds: (number | null)[]) => {
+            rateLimits = seconds;
         },
         close: () => new Promise((resolve) => server.close(resolve)),
     };

@@ -29,6 +29,7 @@ it("passes the token when there is no store id, privately and with a time limit"
     await saveBlob("a.png", new Uint8Array([1]));
     expect(jest.mocked(put).mock.calls[0]?.[2]).toEqual({
         access: "private",
+        allowOverwrite: true,
         token: "vercel_blob_rw_1_x",
         abortSignal: expect.any(AbortSignal),
     });

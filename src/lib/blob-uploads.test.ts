@@ -43,6 +43,7 @@ beforeEach(() => {
     store.files.clear();
     store.requests.length = 0;
     store.setDown(false);
+    store.limitDeletes();
 });
 
 const bytes = new Uint8Array([0, 255, 13, 10, 1]);
@@ -100,6 +101,15 @@ it("deletes every page of a folder and nothing beside it", async () => {
         "chat/w10/1.png",
         "documents/w1/1.png",
     ]);
+});
+
+it("keeps a file that was stored before the connection dropped", async () => {
+    store.loseNextAnswer();
+    await expect(saveUpload(["profiles", "a.png"], bytes)).resolves.toBe(
+        "/api/uploads/profiles/a.png",
+    );
+    expect(store.requests).toHaveLength(2);
+    expect(store.files.get("profiles/a.png")).toEqual(Buffer.from(bytes));
 });
 
 it("fails an upload, and reports failed reads and deletes, when the store refuses", async () => {

@@ -38,7 +38,10 @@ export async function saveBlob(name: string, data: Uint8Array): Promise<void> {
         Buffer.from(data.buffer, data.byteOffset, data.byteLength),
         // "private" is refused by a public store, so a wrong store cannot
         // publish anything.
-        { access: "private", ...requestOptions() },
+        // The SDK sends it again when the answer was lost, and must then not be
+        // refused for its own file. Every name holds a random UUID, so no other
+        // file can be overwritten.
+        { access: "private", allowOverwrite: true, ...requestOptions() },
     );
 }
 
