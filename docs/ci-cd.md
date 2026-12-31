@@ -178,6 +178,10 @@ What to know:
   a stranger could use the allowance up.
 - **Deleted files** can stay in Vercel's cache for up to a minute. Chat files are
   not served in that time, because their message is gone.
+- **Deleting a big workspace**: the store limits how fast files are deleted. The
+  app waits and goes on for up to a minute per folder. What is left is reported
+  as "… of … files under … were not deleted" and must be removed in the store by
+  hand; document images there still open for anyone who has their address.
 - **Moving from a disk**: files are not copied. Upload the contents of
   `storage/uploads` to the store under the same names before switching.
   A file over 4.5 MB cannot be served by Vercel.

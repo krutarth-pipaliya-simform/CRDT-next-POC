@@ -66,7 +66,7 @@ Every page of the product is built in Paddock: off-white paper, olive ink, one a
 
 4. **User Profile & Account Settings**
     - Comprehensive profile page at `/profile` for users to manage personal details and account preferences.
-    - Features Profile Picture Upload (local file storage) supporting JPEG, PNG, and WebP up to 5MB, with image preview before uploading, and removal behind a confirmation dialog. The bytes are checked (`sniffAttachment`), so a renamed file is refused.
+    - Features Profile Picture Upload (stored like every other upload, see Shared Upload Storage below) supporting JPEG, PNG, and WebP up to 5MB, or 4MB on Vercel, with image preview before uploading, and removal behind a confirmation dialog. The bytes are checked (`sniffAttachment`), so a renamed file is refused.
     - Supports modifying the user's Full Name.
     - Secure Change Password functionality with current password validation. Accounts created through Google or GitHub have no password, so instead of a form that cannot succeed they get **Set a password**: one button that emails a reset link to the signed-in address (taken from the session, never the form), after which they can also sign in by email. A change ends every other session of the account, renews the one that made it, and deletes unused reset links.
     - Built with Server Actions and Zod validation.
