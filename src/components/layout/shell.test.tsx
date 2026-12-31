@@ -112,8 +112,10 @@ describe("WorkspaceSwitcher", () => {
             "href",
             "/w2",
         );
+        await userEvent.tab();
         await userEvent.keyboard("{Escape}");
         expect(trigger).toHaveAttribute("aria-expanded", "false");
+        expect(trigger).toHaveFocus();
         expect(screen.queryByRole("link")).toBeNull();
     });
 
@@ -186,8 +188,10 @@ describe("AccountMenu", () => {
             "href",
             `/profile?from=${encodeURIComponent("/w1/tasks")}`,
         );
+        await userEvent.tab();
         await userEvent.keyboard("{Escape}");
         expect(screen.queryByRole("radiogroup")).toBeNull();
+        expect(trigger()).toHaveFocus();
 
         await userEvent.click(trigger());
         await userEvent.click(document.body);

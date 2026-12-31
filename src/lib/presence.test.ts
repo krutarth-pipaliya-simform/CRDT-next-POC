@@ -10,6 +10,21 @@ describe("presence colour", () => {
         expect(getPresenceSlot("user-1")).toBe(getPresenceSlot("user-1"));
     });
 
+    // Recorded from the original `hash |= 0` version. The large slot count shows
+    // nearly the whole hash; most of these ids overflow 32 bits on the way.
+    it.each([
+        ["user-1", 1, 29317],
+        ["cmb1x2y3z0000abcd1234efgh", 5, 103086],
+        ["9f1c2d3e-4b5a-4c6d-8e7f-0a1b2c3d4e5f", 0, 744382],
+        ["ünïcode", 6, 349939],
+        ["x".repeat(500), 0, 113267],
+        // Hashes to exactly -2 ** 31.
+        ["polygenelubricants", 0, 477207],
+    ])("never changes the slot of %s", (id, slot, wideSlot) => {
+        expect(getPresenceSlot(id)).toBe(slot);
+        expect(getPresenceSlot(id, 1_000_003)).toBe(wideSlot);
+    });
+
     it("always lands inside the slot range", () => {
         for (const id of ["", "a", "user-1", "ünïcode", "x".repeat(500)]) {
             const slot = getPresenceSlot(id);

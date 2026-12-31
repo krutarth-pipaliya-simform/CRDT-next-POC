@@ -1,5 +1,7 @@
 import { headers } from "next/headers";
 
+import { stripTrailingSlashes } from "@/lib/strip-trailing-slashes";
+
 /**
  * Resolves the application base URL: the configured `APP_URL` when there is
  * one, otherwise the incoming request's headers.
@@ -12,7 +14,7 @@ import { headers } from "next/headers";
 export async function getAppUrl(): Promise<string> {
     const configured = process.env.APP_URL;
     if (configured) {
-        return configured.replace(/\/+$/, "");
+        return stripTrailingSlashes(configured);
     }
 
     if (process.env.NODE_ENV === "production") {

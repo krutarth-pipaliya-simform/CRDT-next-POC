@@ -1,12 +1,12 @@
 "use client";
 
-import { useRef, type KeyboardEvent } from "react";
+import { useRef } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import Link from "next/link";
 
 import { initialsOf } from "@/components/paddock/paddock-presence";
 import { useCurrentWorkspace } from "@/hooks/use-current-workspace";
-import { useOutsideClick } from "@/hooks/use-outside-click";
+import { useDismissiblePanel } from "@/hooks/use-dismissible-panel";
 import { useShellPanel } from "@/stores/shell-ui-store";
 import { cn } from "@/lib/cn";
 
@@ -25,26 +25,20 @@ export function WorkspaceSwitcher({ workspaces }: WorkspaceSwitcherProps) {
     const { workspace: current } = useCurrentWorkspace(workspaces);
     const { open, toggle, close } = useShellPanel("switcher");
     const containerRef = useRef<HTMLDivElement>(null);
+    const triggerRef = useRef<HTMLButtonElement>(null);
 
-    useOutsideClick(containerRef, close, open);
+    useDismissiblePanel(containerRef, triggerRef, close, open);
 
     if (!current) return null;
-
-    function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-        if (event.key === "Escape" && open) {
-            event.stopPropagation();
-            close();
-        }
-    }
 
     return (
         <div
             ref={containerRef}
             data-workspace-switcher
-            onKeyDown={handleKeyDown}
             className="relative min-w-0"
         >
             <button
+                ref={triggerRef}
                 type="button"
                 onClick={toggle}
                 aria-expanded={open}

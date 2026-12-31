@@ -84,6 +84,16 @@ describe("NotificationBell", () => {
         expect(screen.queryByTestId("notification-dropdown")).toBeNull();
     });
 
+    it("gives focus back to the bell when Escape closes it", async () => {
+        withInbox(<NotificationBell />, [makeNotificationPayload()]);
+        await userEvent.click(bell());
+        await userEvent.tab();
+        expect(bell()).not.toHaveFocus();
+        await userEvent.keyboard("{Escape}");
+        expect(screen.queryByTestId("notification-dropdown")).toBeNull();
+        expect(bell()).toHaveFocus();
+    });
+
     it("marks one read when it is opened, and closes", async () => {
         withInbox(
             <NotificationBell />,

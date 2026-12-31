@@ -110,7 +110,7 @@ export default async function DashboardPage({
         typeof awaitedParams.query === "string" ? awaitedParams.query : "";
     const currentPage =
         typeof awaitedParams.page === "string"
-            ? parseInt(awaitedParams.page) || 1
+            ? Number.parseInt(awaitedParams.page) || 1
             : 1;
 
     // The proxy redirects signed-out visitors optimistically; this is the

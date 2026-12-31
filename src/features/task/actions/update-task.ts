@@ -108,7 +108,7 @@ export async function updateTaskAction(
                 parsedDueDate = null;
             } else {
                 const d = new Date(dueDate);
-                parsedDueDate = !isNaN(d.getTime()) ? d : null;
+                parsedDueDate = !Number.isNaN(d.getTime()) ? d : null;
             }
         }
 
