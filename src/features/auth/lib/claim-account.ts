@@ -2,7 +2,10 @@ import type { Account, Profile } from "next-auth";
 
 import { deletePasswordResetTokens } from "@/features/auth/lib/password-reset-tokens";
 import { provenEmail } from "@/features/auth/lib/provider-email";
-import { UNPROVEN_EMAIL_ERROR } from "@/features/auth/lib/provider-email-error";
+import {
+    UNKNOWN_EMAIL_ERROR,
+    UNPROVEN_EMAIL_ERROR,
+} from "@/features/auth/lib/provider-email-error";
 import { revokeUnprovenAccess } from "@/features/auth/lib/revoke-access";
 import { db } from "@/lib/db";
 import { normalizeEmail } from "@/schemas/auth";
@@ -97,7 +100,11 @@ export async function admitProviderSignIn(
         },
     });
     if (!linked) {
-        return email !== null || `/login?error=${UNPROVEN_EMAIL_ERROR}`;
+        if (email !== null) return true;
+        const error = profile?.email_unavailable
+            ? UNKNOWN_EMAIL_ERROR
+            : UNPROVEN_EMAIL_ERROR;
+        return `/login?error=${error}`;
     }
 
     // Linked before linking claimed the account: a stranger's password may

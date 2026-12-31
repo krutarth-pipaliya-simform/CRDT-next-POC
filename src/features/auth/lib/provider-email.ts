@@ -37,16 +37,16 @@ export async function requestGitHubProfile(
         });
 
     // Without the list no address is proven, which still lets in someone whose
-    // GitHub is linked already.
+    // GitHub is linked already. `null` tells that from an unverified address.
     const getEmails = async () => {
         try {
             const response = await get("/user/emails");
             return response.ok
                 ? githubEmailsSchema.parse(await response.json())
-                : [];
+                : null;
         } catch (error) {
             reportError("[auth] GitHub email list failed", error);
-            return [];
+            return null;
         }
     };
 
@@ -58,12 +58,13 @@ export async function requestGitHubProfile(
 
     // The public address if there is one, as Auth.js does.
     const publicEmail = user.email && normalizeEmail(user.email);
-    const chosen = emails.find(({ email, primary }) =>
+    const chosen = emails?.find(({ email, primary }) =>
         publicEmail ? normalizeEmail(email) === publicEmail : primary,
     );
     return {
         ...user,
         email: chosen?.verified ? chosen.email : null,
         email_verified: chosen?.verified ?? false,
+        email_unavailable: emails === null,
     };
 }

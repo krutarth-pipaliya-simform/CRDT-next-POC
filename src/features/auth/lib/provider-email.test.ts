@@ -52,14 +52,20 @@ describe("the GitHub profile", () => {
     });
 
     it.each([
-        ["is unverified", null, [entry("ada@x.co", true, false)]],
-        ["is not in the list", "ada@x.co", [entry("b@x.co", true, true)]],
-        ["list is refused", "ada@x.co", null],
-        ["list cannot be fetched", "ada@x.co", "down" as const],
-    ])("has no address when it %s", async (_, email, emails) => {
+        ["is unverified", null, [entry("ada@x.co", true, false)], false],
+        [
+            "is not in the list",
+            "ada@x.co",
+            [entry("b@x.co", true, true)],
+            false,
+        ],
+        ["list is refused", "ada@x.co", null, true],
+        ["list cannot be fetched", "ada@x.co", "down" as const, true],
+    ])("has no address when it %s", async (_, email, emails, unavailable) => {
         expect(await github(email, emails)).toMatchObject({
             email: null,
             email_verified: false,
+            email_unavailable: unavailable,
         });
     });
 

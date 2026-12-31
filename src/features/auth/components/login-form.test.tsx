@@ -35,10 +35,11 @@ it("keeps the email after a failed sign-in", async () => {
     expect(screen.getByLabelText("Password")).toHaveValue("");
 });
 
-it("says why Google or GitHub was refused", () => {
-    mockParams = new URLSearchParams({ error: "unverified-provider-email" });
+it.each([
+    ["unverified-provider-email", "has not verified your email address"],
+    ["provider-email-unavailable", "could not get your email address"],
+])("says why Google or GitHub was refused: %s", (error, message) => {
+    mockParams = new URLSearchParams({ error });
     render(<LoginForm />);
-    expect(screen.getByRole("alert")).toHaveTextContent(
-        "has not verified your email address",
-    );
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
 });

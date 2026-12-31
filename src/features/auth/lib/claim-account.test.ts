@@ -95,6 +95,17 @@ describe("admitProviderSignIn", () => {
         }
     });
 
+    it("says so when the provider could not be asked", async () => {
+        linkedTo(null);
+        expect(
+            await admitProviderSignIn(google, {
+                email: null,
+                email_verified: false,
+                email_unavailable: true,
+            }),
+        ).toBe("/login?error=provider-email-unavailable");
+    });
+
     it("claims an account that was linked while still unverified", async () => {
         linkedTo(unverified);
         expect(await admitProviderSignIn(google, proven)).toBe(true);
