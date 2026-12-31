@@ -260,8 +260,10 @@ jobs:
         with:
           name: coverage
           path: coverage
-      # Works for SonarQube Server (set vars.SONAR_HOST_URL) and SonarQube Cloud
-      # (leave SONAR_HOST_URL unset; set SONAR_ORGANIZATION). Project key and
+      # Works for SonarQube Cloud (set vars.SONAR_ORGANIZATION) and SonarQube Server
+      # (set vars.SONAR_HOST_URL). The host falls back to SonarQube Cloud's EU
+      # instance: an unset variable arrives as an empty string, which the scanner
+      # rejects ("URI with undefined scheme") instead of ignoring. Project key and
       # organization come from repo variables; defaults live in sonar-project.properties.
       # `sonar.qualitygate.wait=true` makes the step fail when the gate fails.
       - name: SonarQube scan
@@ -269,7 +271,7 @@ jobs:
         uses: SonarSource/sonarqube-scan-action@v8
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL || 'https://sonarcloud.io' }}
         with:
           args: >
             -Dsonar.qualitygate.wait=true
