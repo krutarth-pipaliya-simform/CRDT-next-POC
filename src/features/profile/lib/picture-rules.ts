@@ -1,3 +1,5 @@
+import { capUploadSize, toMegabytes } from "@/lib/upload-rules";
+
 /** Allowed picture types, each with the extension it is stored under. */
 export const PICTURE_EXTENSIONS = {
     "image/jpeg": "jpeg",
@@ -5,7 +7,7 @@ export const PICTURE_EXTENSIONS = {
     "image/webp": "webp",
 } as const;
 
-export const PICTURE_MAX_BYTES = 5 * 1024 * 1024; // 5 MB
+export const PICTURE_MAX_BYTES = capUploadSize(5 * 1024 * 1024);
 
 export const PICTURE_NOT_AN_IMAGE =
     "This file is not a valid JPEG, PNG or WebP image. Choose another one.";
@@ -31,7 +33,7 @@ export function findPictureProblem(
     }
     if (file.size > PICTURE_MAX_BYTES) {
         return {
-            error: "This image is too large. The limit is 5 MB.",
+            error: `This image is too large. The limit is ${toMegabytes(PICTURE_MAX_BYTES)} MB.`,
             code: "FILE_TOO_LARGE",
         };
     }

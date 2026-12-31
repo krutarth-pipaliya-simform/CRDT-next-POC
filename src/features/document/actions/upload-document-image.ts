@@ -7,8 +7,10 @@ import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { sniffAttachment } from "@/features/chat/lib/sniff-attachment";
 import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
+import { toMegabytes, UploadsNotConfiguredError } from "@/lib/upload-rules";
 import { deleteUpload, saveUpload } from "@/lib/upload-storage";
 import type { ChatAttachmentSignature } from "@/schemas/chat";
+import { DOCUMENT_IMAGE_MAX_BYTES } from "@/schemas/document";
 
 import { signUploadReceipt } from "../lib/upload-receipt";
 
@@ -27,7 +29,6 @@ const ALLOWED_TYPES: Record<
     "image/gif": { extension: "gif", signature: "gif" },
     "image/svg+xml": { extension: "svg", signature: "text" },
 };
-const MAX_SIZE = 5 * 1024 * 1024; // 5 MB
 
 export type UploadDocumentImageResult =
     | {
@@ -80,10 +81,10 @@ export async function uploadDocumentImageAction(
         };
     }
 
-    if (file.size > MAX_SIZE) {
+    if (file.size > DOCUMENT_IMAGE_MAX_BYTES) {
         return {
             success: false,
-            error: "File size exceeds 5MB limit",
+            error: `File size exceeds ${toMegabytes(DOCUMENT_IMAGE_MAX_BYTES)}MB limit`,
         };
     }
 
@@ -121,6 +122,9 @@ export async function uploadDocumentImageAction(
             data: { url, receipt: signUploadReceipt(url, session.user.id) },
         };
     } catch (error) {
+        if (error instanceof UploadsNotConfiguredError) {
+            return { success: false, error: error.message };
+        }
         reportError("[Upload Document Image] Error:", error);
         return {
             success: false,

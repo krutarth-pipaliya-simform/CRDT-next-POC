@@ -1,4 +1,5 @@
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
+import { UploadsNotConfiguredError } from "@/lib/upload-rules";
 import { deleteUpload, saveUpload } from "@/lib/upload-storage";
 import { signInAs } from "@/test/mock-auth";
 import { db, resetDb } from "@/test/mock-db";
@@ -55,6 +56,16 @@ describe("an image from the page's own user", () => {
         jest.mocked(saveUpload)
             .mockReset()
             .mockResolvedValue("/api/uploads/documents/a.gif");
+    });
+
+    it("says so when this server has nowhere to keep files", async () => {
+        jest.mocked(saveUpload).mockRejectedValue(
+            new UploadsNotConfiguredError(),
+        );
+        expect(await upload("image/gif")).toEqual({
+            success: false,
+            error: expect.stringContaining("not set up on this server"),
+        });
     });
 
     it("keeps no file when the workspace was deleted meanwhile", async () => {

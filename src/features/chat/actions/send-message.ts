@@ -10,6 +10,7 @@ import { notify } from "@/features/notification/lib/notify";
 import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
+import { UploadsNotConfiguredError } from "@/lib/upload-rules";
 import { deleteUpload, saveUpload } from "@/lib/upload-storage";
 import {
     chatAttachmentExtension,
@@ -201,6 +202,9 @@ export async function sendMessageAction(
             if (!stored.success) return stored;
             attachment = stored.data;
         } catch (error) {
+            if (error instanceof UploadsNotConfiguredError) {
+                return { success: false, error: error.message };
+            }
             reportError("[chat] storing an attachment failed", error, {
                 workspaceId,
             });

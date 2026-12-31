@@ -23,6 +23,8 @@ for (const name of [
     "VAPID_PUBLIC_KEY",
     "VAPID_PRIVATE_KEY",
     "VAPID_SUBJECT",
+    "BLOB_STORE_ID",
+    "BLOB_READ_WRITE_TOKEN",
     "SENTRY_DSN",
     "NEXT_PUBLIC_SENTRY_DSN",
     "SENTRY_ORG",

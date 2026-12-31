@@ -8,6 +8,7 @@ import { auth } from "@/features/auth/lib/auth";
 import { sniffAttachment } from "@/features/chat/lib/sniff-attachment";
 import { db } from "@/lib/db";
 import { reportError } from "@/lib/report-error";
+import { UploadsNotConfiguredError } from "@/lib/upload-rules";
 import { deleteUpload, saveUpload } from "@/lib/upload-storage";
 
 import {
@@ -132,6 +133,13 @@ export async function uploadProfilePicture(
             data: { message: "Profile picture updated successfully", imageUrl },
         };
     } catch (error) {
+        if (error instanceof UploadsNotConfiguredError) {
+            return {
+                success: false,
+                error: error.message,
+                code: "NOT_CONFIGURED",
+            };
+        }
         reportError("Upload profile picture error:", error);
         return {
             success: false,

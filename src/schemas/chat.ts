@@ -1,11 +1,13 @@
 import { z } from "zod";
 
+import { capUploadSize, toMegabytes } from "@/lib/upload-rules";
+
 import { pageUserIdSchema } from "./page-user";
 
 export const MESSAGE_MAX_LENGTH = 2000;
 
 /** One shared file per message is capped at this size (FR-11). */
-export const CHAT_ATTACHMENT_MAX_BYTES = 8 * 1024 * 1024;
+export const CHAT_ATTACHMENT_MAX_BYTES = capUploadSize(8 * 1024 * 1024);
 
 /**
  * Signature family a file's bytes must match, checked on the server by
@@ -95,7 +97,7 @@ export const chatAttachmentSchema = z
     .refine((file) => file.size > 0, "That file is empty")
     .refine(
         (file) => file.size <= CHAT_ATTACHMENT_MAX_BYTES,
-        `Files can be up to ${CHAT_ATTACHMENT_MAX_BYTES / (1024 * 1024)} MB`,
+        `Files can be up to ${toMegabytes(CHAT_ATTACHMENT_MAX_BYTES)} MB`,
     )
     .refine(
         (file) => file.name.length <= 200,

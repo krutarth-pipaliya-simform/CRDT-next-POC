@@ -39,6 +39,22 @@ describe("scrubText", () => {
         );
     });
 
+    it("removes the store and the file from a private Blob address", () => {
+        const host = "ab12cd.private.blob.vercel-storage.com";
+        const clean = "[store].private.blob.vercel-storage.com";
+        expect(
+            scrubSentryData({
+                "url.full": { value: `https://${host}/chat/w1/a.png` },
+                "server.address": { value: host },
+                name: `GET https://${host}/chat/w1/a.png?cache=0 failed`,
+            }),
+        ).toEqual({
+            "url.full": { value: `https://${clean}` },
+            "server.address": { value: clean },
+            name: `GET https://${clean} failed`,
+        });
+    });
+
     it("scrubs push endpoints in an HTTP breadcrumb", () => {
         const breadcrumb = {
             category: "http",

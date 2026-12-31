@@ -17,6 +17,8 @@ import { PaddockInput } from "@/components/paddock/paddock-field";
 import { PillTabs, pillTabIds } from "@/components/paddock/pill-tabs";
 import { cn } from "@/lib/cn";
 import { reportCallFailure } from "@/lib/report-error";
+import { toMegabytes } from "@/lib/upload-rules";
+import { DOCUMENT_IMAGE_MAX_BYTES } from "@/schemas/document";
 
 import { discardDocumentImageAction } from "../actions/discard-document-image";
 import { uploadDocumentImageAction } from "../actions/upload-document-image";
@@ -89,8 +91,10 @@ export function ImageDialog({
             return;
         }
 
-        if (file.size > 5 * 1024 * 1024) {
-            setError("Image size must be less than 5MB");
+        if (file.size > DOCUMENT_IMAGE_MAX_BYTES) {
+            setError(
+                `Image size must be less than ${toMegabytes(DOCUMENT_IMAGE_MAX_BYTES)}MB`,
+            );
             return;
         }
 
@@ -316,7 +320,9 @@ export function ImageDialog({
                                         Choose an image or drag &amp; drop
                                     </span>
                                     <span className="paddock-mono text-xs text-paddock-subtle">
-                                        PNG, JPG, WebP, GIF, SVG (up to 5MB)
+                                        PNG, JPG, WebP, GIF, SVG (up to{" "}
+                                        {toMegabytes(DOCUMENT_IMAGE_MAX_BYTES)}
+                                        MB)
                                     </span>
                                 </button>
                                 <input

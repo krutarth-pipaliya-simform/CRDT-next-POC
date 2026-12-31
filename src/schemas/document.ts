@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { capUploadSize } from "@/lib/upload-rules";
+
 import { pageUserIdSchema } from "./page-user";
 
 export const DOCUMENT_TITLE_MAX = 100;
@@ -12,6 +14,9 @@ const TITLE_TOO_LONG = `Title cannot exceed ${DOCUMENT_TITLE_MAX} characters`;
 export const DOCUMENT_STATE_MAX_BYTES = 6 * 1024 * 1024;
 export const DOCUMENT_TOO_LARGE_ERROR =
     "This document is too large to save. Move part of it to another document, and add images by upload instead of pasting them.";
+
+/** The largest image that can be uploaded into a document. */
+export const DOCUMENT_IMAGE_MAX_BYTES = capUploadSize(5 * 1024 * 1024);
 
 export const createDocumentSchema = z.object({
     workspaceId: z.string().min(1, "Workspace ID is required"),
