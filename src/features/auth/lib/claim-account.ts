@@ -19,10 +19,11 @@ import { normalizeEmail } from "@/schemas/auth";
  * already.
  *
  * Call it only for an account just read as unverified, with the session version
- * from that read. A password reset verifies the address and raises the version,
- * so if the owner of the inbox chose a password in the meantime this does
- * nothing. A verification link opened, or a password changed by an open session,
- * in the meantime does not stop it: the password is still a stranger's.
+ * from that read. A password reset or an opened verification link verifies the
+ * address and raises the version, so if either came first this does nothing.
+ * After a reset the password is the inbox owner's; after a verification link it
+ * is still the one the account was registered with, which may be a stranger's.
+ * A password changed by an open session in the meantime does not stop this.
  * Links go first, the order in which redeeming one takes its locks, so the two
  * cannot deadlock.
  */
