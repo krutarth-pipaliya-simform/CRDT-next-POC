@@ -51,6 +51,12 @@ export function TaskCard({
         },
     });
 
+    // dnd-kit's aria-disabled means "cannot be dragged", but a screen reader
+    // would call the whole card unavailable, and it still opens.
+    const cardAttributes = canEdit
+        ? attributes
+        : { ...attributes, "aria-disabled": undefined };
+
     const style: CSSProperties = {
         transform: CSS.Transform.toString(transform),
         transition,
@@ -84,7 +90,7 @@ export function TaskCard({
         <article
             ref={setNodeRef}
             style={style}
-            {...attributes}
+            {...cardAttributes}
             {...listeners}
             onClick={handleCardClick}
             aria-label={`Task: ${task.title}`}

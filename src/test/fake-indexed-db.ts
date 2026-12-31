@@ -28,14 +28,15 @@ function makeRequest(): FakeRequest {
 
 export function createFakeIndexedDb() {
     const databases = new Map<string, Map<string, StoreData>>();
-    let failing = false;
+    let openFailure: { error: Error | null } | null = null;
+    let requestFailure: { error: Error | null } | null = null;
 
     function openTransaction(stores: Map<string, StoreData>, name: string) {
         const data = stores.get(name);
         if (!data) throw new Error(`No store "${name}"`);
         const queue: (() => void)[] = [];
         const transaction = {
-            error: null,
+            error: null as Error | null,
             oncomplete: null as (() => void) | null,
             onerror: null as (() => void) | null,
             onabort: null as (() => void) | null,
@@ -47,6 +48,14 @@ export function createFakeIndexedDb() {
             const next = queue.shift();
             if (!next) {
                 transaction.oncomplete?.();
+                return;
+            }
+            if (requestFailure) {
+                // As browsers do it: the request's `error` event reaches the
+                // transaction before `transaction.error` is set.
+                transaction.onerror?.();
+                transaction.error = requestFailure.error;
+                transaction.onabort?.();
                 return;
             }
             next();
@@ -82,14 +91,20 @@ export function createFakeIndexedDb() {
 
     return {
         /** Make every later `open` fail, as in some private windows. */
-        failOpen(): void {
-            failing = true;
+        failOpen(
+            error: Error | null = new Error("IndexedDB is not available"),
+        ): void {
+            openFailure = { error };
+        },
+        /** Make every later request fail, which aborts its transaction. */
+        failRequests(error: Error | null): void {
+            requestFailure = { error };
         },
         open(name: string) {
             const request = makeRequest();
             queueMicrotask(() => {
-                if (failing) {
-                    request.error = new Error("IndexedDB is not available");
+                if (openFailure) {
+                    request.error = openFailure.error;
                     request.onerror?.();
                     return;
                 }

@@ -73,6 +73,15 @@ export function EditorBubbleMenu({
         setLinkUrl("");
     };
 
+    // Back to the text, as after every other tool here. The selection is kept,
+    // and with it this menu; the Link button is not there to focus yet.
+    // At once, not `commands.focus()`: that waits a frame, and the editor's
+    // focus event would then close a field reopened meanwhile.
+    const cancelLink = () => {
+        setIsLinkPromptOpen(false);
+        editor.view.focus();
+    };
+
     const groups: BubbleTool[][] = [
         [
             {
@@ -187,7 +196,7 @@ export function EditorBubbleMenu({
                                 e.preventDefault();
                                 setLink();
                             } else if (e.key === "Escape") {
-                                setIsLinkPromptOpen(false);
+                                cancelLink();
                             }
                         }}
                         className="h-11 w-48 rounded-full bg-paddock-night-fg/10 px-4 text-sm text-paddock-night-fg placeholder:text-paddock-night-subtle"
@@ -203,7 +212,7 @@ export function EditorBubbleMenu({
                     <button
                         type="button"
                         aria-label="Cancel link"
-                        onClick={() => setIsLinkPromptOpen(false)}
+                        onClick={cancelLink}
                         className={cn(
                             TOOL_CLASSES,
                             "text-paddock-night-fg hover:bg-paddock-night-fg/14",
