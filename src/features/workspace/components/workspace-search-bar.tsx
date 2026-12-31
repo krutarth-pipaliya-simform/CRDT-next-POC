@@ -1,11 +1,13 @@
 "use client";
 
+import { useState, useTransition, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState, useTransition } from "react";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
 
-interface WorkspaceSearchBarProps {
+import { PaddockButton } from "@/components/paddock/paddock-button";
+import { paddockFieldClasses } from "@/components/paddock/paddock-styles";
+import { cn } from "@/lib/cn";
+
+export interface WorkspaceSearchBarProps {
     tabName: string;
     initialQuery?: string;
     placeholder?: string;
@@ -21,7 +23,7 @@ export function WorkspaceSearchBar({
     const [query, setQuery] = useState(initialQuery);
     const [isPending, startTransition] = useTransition();
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = (e: FormEvent) => {
         e.preventDefault();
         startTransition(() => {
             const params = new URLSearchParams(
@@ -53,38 +55,42 @@ export function WorkspaceSearchBar({
 
     return (
         <form
+            role="search"
             onSubmit={handleSubmit}
-            className="flex items-center gap-3 w-full max-w-lg mb-6"
+            className="mb-7 flex w-full max-w-160 flex-wrap items-center gap-2.5"
         >
-            <div className="flex-1">
-                <Input
-                    id="search-workspaces"
-                    name="query"
-                    type="search"
-                    placeholder={placeholder}
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    aria-label="Search workspaces"
-                />
-            </div>
-            <Button
+            <label htmlFor="search-workspaces" className="sr-only">
+                Search workspaces
+            </label>
+            <input
+                id="search-workspaces"
+                name="query"
+                type="search"
+                placeholder={placeholder}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                className={cn(
+                    paddockFieldClasses,
+                    "h-13 min-w-0 flex-[1_1_20rem]",
+                )}
+            />
+            <PaddockButton
                 type="submit"
-                variant="secondary"
-                size="md"
+                variant="outline"
+                className="h-13"
                 disabled={isPending}
             >
                 {isPending ? "..." : "Search"}
-            </Button>
+            </PaddockButton>
             {initialQuery && (
-                <Button
-                    type="button"
+                <PaddockButton
                     variant="ghost"
-                    size="md"
+                    className="h-13"
                     onClick={handleClear}
                     disabled={isPending}
                 >
                     Clear
-                </Button>
+                </PaddockButton>
             )}
         </form>
     );

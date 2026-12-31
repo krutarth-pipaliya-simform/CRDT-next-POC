@@ -12,6 +12,7 @@
 
 # testing
 /coverage
+/.scannerwork/
 
 # next.js
 /.next/
@@ -19,9 +20,12 @@
 
 # production
 /build
+/server/dist
+/server/node_modules
 
 # misc
 .DS_Store
+.vscode/
 *.pem
 
 # debug

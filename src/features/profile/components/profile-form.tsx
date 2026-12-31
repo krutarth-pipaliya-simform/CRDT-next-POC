@@ -1,47 +1,76 @@
 "use client";
 
-import { useActionState } from "react";
-import { updateProfile } from "../actions/update-profile";
-import { Button } from "@/components/ui/button";
-import { FormField } from "@/components/ui/form-field";
-import { Input } from "@/components/ui/input";
-import { Alert } from "@/components/ui/alert";
-import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
+import { useActionState, useId } from "react";
 
-export function ProfileForm({ initialName }: { initialName?: string }) {
-    const [state, action] = useActionState(updateProfile, null);
+import { PaddockButton } from "@/components/paddock/paddock-button";
+import { PaddockInput } from "@/components/paddock/paddock-field";
+import {
+    updateProfile,
+    type UpdateProfileResult,
+} from "@/features/profile/actions/update-profile";
+import { SAFE_TO_RETRY, settleAction } from "@/features/pwa/lib/action-failure";
+import { textField } from "@/lib/text-field";
+
+import { ProfileNotice, ProfileSection } from "./profile-section";
+
+export interface ProfileFormProps {
+    initialName?: string;
+}
+
+export function ProfileForm({ initialName }: ProfileFormProps) {
+    const [state, action, isPending] = useActionState(
+        (previous: UpdateProfileResult | null, formData: FormData) =>
+            settleAction(updateProfile(previous, formData), {
+                name: "[profile] name",
+                hasText: true,
+                outcome: "your name was not saved",
+                check: SAFE_TO_RETRY,
+                extra: {
+                    code: "CALL_FAILED",
+                    name: textField(formData, "name"),
+                },
+            }),
+        null,
+    );
+    // Gone while saving, so the same message is announced again.
+    const shown = isPending ? null : state;
+    const nameId = useId();
 
     return (
-        <Card>
-            <CardHeader>
-                <CardTitle>Profile Information</CardTitle>
-                <p className="text-sm text-brand-ink/70 font-brand-sans">
-                    Update your personal details here.
-                </p>
-            </CardHeader>
-            <CardBody>
-                <form action={action} className="space-y-6">
-                    {state?.success && (
-                        <Alert intent="success">{state.data?.message}</Alert>
-                    )}
-                    {!state?.success && state?.error && (
-                        <Alert intent="danger">{state.error}</Alert>
-                    )}
+        <ProfileSection
+            serif="Profile"
+            heavy="information"
+            description="Update your personal details here."
+        >
+            <form action={action} className="flex flex-col gap-4">
+                <PaddockInput
+                    id={nameId}
+                    name="name"
+                    label="Full Name"
+                    // Keeps what was typed when React resets the form after a
+                    // failed save.
+                    defaultValue={
+                        state?.success === false ? state.name : initialName
+                    }
+                    placeholder="John Doe"
+                    autoComplete="name"
+                />
 
-                    <FormField label="Full Name" htmlFor="name">
-                        <Input
-                            name="name"
-                            id="name"
-                            defaultValue={initialName}
-                            placeholder="John Doe"
-                        />
-                    </FormField>
+                {shown?.success && (
+                    <ProfileNotice intent="success">
+                        {shown.data?.message}
+                    </ProfileNotice>
+                )}
+                {!shown?.success && shown?.error && (
+                    <ProfileNotice intent="danger">{shown.error}</ProfileNotice>
+                )}
 
-                    <Button type="submit" pendingText="Saving...">
-                        Save Profile
-                    </Button>
-                </form>
-            </CardBody>
-        </Card>
+                <div>
+                    <PaddockButton type="submit" pending={isPending}>
+                        {isPending ? "Saving..." : "Save name"}
+                    </PaddockButton>
+                </div>
+            </form>
+        </ProfileSection>
     );
 }

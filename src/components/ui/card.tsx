@@ -1,11 +1,24 @@
-import * as React from "react";
+import type { HTMLAttributes } from "react";
+
 import { cn } from "@/lib/cn";
 
-export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
+export interface CardProps extends HTMLAttributes<HTMLDivElement> {
+    /**
+     * For surfaces that genuinely float above the page — dialogs, menus, a card
+     * mid-drag. A resting card in a list is not elevated; it sits on the paper
+     * and is separated by a rule.
+     */
     elevated?: boolean;
+    /** Adds hover affordance. Only for cards that are themselves a link or button. */
     interactive?: boolean;
 }
 
+/**
+ * Elevation is rationed. When every card in a grid carries a 4px hard shadow
+ * the shadow stops meaning "raised" and starts meaning "card", and the page
+ * shouts in nine places at once. Default is flat on a rule; `elevated` is for
+ * the few things that really do float.
+ */
 export function Card({
     className,
     elevated = false,
@@ -15,10 +28,11 @@ export function Card({
     return (
         <div
             className={cn(
-                "bg-brand-surface border-2 border-brand-ink p-6 rounded-brand transition-all duration-150 ease-out",
-                elevated && "shadow-brand-card",
+                "bg-brand-surface border border-brand-border p-5 rounded-brand",
+                "transition-[transform,box-shadow,border-color] duration-100 ease-out",
+                elevated && "border-2 border-brand-ink shadow-brand-card",
                 interactive &&
-                    "hover:-translate-y-1 hover:border-brand-accent hover:shadow-brand-hover",
+                    "hover:border-brand-ink hover:-translate-y-[2px] hover:shadow-brand-subtle",
                 className,
             )}
             {...props}
@@ -26,14 +40,13 @@ export function Card({
     );
 }
 
-export function CardHeader({
-    className,
-    ...props
-}: React.HTMLAttributes<HTMLDivElement>) {
+export type CardHeaderProps = HTMLAttributes<HTMLDivElement>;
+
+export function CardHeader({ className, ...props }: CardHeaderProps) {
     return (
         <div
             className={cn(
-                "flex flex-col gap-1 border-b-2 border-brand-muted pb-4 mb-4",
+                "flex flex-col gap-1 border-b border-brand-border pb-3 mb-4",
                 className,
             )}
             {...props}
@@ -41,14 +54,13 @@ export function CardHeader({
     );
 }
 
-export function CardTitle({
-    className,
-    ...props
-}: React.HTMLAttributes<HTMLHeadingElement>) {
+export type CardTitleProps = HTMLAttributes<HTMLHeadingElement>;
+
+export function CardTitle({ className, ...props }: CardTitleProps) {
     return (
         <h3
             className={cn(
-                "text-lg font-semibold tracking-tight text-brand-ink",
+                "text-[17px] font-semibold tracking-[-0.011em] text-brand-ink",
                 className,
             )}
             {...props}
@@ -56,10 +68,9 @@ export function CardTitle({
     );
 }
 
-export function CardBody({
-    className,
-    ...props
-}: React.HTMLAttributes<HTMLDivElement>) {
+export type CardBodyProps = HTMLAttributes<HTMLDivElement>;
+
+export function CardBody({ className, ...props }: CardBodyProps) {
     return (
         <div
             className={cn("text-sm text-brand-subtle", className)}

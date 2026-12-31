@@ -1,21 +1,58 @@
 "use server";
 
-import { signIn } from "@/features/auth/lib/auth";
-import { loginSchema } from "@/schemas/auth";
-import { DEFAULT_LOGIN_REDIRECT } from "@/lib/routes";
 import { AuthError } from "next-auth";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 
-export async function loginAction(state: unknown, formData: FormData) {
+import { signIn } from "@/features/auth/lib/auth";
+import { afterSignInPath } from "@/lib/return-path";
+import { reportError } from "@/lib/report-error";
+import { loginSchema } from "@/schemas/auth";
+
+export type LoginActionResult =
+    | {
+          success: true;
+          error?: never;
+          unverifiedEmail?: never;
+          email?: never;
+      }
+    /** `email` is what was typed, so the form can keep it. */
+    | {
+          success?: false;
+          error: "unverified";
+          unverifiedEmail: string;
+          email: string;
+      }
+    | {
+          success?: false;
+          error: string;
+          unverifiedEmail?: never;
+          email: string;
+      };
+
+/** The error Auth.js wrapped, such as a failed query in `authorize`. */
+function getCause(error: AuthError): Error | undefined {
+    return error.cause?.err;
+}
+
+export async function loginAction(
+    state: unknown,
+    formData: FormData,
+): Promise<LoginActionResult> {
+    const rawEmail = formData.get("email");
+    const email = typeof rawEmail === "string" ? rawEmail : "";
     const data = Object.fromEntries(formData.entries());
     const validated = loginSchema.safeParse(data);
     if (!validated.success) {
-        return { error: "Invalid input" };
+        return {
+            error: validated.error.issues[0]?.message ?? "Invalid input",
+            email,
+        };
     }
 
-    const { email, password } = validated.data;
-    const callbackUrl =
-        (formData.get("callbackUrl") as string) || DEFAULT_LOGIN_REDIRECT;
+    // `email` goes on as typed: `authorize` normalizes it, and the exact
+    // spelling tells apart old accounts that differ only by letter case.
+    const { password } = validated.data;
+    const callbackUrl = afterSignInPath(formData.get("callbackUrl"));
 
     try {
         await signIn("credentials", {
@@ -31,28 +68,27 @@ export async function loginAction(state: unknown, formData: FormData) {
         }
 
         if (error instanceof AuthError) {
-            // NextAuth v5 can wrap the error
-            const cause = error.cause?.err?.message;
-            if (cause === "email_not_verified") {
-                return { error: "unverified", unverifiedEmail: email };
+            const cause = getCause(error)?.message;
+            if (
+                cause === "email_not_verified" ||
+                error.message.includes("email_not_verified")
+            ) {
+                return { error: "unverified", unverifiedEmail: email, email };
             }
 
             switch (error.type) {
                 case "CredentialsSignin":
-                    return { error: "Invalid email or password" };
+                    return { error: "Invalid email or password", email };
                 default:
-                    // Try to match the message if not in cause
-                    if (
-                        error.message.includes("email_not_verified") ||
-                        (error as AuthError).cause?.err?.message ===
-                            "email_not_verified"
-                    ) {
-                        return { error: "unverified", unverifiedEmail: email };
-                    }
-                    return { error: "Something went wrong" };
+                    reportError(
+                        "[auth] login failed",
+                        getCause(error) ?? error,
+                    );
+                    return { error: "Something went wrong", email };
             }
         }
 
-        return { error: "An unexpected error occurred" };
+        reportError("[auth] login failed", error);
+        return { error: "An unexpected error occurred", email };
     }
 }

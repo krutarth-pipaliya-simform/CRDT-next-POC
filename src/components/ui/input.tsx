@@ -1,14 +1,15 @@
-import * as React from "react";
+import { useId, type InputHTMLAttributes, type Ref } from "react";
+
 import { cn } from "@/lib/cn";
 
 export interface InputProps extends Omit<
-    React.InputHTMLAttributes<HTMLInputElement>,
+    InputHTMLAttributes<HTMLInputElement>,
     "ref"
 > {
     label?: string;
     error?: string;
     hint?: string;
-    ref?: React.Ref<HTMLInputElement>;
+    ref?: Ref<HTMLInputElement>;
 }
 
 export function Input({
@@ -18,12 +19,17 @@ export function Input({
     hint,
     id,
     ref,
+    "aria-invalid": ariaInvalid,
     ...props
 }: InputProps) {
-    const generatedId = React.useId();
+    const generatedId = useId();
     const inputId = id ?? generatedId;
     const errorId = `${inputId}-error`;
     const hintId = `${inputId}-hint`;
+
+    // `aria-invalid` alone marks the field, for a wrapper such as `FormField`
+    // that prints the message itself.
+    const invalid = error ? "true" : ariaInvalid;
 
     const describedBy =
         [error ? errorId : null, hint && !error ? hintId : null]
@@ -35,7 +41,7 @@ export function Input({
             {label && (
                 <label
                     htmlFor={inputId}
-                    className="font-brand-mono text-xs uppercase tracking-wider text-brand-ink"
+                    className="text-[13px] font-medium text-brand-ink"
                 >
                     {label}
                 </label>
@@ -43,13 +49,14 @@ export function Input({
             <input
                 ref={ref}
                 id={inputId}
-                aria-invalid={error ? "true" : undefined}
+                aria-invalid={invalid}
                 aria-describedby={describedBy}
                 className={cn(
-                    "w-full bg-brand-muted text-brand-ink placeholder:text-brand-subtle px-4 py-3 text-sm border-2 transition-colors outline-none rounded-brand",
-                    error
-                        ? "border-brand-danger focus:border-brand-danger"
-                        : "border-transparent focus:border-brand-accent",
+                    "w-full bg-brand-surface text-brand-ink placeholder:text-brand-subtle/70",
+                    "h-10 px-3 text-sm border rounded-brand transition-colors",
+                    invalid && invalid !== "false"
+                        ? "border-brand-danger"
+                        : "border-brand-line hover:border-brand-ink",
                     className,
                 )}
                 {...props}
@@ -58,16 +65,13 @@ export function Input({
                 <span
                     id={errorId}
                     role="alert"
-                    className="text-brand-danger text-xs font-brand-mono uppercase tracking-wider"
+                    className="text-brand-danger text-[13px]"
                 >
                     {error}
                 </span>
             )}
             {hint && !error && (
-                <span
-                    id={hintId}
-                    className="text-brand-subtle text-xs font-brand-mono"
-                >
+                <span id={hintId} className="text-brand-subtle text-[13px]">
                     {hint}
                 </span>
             )}

@@ -1,25 +1,38 @@
 "use server";
 
-import { generateVerificationToken } from "@/features/auth/lib/tokens";
+import { devOnlyLink } from "@/features/auth/lib/dev-link";
 import { sendVerificationEmail } from "@/features/auth/lib/email";
-import { rawDb } from "@/lib/db";
-import { headers } from "next/headers";
+import { findUserByEmail } from "@/features/auth/lib/find-user";
+import { generateVerificationToken } from "@/features/auth/lib/tokens";
+import { db } from "@/lib/db";
+import { reportError } from "@/lib/report-error";
+import { withReturnPath } from "@/lib/return-path";
+import { getAppUrl } from "@/lib/url";
+import { emailSchema } from "@/schemas/auth";
 
-export async function resendVerificationAction(email: string) {
+export type ResendVerificationResult =
+    | { success: true; message: string; verifyUrl?: string; error?: never }
+    | { success?: false; error: string; message?: never; verifyUrl?: never };
+
+export async function resendVerificationAction(
+    typedEmail: string,
+    returnTo?: string,
+): Promise<ResendVerificationResult> {
     try {
-        const user = await rawDb.user.findUnique({
-            where: { email },
-        });
+        const user = emailSchema.safeParse(typedEmail).success
+            ? await findUserByEmail(typedEmail)
+            : null;
 
-        if (!user) {
+        if (!user?.email) {
             return { error: "User not found" };
         }
+        const { email } = user;
 
         if (user.emailVerified) {
             return { error: "Email already verified" };
         }
 
-        const recentToken = await rawDb.verificationToken.findFirst({
+        const recentToken = await db.verificationToken.findFirst({
             where: { identifier: email },
         });
 
@@ -40,33 +53,26 @@ export async function resendVerificationAction(email: string) {
         }
 
         const verificationToken = await generateVerificationToken(email);
-
-        const headersList = await headers();
-        const host = headersList.get("host") || "localhost:3000";
-        const protocol =
-            headersList.get("x-forwarded-proto") ??
-            (host.startsWith("localhost") ? "http" : "https");
-        const appUrl = `${protocol}://${host}`;
-
-        const verifyUrl = `${appUrl}/verify-email?token=${verificationToken.token}`;
+        const appUrl = await getAppUrl();
+        const verifyUrl = withReturnPath(
+            `${appUrl}/verify-email?token=${verificationToken.token}`,
+            returnTo,
+        );
 
         await sendVerificationEmail(
             verificationToken.identifier,
             verificationToken.token,
             appUrl,
+            returnTo,
         );
 
         return {
             success: true,
             message: "Verification email sent!",
-            verifyUrl:
-                process.env.NODE_ENV !== "production" ||
-                !process.env.EMAIL_SERVER_HOST
-                    ? verifyUrl
-                    : undefined,
+            verifyUrl: devOnlyLink(verifyUrl),
         };
     } catch (error) {
-        console.error("Resend verification error:", error);
+        reportError("Resend verification error:", error);
         return { error: "Failed to send verification email" };
     }
 }

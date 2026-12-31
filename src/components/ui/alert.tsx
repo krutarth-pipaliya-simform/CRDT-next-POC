@@ -1,8 +1,9 @@
-import * as React from "react";
-import { cn } from "@/lib/cn";
-import type { Intent } from "@/components/ui/types";
+import type { HTMLAttributes } from "react";
 
-export interface AlertProps extends React.HTMLAttributes<HTMLDivElement> {
+import type { Intent } from "@/components/ui/types";
+import { cn } from "@/lib/cn";
+
+export interface AlertProps extends HTMLAttributes<HTMLDivElement> {
     intent?: Intent;
 }
 
@@ -24,7 +25,7 @@ export function Alert({
         <div
             role={role}
             className={cn(
-                "p-3 border-2 font-brand-mono text-xs uppercase tracking-wider rounded-brand",
+                "p-3 border-2  text-xs  rounded-brand",
                 intentClasses[intent],
                 className,
             )}

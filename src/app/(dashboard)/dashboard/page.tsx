@@ -1,18 +1,102 @@
-import { getWorkspacesForUser } from "@/features/workspace/queries/get-workspaces";
-import { getPublicWorkspaces } from "@/features/workspace/queries/get-public-workspaces";
-import { WorkspaceCard } from "@/features/workspace/components/workspace-card";
-import { CreateWorkspaceDialog } from "@/features/workspace/components/create-workspace-dialog";
-import { WorkspaceSearchBar } from "@/features/workspace/components/workspace-search-bar";
-import { PaginationControls } from "@/features/workspace/components/pagination-controls";
-import { JoinPublicButton } from "@/features/workspace/components/join-public-button";
-import { auth } from "@/features/auth/lib/auth";
+import type { ReactNode } from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
-import { Card, CardHeader, CardTitle, CardBody } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { NavTabs, type NavTabItem } from "@/components/ui/nav-tabs";
+
+import { PAGE_CONTAINER } from "@/components/layout/layout-styles";
+import { PageHeader } from "@/components/layout/page-header";
+import { ContourBackground } from "@/components/paddock/contour-background";
+import { DisplayHeading } from "@/components/paddock/display-heading";
+import { getUserProfile } from "@/features/auth/lib/current-user";
+import { requireUserId } from "@/features/auth/lib/session";
+import { LatestAnnouncement } from "@/features/cms/components/latest-announcement";
+import { RefusedTasks } from "@/features/task/components/refused-tasks";
+import { CreateWorkspaceDialog } from "@/features/workspace/components/create-workspace-dialog";
+import { PaginationControls } from "@/features/workspace/components/pagination-controls";
+import {
+    WorkspaceCard,
+    type WorkspaceCardItem,
+} from "@/features/workspace/components/workspace-card";
+import { WorkspaceSearchBar } from "@/features/workspace/components/workspace-search-bar";
+import { getPublicWorkspaces } from "@/features/workspace/queries/get-public-workspaces";
+import { getWorkspacesForUser } from "@/features/workspace/queries/get-workspaces";
+import { cn } from "@/lib/cn";
+
+export const metadata: Metadata = { title: "Your workspaces" };
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
+
+interface DashboardListLink {
+    value: string;
+    label: string;
+    count: number;
+    href: string;
+}
+
+interface DashboardListSwitchProps {
+    items: DashboardListLink[];
+    activeValue: string;
+}
+
+/**
+ * The "My workspaces / Discover public" switch. It is navigation (the list
+ * lives in the URL), so it is a row of links with `aria-current`, styled as
+ * Paddock's pill track rather than built on the client-side `PillTabs`.
+ */
+function DashboardListSwitch({ items, activeValue }: DashboardListSwitchProps) {
+    return (
+        <nav
+            aria-label="Workspace lists"
+            className="paddock-night mb-8 inline-flex max-w-full flex-wrap gap-1 rounded-[1.75rem] p-[5px]"
+        >
+            {items.map((item) => {
+                const current = item.value === activeValue;
+                return (
+                    <Link
+                        key={item.value}
+                        href={item.href}
+                        aria-current={current ? "page" : undefined}
+                        className={cn(
+                            "paddock-press inline-flex h-11 items-center gap-1.5 rounded-full px-5 text-[0.90625rem] font-semibold no-underline",
+                            current
+                                ? "bg-paddock-lime text-paddock-on-fill"
+                                : "bg-transparent text-paddock-night-fg hover:bg-paddock-night-fg/10",
+                        )}
+                    >
+                        {item.label}
+                        <span className="paddock-mono text-xs font-normal">
+                            {item.count}
+                        </span>
+                    </Link>
+                );
+            })}
+        </nav>
+    );
+}
+
+interface DashboardEmptyStateProps {
+    title: string;
+    description: string;
+    action?: ReactNode;
+}
+
+function DashboardEmptyState({
+    title,
+    description,
+    action,
+}: DashboardEmptyStateProps) {
+    return (
+        <div className="flex flex-col items-start gap-4 rounded-paddock-card border-[1.5px] border-dashed border-paddock-ink/40 px-6 py-10 sm:px-10">
+            <h2 className="paddock-heavy m-0 text-[1.5625rem] leading-[0.95] break-words">
+                {title}
+            </h2>
+            <p className="m-0 max-w-[52ch] text-paddock-subtle">
+                {description}
+            </p>
+            {action}
+        </div>
+    );
+}
 
 export default async function DashboardPage({
     searchParams,
@@ -29,11 +113,13 @@ export default async function DashboardPage({
             ? parseInt(awaitedParams.page) || 1
             : 1;
 
-    const session = await auth();
-    const currentUserId = session?.user?.id || "";
+    // The proxy redirects signed-out visitors optimistically; this is the
+    // check that holds even if a request reaches the page without it.
+    const currentUserId = await requireUserId("/dashboard");
 
     // Fetch data based on active tab
-    const [myWorkspaces, publicData] = await Promise.all([
+    const [me, myWorkspaces, publicData] = await Promise.all([
+        getUserProfile(currentUserId),
         getWorkspacesForUser(currentUserId),
         getPublicWorkspaces({
             query: searchQuery,
@@ -42,171 +128,122 @@ export default async function DashboardPage({
         }),
     ]);
 
-    const dashboardTabs: NavTabItem[] = [
+    const signedInAs = me?.name || me?.email;
+
+    const dashboardTabs: DashboardListLink[] = [
         {
             value: "my",
-            label: `My Workspaces (${myWorkspaces.length})`,
+            label: "My workspaces",
+            count: myWorkspaces.length,
             href: "/dashboard?tab=my",
         },
         {
             value: "public",
-            label: `Discover Public (${publicData.totalCount})`,
+            label: "Discover public",
+            count: publicData.totalCount,
             href: "/dashboard?tab=public",
         },
     ];
 
     return (
-        <main className="max-w-6xl mx-auto px-6 py-12">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 mb-8 border-b-2 border-brand-muted pb-8">
-                <div>
-                    <h2 className="font-brand-mono text-xs uppercase tracking-widest text-brand-subtle mb-2">
-                        Workspace Selector
-                    </h2>
-                    <h1 className="text-3xl font-medium tracking-tight text-brand-ink">
-                        Your Workspaces
-                    </h1>
-                </div>
-                <CreateWorkspaceDialog />
-            </div>
-
-            {/* Dashboard Tabs */}
-            <NavTabs
-                ariaLabel="Workspace dashboard tabs"
-                activeValue={activeTab}
-                items={dashboardTabs}
-                className="mb-8"
+        <main className="pb-24">
+            <PageHeader
+                eyebrow={signedInAs ? `Signed in as ${signedInAs}` : undefined}
+                serif="Your"
+                heavy="workspaces"
+                action={<CreateWorkspaceDialog />}
             />
 
-            {/* Tab 1: My Workspaces */}
-            {activeTab === "my" && (
-                <div>
-                    {myWorkspaces.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center py-20 px-4 text-center border-2 border-dashed border-brand-border rounded-brand bg-brand-surface">
-                            <h3 className="text-lg font-medium text-brand-ink mb-2">
-                                No workspaces found
-                            </h3>
-                            <p className="text-xs font-brand-mono text-brand-subtle max-w-sm mb-6">
-                                You are not a member of any workspace yet.
-                                Create your first workspace or discover public
-                                ones.
-                            </p>
-                            <CreateWorkspaceDialog />
-                        </div>
+            <div className={PAGE_CONTAINER}>
+                <RefusedTasks userId={currentUserId} />
+                <LatestAnnouncement className="mb-6" />
+                <DashboardListSwitch
+                    items={dashboardTabs}
+                    activeValue={activeTab}
+                />
+
+                {/* Tab 1: My Workspaces */}
+                {activeTab === "my" &&
+                    (myWorkspaces.length === 0 ? (
+                        <DashboardEmptyState
+                            title="No workspaces yet"
+                            description="You are not a member of any workspace yet. Create your first workspace or discover public ones."
+                            action={<CreateWorkspaceDialog />}
+                        />
                     ) : (
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                            {myWorkspaces.map((ws) => (
+                        <ul className="m-0 grid list-none grid-cols-1 gap-x-4.5 gap-y-5.5 p-0 md:grid-cols-2 lg:grid-cols-3">
+                            {myWorkspaces.map((ws: WorkspaceCardItem) => (
                                 <WorkspaceCard
                                     key={ws.id}
                                     workspace={ws}
                                     currentUserId={currentUserId}
+                                    mode="my"
                                 />
                             ))}
-                        </div>
-                    )}
-                </div>
-            )}
+                        </ul>
+                    ))}
 
-            {/* Tab 2: Discover Public Workspaces */}
-            {activeTab === "public" && (
-                <div>
-                    <WorkspaceSearchBar
-                        tabName="public"
-                        initialQuery={searchQuery}
-                        placeholder="Search public workspaces..."
+                {/* Tab 2: Discover Public Workspaces */}
+                {activeTab === "public" && (
+                    <div>
+                        <WorkspaceSearchBar
+                            tabName="public"
+                            initialQuery={searchQuery}
+                            placeholder="Search public workspaces..."
+                        />
+
+                        {publicData.workspaces.length === 0 ? (
+                            <DashboardEmptyState
+                                title={
+                                    searchQuery
+                                        ? `No public workspaces match "${searchQuery}"`
+                                        : "No public workspaces available"
+                                }
+                                description="Workspaces marked with Public visibility can be discovered and accessed here."
+                            />
+                        ) : (
+                            <ul className="m-0 grid list-none grid-cols-1 gap-x-4.5 gap-y-5.5 p-0 md:grid-cols-2 lg:grid-cols-3">
+                                {publicData.workspaces.map(
+                                    (ws: WorkspaceCardItem) => (
+                                        <WorkspaceCard
+                                            key={ws.id}
+                                            workspace={ws}
+                                            currentUserId={currentUserId}
+                                            mode="public"
+                                        />
+                                    ),
+                                )}
+                            </ul>
+                        )}
+
+                        <PaginationControls
+                            currentPage={publicData.currentPage}
+                            totalPages={publicData.totalPages}
+                            totalCount={publicData.totalCount}
+                            tabName="public"
+                        />
+                    </div>
+                )}
+
+                <section
+                    aria-label="About Converge"
+                    className="paddock-night relative mt-18 flex flex-wrap items-center justify-between gap-5 overflow-hidden rounded-paddock-card px-6 py-9 sm:px-10"
+                >
+                    <ContourBackground pattern="panel" surface="night" />
+                    <DisplayHeading
+                        as="p"
+                        size="md"
+                        surface="night"
+                        serif="Bring the team"
+                        heavy="into one page"
+                        className="relative"
                     />
-
-                    {publicData.workspaces.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center py-20 px-4 text-center border-2 border-dashed border-brand-border rounded-brand bg-brand-surface">
-                            <h3 className="text-lg font-medium text-brand-ink mb-2">
-                                {searchQuery
-                                    ? `No public workspaces match "${searchQuery}"`
-                                    : "No public workspaces available"}
-                            </h3>
-                            <p className="text-xs font-brand-mono text-brand-subtle max-w-sm">
-                                Workspaces marked with Public visibility can be
-                                discovered and accessed here.
-                            </p>
-                        </div>
-                    ) : (
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                            {publicData.workspaces.map((ws) => {
-                                const isMember = ws.members.some(
-                                    (m) => m.userId === currentUserId,
-                                );
-                                return (
-                                    <Card
-                                        key={ws.id}
-                                        elevated
-                                        interactive
-                                        className="h-full flex flex-col justify-between group"
-                                    >
-                                        <div>
-                                            <CardHeader className="flex flex-row items-center justify-between pb-2 mb-2 border-b border-brand-muted gap-2">
-                                                <Link
-                                                    href={`/${ws.id}`}
-                                                    className="hover:underline flex-1 min-w-0"
-                                                >
-                                                    <CardTitle className="text-base font-semibold text-brand-ink group-hover:text-brand-accent transition-colors truncate">
-                                                        {ws.name}
-                                                    </CardTitle>
-                                                </Link>
-                                                <Badge
-                                                    intent={
-                                                        isMember
-                                                            ? "muted"
-                                                            : "success"
-                                                    }
-                                                >
-                                                    {isMember
-                                                        ? "Member"
-                                                        : "Public"}
-                                                </Badge>
-                                            </CardHeader>
-                                            <CardBody className="flex flex-col gap-2">
-                                                <div className="flex items-center gap-2 font-brand-mono text-xs text-brand-subtle">
-                                                    <span>
-                                                        {ws._count.members}{" "}
-                                                        {ws._count.members === 1
-                                                            ? "member"
-                                                            : "members"}
-                                                    </span>
-                                                </div>
-                                            </CardBody>
-                                        </div>
-
-                                        <div className="pt-4 mt-auto border-t border-brand-muted flex items-center justify-between gap-2">
-                                            <Link
-                                                href={`/${ws.id}`}
-                                                className="font-brand-mono text-xs text-brand-subtle hover:text-brand-ink uppercase tracking-wider flex items-center gap-1 transition-colors"
-                                            >
-                                                {isMember
-                                                    ? "Open Workspace"
-                                                    : "View as Guest"}{" "}
-                                                <span aria-hidden="true">
-                                                    →
-                                                </span>
-                                            </Link>
-                                            {!isMember && (
-                                                <JoinPublicButton
-                                                    workspaceId={ws.id}
-                                                    isMember={false}
-                                                />
-                                            )}
-                                        </div>
-                                    </Card>
-                                );
-                            })}
-                        </div>
-                    )}
-
-                    <PaginationControls
-                        currentPage={publicData.currentPage}
-                        totalPages={publicData.totalPages}
-                        totalCount={publicData.totalCount}
-                        tabName="public"
-                    />
-                </div>
-            )}
+                    <p className="relative m-0 max-w-[24rem] text-paddock-night-subtle">
+                        Free for small teams. Edits merge as people type, so
+                        nobody overwrites anybody.
+                    </p>
+                </section>
+            </div>
         </main>
     );
 }

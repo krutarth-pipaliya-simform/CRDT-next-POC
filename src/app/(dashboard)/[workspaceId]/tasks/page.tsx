@@ -1,6 +1,17 @@
-import { getWorkspace } from "@/features/workspace/queries/get-workspace";
-import { verifyWorkspaceRole } from "@/features/workspace/lib/rbac";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+
+import { requireUserId } from "@/features/auth/lib/session";
+import { KanbanBoard } from "@/features/task/components/kanban-board";
+import { getWorkspaceTasks } from "@/features/task/queries/get-workspace-tasks";
+import {
+    getWorkspaceRole,
+    verifyWorkspaceRole,
+} from "@/features/workspace/lib/rbac";
+import { getWorkspace } from "@/features/workspace/queries/get-workspace";
+import { getWorkspaceMembers } from "@/features/workspace/queries/get-workspace-members";
+
+export const metadata: Metadata = { title: "Tasks" };
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -11,35 +22,34 @@ export default async function TasksPage({
     params: Promise<{ workspaceId: string }>;
 }) {
     const { workspaceId } = await params;
+    const userId = await requireUserId(`/${workspaceId}/tasks`);
     await verifyWorkspaceRole(workspaceId, ["ADMIN", "MEMBER", "GUEST"]);
-    const workspace = await getWorkspace(workspaceId);
 
+    const workspace = await getWorkspace(workspaceId);
     if (!workspace) {
         notFound();
     }
 
-    return (
-        <main className="max-w-7xl mx-auto px-6 py-8">
-            <div className="flex items-center justify-between pb-6 border-b-2 border-brand-muted mb-8">
-                <div>
-                    <span className="font-brand-mono text-xs uppercase tracking-widest text-brand-subtle">
-                        Kanban
-                    </span>
-                    <h1 className="text-3xl font-medium tracking-tight text-brand-ink mt-1">
-                        Task Board
-                    </h1>
-                </div>
-            </div>
+    const role = await getWorkspaceRole(workspaceId);
+    const canEdit = role === "ADMIN" || role === "MEMBER";
 
-            <div className="flex flex-col items-center justify-center py-20 px-4 text-center border-2 border-dashed border-brand-border rounded-brand bg-brand-surface">
-                <h3 className="text-lg font-medium text-brand-ink mb-2">
-                    No active tasks
-                </h3>
-                <p className="text-xs font-brand-mono text-brand-subtle max-w-sm mb-6">
-                    Track deliverables, assignees, and task progress in{" "}
-                    {workspace.name}.
-                </p>
-            </div>
+    const [tasks, members] = await Promise.all([
+        getWorkspaceTasks(workspaceId),
+        getWorkspaceMembers(workspaceId),
+    ]);
+
+    // The hero lives inside the board: its search box and "New task" action
+    // drive the board's own client state, so they render together.
+    return (
+        <main className="pb-24">
+            <KanbanBoard
+                initialTasks={tasks}
+                workspaceId={workspaceId}
+                currentUserId={userId}
+                members={members}
+                canEdit={canEdit}
+                eyebrow={`${workspace.name} — Tasks`}
+            />
         </main>
     );
 }

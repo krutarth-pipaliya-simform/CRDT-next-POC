@@ -12,6 +12,15 @@ enum Role {
   GUEST
 }
 
+/// What a person tells their teammates (FR-12). Online or offline comes from
+/// the presence room, not from here.
+enum UserStatus {
+  AVAILABLE
+  AWAY
+  BUSY
+  DO_NOT_DISTURB
+}
+
 // --- Auth.js Models ---
 model User {
   id            String    @id @default(cuid())
@@ -20,6 +29,12 @@ model User {
   emailVerified DateTime?
   password      String?
   image         String?
+  /// Raised with every new password: a session signed in under an older one
+  /// ends (`src/features/auth/lib/session-check.ts`).
+  sessionVersion Int      @default(0)
+  status        UserStatus @default(AVAILABLE)
+  /// When `status` was last chosen, so the newest choice wins across tabs.
+  statusChangedAt DateTime @default(now())
 
   // TODO(Tech-Debt): Remove this global 'role' field in the future.
   // Roles (ADMIN, MEMBER, GUEST) belong to WorkspaceMember, not User.
@@ -30,6 +45,12 @@ model User {
   sessions      Session[]
   workspaces    WorkspaceMember[]
   invitationsCreated WorkspaceInvitation[]
+  messages      Message[]
+  chatReadCursors    ChatReadCursor[]
+  notifications      Notification[] @relation("NotificationRecipient")
+  notificationsActed Notification[] @relation("NotificationActor")
+  activityEvents     ActivityEvent[]
+  pushSubscriptions  PushSubscription[]
 }
 
 model Account {
@@ -72,6 +93,46 @@ enum WorkspaceVisibility {
   PRIVATE
 }
 
+/// Board columns in order: Backlog, To Do, In Progress, Review, Completed.
+/// `DONE` is labelled "Completed"; the value keeps its name so existing rows
+/// and the completion notification need no rewrite.
+enum TaskStatus {
+  BACKLOG
+  TODO
+  IN_PROGRESS
+  REVIEW
+  DONE
+}
+
+enum NotificationType {
+  TASK_ASSIGNED
+  TASK_COMPLETED
+  DOCUMENT_CREATED
+  MEMBER_JOINED
+  MENTION
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum SubscriptionPlan {
+  FREE
+  PRO
+  ENTERPRISE
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  TRIALING
+  PAST_DUE
+  CANCELED
+  INCOMPLETE
+}
+
 // --- Domain Models ---
 model Workspace {
   id          String              @id @default(cuid())
@@ -83,12 +144,19 @@ model Workspace {
   documents   Document[]
   tasks       Task[]
   invitations WorkspaceInvitation[]
+  messages    Message[]
+  chatReadCursors ChatReadCursor[]
+  notifications Notification[]
+  activityEvents ActivityEvent[]
+  subscription Subscription?
 }
 
 model WorkspaceInvitation {
   id          String    @id @default(cuid())
   workspaceId String
   token       String    @unique @default(cuid())
+  /// The role whoever accepts the link joins with (MEMBER or GUEST).
+  role        Role      @default(MEMBER)
   createdById String
   expiresAt   DateTime
   usedAt      DateTime?
@@ -102,12 +170,18 @@ model WorkspaceInvitation {
 }
 
 model WorkspaceMember {
-  id          String    @id @default(cuid())
-  workspaceId String
-  userId      String
-  role        Role      @default(MEMBER)
-  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id            String    @id @default(cuid())
+  workspaceId   String
+  userId        String
+  role          Role      @default(MEMBER)
+  /// When the person joined; drives the analytics "user growth" series.
+  joinedAt      DateTime  @default(now())
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignedTasks Task[]
+
+  @@unique([workspaceId, userId])
+  @@index([workspaceId, joinedAt])
 }
 
 model Document {
@@ -121,12 +195,160 @@ model Document {
 }
 
 model Task {
-  id          String    @id @default(cuid())
+  id          String           @id @default(cuid())
   title       String
   description String?
-  status      String    @default("TODO")
+  status      TaskStatus       @default(TODO)
+  priority    TaskPriority     @default(MEDIUM)
+  position    Float            @default(0)
+  dueDate     DateTime?
+  /// When the task entered DONE; null in every other column.
+  completedAt DateTime?
+  assigneeId  String?
   workspaceId String
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  /// Chosen by the browser before the first send, so a create that is sent
+  /// again (offline outbox, lost response) makes one task (FR-22).
+  clientKey   String?          @unique
+  assignee    WorkspaceMember? @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
+  workspace   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, status])
+  @@index([assigneeId])
+}
+
+model Message {
+  id          String    @id @default(cuid())
+  body        String    @db.Text
+  workspaceId String
+  authorId    String
   createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+
+  /// One optional shared file per message (FR-11). The bytes live in upload
+  /// storage under `chat/`; the row keeps what the bubble needs to render it.
+  attachmentUrl  String?
+  attachmentName String?
+  attachmentType String?
+  attachmentSize Int?
+
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  author      User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+}
+
+/// Read receipts (FR-11): how far each member has read the workspace channel.
+/// One row per person per channel rather than per message, so marking a
+/// channel read is a single upsert and "seen by" is a timestamp comparison.
+model ChatReadCursor {
+  workspaceId String
+  userId      String
+  lastReadAt  DateTime
+  updatedAt   DateTime  @updatedAt
+
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([workspaceId, userId])
+}
+
+/// What happened in a workspace, once per event (not per reader), for the
+/// workspace activity stream (FR-13). Written by `recordActivity`.
+enum ActivityKind {
+  DOCUMENT_CREATED
+  TASK_CREATED
+  TASK_ASSIGNED
+  TASK_COMPLETED
+  MEMBER_JOINED
+}
+
+model ActivityEvent {
+  id          String       @id @default(cuid())
+  kind        ActivityKind
+  workspaceId String
+  actorId     String?
+  /// What the event is about: a task or document title. Null for joins.
+  subject     String?
+  /// Extra detail, such as the assignee's name for TASK_ASSIGNED.
+  detail      String?
+  href        String?
+  /// The task or document id, so deleting it can delete its events (and title).
+  targetId    String?
+  createdAt   DateTime     @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actor     User?     @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
+  @@index([workspaceId, targetId])
+}
+
+model Notification {
+  id          String           @id @default(cuid())
+  type        NotificationType
+  title       String
+  body        String?
+  href        String?
+  workspaceId String
+  recipientId String
+  actorId     String?
+  /// The task or document id, so deleting it can delete its notifications.
+  targetId    String?
+  readAt      DateTime?
+  createdAt   DateTime         @default(now())
+
+  workspace   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  recipient   User             @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  actor       User?            @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([recipientId, readAt])
+  @@index([recipientId, createdAt])
+  @@index([workspaceId, recipientId, createdAt])
+  @@index([workspaceId, targetId])
+}
+
+/// One browser that receives system notifications (Web Push, FR-22). The
+/// endpoint identifies the browser, so it belongs to one account at a time.
+model PushSubscription {
+  id         String   @id @default(cuid())
+  userId     String
+  endpoint   String   @unique
+  p256dh     String
+  auth       String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  /// When this browser last opened the app signed in as `userId`.
+  lastSeenAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, lastSeenAt])
+}
+
+model Subscription {
+  id                   String             @id @default(cuid())
+  workspaceId          String             @unique
+  plan                 SubscriptionPlan   @default(FREE)
+  status               SubscriptionStatus @default(ACTIVE)
+  stripeCustomerId     String?            @unique
+  stripeSubscriptionId String?            @unique
+  stripePriceId        String?
+  cancelAtPeriodEnd    Boolean            @default(false)
+  currentPeriodEnd     DateTime?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([stripeCustomerId])
+}
+
+/// Idempotency ledger for Stripe webhooks. An event id is recorded once the
+/// event has been applied, so a repeat of it is dropped and one that was
+/// interrupted is applied by Stripe's next retry.
+model StripeWebhookEvent {
+  id          String   @id
+  type        String
+  processedAt DateTime @default(now())
 }

@@ -1,9 +1,20 @@
 "use server";
 
-import { auth } from "@/features/auth/lib/auth";
-import { rawDb } from "@/lib/db";
-import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
 import { revalidatePath } from "next/cache";
+
+import { auth } from "@/features/auth/lib/auth";
+import {
+    announceDeparture,
+    deleteMembership,
+    departureTransaction,
+} from "@/features/workspace/lib/delete-membership";
+import { getWorkspaceRole } from "@/features/workspace/lib/rbac";
+import { revokeInvitationsAbove } from "@/features/workspace/lib/revoke-invitations";
+import {
+    CONFLICT_ERROR,
+    isSerializationConflict,
+} from "@/features/workspace/lib/serialization-conflict";
+import { reportError } from "@/lib/report-error";
 
 export async function removeMemberAction(
     workspaceId: string,
@@ -20,33 +31,61 @@ export async function removeMemberAction(
             return { error: "Forbidden: Only admins can remove members" };
         }
 
-        // Find target member
-        const member = await rawDb.workspaceMember.findUnique({
-            where: { id: targetMemberId },
+        // The caller's admin row is read again under the lock, like in
+        // updateMemberRoleAction: an admin removing another admin while that
+        // admin demotes them must not leave the workspace without one.
+        const callerId = session.user.id;
+        let removedUserId = "";
+        let unassigned: string[] = [];
+        const outcome = await departureTransaction(workspaceId, async (tx) => {
+            const caller = await tx.workspaceMember.findFirst({
+                where: { workspaceId, userId: callerId, role: "ADMIN" },
+                select: { id: true },
+            });
+            if (!caller) return "forbidden" as const;
+
+            const member = await tx.workspaceMember.findUnique({
+                where: { id: targetMemberId },
+            });
+            if (!member || member.workspaceId !== workspaceId) {
+                return "not-found" as const;
+            }
+            // Prevent admin from removing themselves
+            if (member.userId === callerId) return "self" as const;
+
+            // Any outstanding link would let them straight back in.
+            await revokeInvitationsAbove(tx, workspaceId, null);
+            removedUserId = member.userId;
+            unassigned = await deleteMembership(tx, targetMemberId);
+            return "ok" as const;
         });
 
-        if (!member || member.workspaceId !== workspaceId) {
+        if (outcome === "forbidden") {
+            return { error: "Forbidden: Only admins can remove members" };
+        }
+        if (outcome === "not-found") {
             return { error: "Member not found in this workspace" };
         }
-
-        // Prevent admin from removing themselves
-        if (member.userId === session.user.id) {
+        if (outcome === "self") {
             return {
                 error: "Cannot remove yourself. Transfer admin role or delete workspace instead.",
             };
         }
 
-        await rawDb.workspaceMember.delete({
-            where: { id: targetMemberId },
-        });
-
+        announceDeparture(workspaceId, removedUserId, unassigned);
         revalidatePath(`/${workspaceId}/settings/members`);
         revalidatePath(`/${workspaceId}/settings`);
         revalidatePath(`/${workspaceId}`, "layout");
         revalidatePath("/dashboard", "layout");
 
         return { success: true };
-    } catch {
+    } catch (error) {
+        if (isSerializationConflict(error)) {
+            return { error: CONFLICT_ERROR };
+        }
+        reportError("[workspace] remove member failed", error, {
+            workspaceId,
+        });
         return { error: "Failed to remove member" };
     }
 }

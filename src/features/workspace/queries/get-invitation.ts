@@ -1,8 +1,9 @@
+import { db } from "@/lib/db";
+
 import "server-only";
-import { rawDb } from "@/lib/db";
 
 export async function getInvitationByToken(token: string) {
-    return rawDb.workspaceInvitation.findUnique({
+    return db.workspaceInvitation.findUnique({
         where: { token },
         include: {
             workspace: {

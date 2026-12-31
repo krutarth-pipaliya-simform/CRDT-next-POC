@@ -1,13 +1,14 @@
 "use client";
 
-import * as React from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+
 import { cn } from "@/lib/cn";
 
 export interface DialogProps {
     open: boolean;
     onClose: () => void;
     title: string;
-    children: React.ReactNode;
+    children: ReactNode;
     className?: string;
 }
 
@@ -18,9 +19,9 @@ export function Dialog({
     children,
     className,
 }: DialogProps) {
-    const ref = React.useRef<HTMLDialogElement>(null);
+    const ref = useRef<HTMLDialogElement>(null);
 
-    React.useEffect(() => {
+    useEffect(() => {
         const dialog = ref.current;
         if (!dialog) return;
 
@@ -60,7 +61,7 @@ export function Dialog({
                         type="button"
                         onClick={onClose}
                         aria-label="Close dialog"
-                        className="text-brand-subtle hover:text-brand-ink transition-colors p-1 cursor-pointer font-brand-mono text-base"
+                        className="text-brand-subtle hover:text-brand-ink transition-colors p-1 cursor-pointer text-base"
                     >
                         ✕
                     </button>

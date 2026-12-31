@@ -1,11 +1,15 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Button } from "@/components/ui/button";
-import { joinPublicWorkspaceAction } from "@/features/workspace/actions/join-public-workspace";
-import Link from "next/link";
 
-interface JoinPublicButtonProps {
+import {
+    PaddockButton,
+    PaddockLinkButton,
+} from "@/components/paddock/paddock-button";
+import { SAFE_TO_RETRY, settleAction } from "@/features/pwa/lib/action-failure";
+import { joinPublicWorkspaceAction } from "@/features/workspace/actions/join-public-workspace";
+
+export interface JoinPublicButtonProps {
     workspaceId: string;
     isMember: boolean;
 }
@@ -20,19 +24,27 @@ export function JoinPublicButton({
 
     if (isMember) {
         return (
-            <Link
+            <PaddockLinkButton
                 href={`/${workspaceId}`}
-                className="font-brand-mono text-xs text-brand-accent uppercase tracking-widest hover:underline"
+                size="sm"
+                className="bg-paddock-inverse text-paddock-on-inverse"
             >
-                Open Workspace →
-            </Link>
+                Open workspace
+            </PaddockLinkButton>
         );
     }
 
     const handleJoin = () => {
         setError(null);
         startTransition(async () => {
-            const res = await joinPublicWorkspaceAction(workspaceId);
+            const res = await settleAction(
+                joinPublicWorkspaceAction(workspaceId),
+                {
+                    name: "[workspace] join public",
+                    outcome: "you have not joined",
+                    check: SAFE_TO_RETRY,
+                },
+            );
             if (res.success) {
                 setIsMember(true);
             } else if (res.error) {
@@ -43,16 +55,14 @@ export function JoinPublicButton({
 
     return (
         <div className="flex flex-col items-end gap-1">
-            <Button
-                variant="primary"
-                size="sm"
-                onClick={handleJoin}
-                disabled={isPending}
-            >
+            <PaddockButton size="sm" onClick={handleJoin} pending={isPending}>
                 {isPending ? "Joining..." : "Join Workspace"}
-            </Button>
+            </PaddockButton>
             {error && (
-                <span className="text-[10px] font-brand-mono text-brand-danger">
+                <span
+                    role="alert"
+                    className="text-[0.8125rem] font-semibold text-paddock-danger"
+                >
                     {error}
                 </span>
             )}

@@ -1,12 +1,11 @@
+import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 import { withAccelerate } from "@prisma/extension-accelerate";
-import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
-import { env } from "./env";
 
-type ExtendedPrismaClient = ReturnType<typeof createExtendedPrismaClient>;
+import { env } from "@/lib/env";
 
-export function createRawPrismaClient() {
+function createPrismaClient(): PrismaClient {
     if (env.DATABASE_URL.startsWith("prisma://")) {
         return new PrismaClient({
             accelerateUrl: env.DATABASE_URL,
@@ -25,20 +24,18 @@ export function createRawPrismaClient() {
     const adapter = new PrismaPg(pool);
     return new PrismaClient({ adapter });
 }
-
-function createExtendedPrismaClient() {
-    return createRawPrismaClient().$extends(withAccelerate());
+function createExtendedClient() {
+    const rawClient = createPrismaClient();
+    return rawClient.$extends(withAccelerate());
 }
 
-const globalForPrisma = globalThis as unknown as {
-    prisma: ExtendedPrismaClient;
-    rawPrisma: PrismaClient;
-};
+type ExtendedPrismaClient = ReturnType<typeof createExtendedClient>;
+// Prisma dynamic client extension requires intersection with PrismaClient to preserve generic model query inference (include/select payloads)
+export type AppPrismaClient = PrismaClient & ExtendedPrismaClient;
 
-export const db = globalForPrisma.prisma || createExtendedPrismaClient();
-export const rawDb = globalForPrisma.rawPrisma || createRawPrismaClient();
+export const db: AppPrismaClient =
+    globalThis.prisma ?? (createExtendedClient() as AppPrismaClient);
 
 if (process.env.NODE_ENV !== "production") {
-    globalForPrisma.prisma = db;
-    globalForPrisma.rawPrisma = rawDb;
+    globalThis.prisma = db;
 }
