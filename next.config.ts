@@ -8,6 +8,14 @@ const nextConfig: NextConfig = {
     // support together with standalone output, and the deployment fails
     // looking for `.next/next-server.js.nft.json`.
     output: process.env.VERCEL ? undefined : "standalone",
+    env: {
+        // Inlined into server and browser code; see `src/lib/upload-rules.ts`.
+        // Not in development, where a pulled Vercel `.env` also sets VERCEL.
+        BUILT_FOR_VERCEL:
+            process.env.VERCEL && process.env.NODE_ENV === "production"
+                ? "1"
+                : "",
+    },
     images: {
         remotePatterns: [
             {
@@ -26,6 +34,7 @@ const nextConfig: NextConfig = {
         serverActions: {
             // Uploads go through Server Actions; the largest is a chat file
             // (CHAT_ATTACHMENT_MAX_BYTES, 8 MB) plus multipart overhead.
+            // Vercel's own limit is lower; see `src/lib/upload-rules.ts`.
             bodySizeLimit: "9mb",
         },
     },

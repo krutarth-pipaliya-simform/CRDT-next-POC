@@ -22,10 +22,12 @@ import {
 } from "@/features/profile/actions/upload-image";
 import {
     findPictureProblem,
+    PICTURE_MAX_BYTES,
     PICTURE_NOT_AN_IMAGE,
 } from "@/features/profile/lib/picture-rules";
 import { SAFE_TO_RETRY, settleAction } from "@/features/pwa/lib/action-failure";
 import { cn } from "@/lib/cn";
+import { toMegabytes } from "@/lib/upload-rules";
 
 import { ProfileNotice, ProfileSection } from "./profile-section";
 
@@ -258,7 +260,8 @@ export function ProfilePicture({
                         id={hintId}
                         className="m-0 text-[0.78125rem] text-paddock-subtle"
                     >
-                        Allowed formats: JPEG, PNG, WebP. Max size: 5MB.
+                        Allowed formats: JPEG, PNG, WebP. Max size:{" "}
+                        {toMegabytes(PICTURE_MAX_BYTES)}MB.
                     </p>
                 </div>
             </div>
