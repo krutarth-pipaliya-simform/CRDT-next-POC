@@ -1,4 +1,4 @@
-import { del, get, list, put } from "@vercel/blob";
+import { BlobServiceRateLimited, del, get, list, put } from "@vercel/blob";
 
 import { env } from "@/lib/env";
 
@@ -16,6 +16,12 @@ const TIMEOUT_MS = 20_000;
 /** Most names one delete request carries. */
 const DELETE_BATCH = 100;
 
+/**
+ * How long clearing one folder may take. A person waits for it, and Vercel ends
+ * a request after 300 s; deleting a workspace clears two folders.
+ */
+const FOLDER_BUDGET_MS = 60_000;
+
 export function isBlobConfigured(): boolean {
     return Boolean(env.BLOB_STORE_ID || env.BLOB_READ_WRITE_TOKEN);
 }
@@ -25,10 +31,10 @@ export function isBlobConfigured(): boolean {
  * Without one the token is passed, or the SDK would look for a Vercel login on
  * the machine first.
  */
-function requestOptions() {
+function requestOptions(timeoutMs = TIMEOUT_MS) {
     return {
         ...(env.BLOB_STORE_ID ? {} : { token: env.BLOB_READ_WRITE_TOKEN }),
-        abortSignal: AbortSignal.timeout(TIMEOUT_MS),
+        abortSignal: AbortSignal.timeout(timeoutMs),
     };
 }
 
@@ -57,18 +63,58 @@ export async function deleteBlob(name: string): Promise<void> {
     await del(name, requestOptions());
 }
 
+/**
+ * Makes one request of a longer job. When the store asks us to slow down, waits
+ * as long as it says and tries again, unless that would pass the deadline.
+ */
+async function requestBefore<T>(
+    deadline: number,
+    request: (options: ReturnType<typeof requestOptions>) => Promise<T>,
+): Promise<T> {
+    for (;;) {
+        const left = deadline - Date.now();
+        if (left <= 0) throw new Error("Out of time");
+        try {
+            return await request(requestOptions(Math.min(left, TIMEOUT_MS)));
+        } catch (error) {
+            if (!(error instanceof BlobServiceRateLimited)) throw error;
+            const wait = Math.max(error.retryAfter || 0, 1) * 1000;
+            if (Date.now() + wait >= deadline) throw error;
+            await new Promise((resolve) => setTimeout(resolve, wait));
+        }
+    }
+}
+
+/** Deletes what it can; throws with the number of files left, if any. */
 export async function deleteBlobFolder(folder: string): Promise<void> {
     // The slash keeps `chat/w1` from matching `chat/w10`.
     const prefix = `${folder}/`;
+    const deadline = Date.now() + FOLDER_BUDGET_MS;
     const names: string[] = [];
     let cursor: string | undefined;
     do {
-        const page = await list({ prefix, cursor, ...requestOptions() });
+        const page = await requestBefore(deadline, (options) =>
+            list({ prefix, cursor, ...options }),
+        );
         names.push(...page.blobs.map((blob) => blob.pathname));
         cursor = page.hasMore ? page.cursor : undefined;
     } while (cursor);
 
+    let remaining = 0;
+    let cause: unknown;
     for (let start = 0; start < names.length; start += DELETE_BATCH) {
-        await del(names.slice(start, start + DELETE_BATCH), requestOptions());
+        const batch = names.slice(start, start + DELETE_BATCH);
+        try {
+            await requestBefore(deadline, (options) => del(batch, options));
+        } catch (error) {
+            remaining += batch.length;
+            cause ??= error;
+        }
+    }
+    if (remaining > 0) {
+        throw new Error(
+            `${remaining} of ${names.length} files under ${prefix} were not deleted`,
+            { cause },
+        );
     }
 }

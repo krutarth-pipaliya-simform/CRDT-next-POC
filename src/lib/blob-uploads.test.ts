@@ -112,6 +112,34 @@ it("keeps a file that was stored before the connection dropped", async () => {
     expect(store.files.get("profiles/a.png")).toEqual(Buffer.from(bytes));
 });
 
+describe("a folder too big for the store's rate limit", () => {
+    beforeEach(() => {
+        for (let index = 0; index < 250; index++) {
+            const name = String(index).padStart(3, "0");
+            store.files.set(`documents/w1/${name}.png`, Buffer.from(bytes));
+        }
+    });
+
+    it("is deleted after the wait the store asks for", async () => {
+        store.limitDeletes(null, 1);
+        await deleteUploadFolder(["documents", "w1"]);
+        expect(store.files.size).toBe(0);
+        expect(reportError).not.toHaveBeenCalled();
+    });
+
+    it("deletes all it can, and what is left is reported, when the wait is too long", async () => {
+        store.limitDeletes(null, 3600);
+        await deleteUploadFolder(["documents", "w1"]);
+
+        expect([...store.files.keys()].at(0)).toBe("documents/w1/100.png");
+        expect(store.files.size).toBe(100);
+        expect(reportError).toHaveBeenCalledTimes(1);
+        expect(jest.mocked(reportError).mock.calls[0]?.[1]).toMatchObject({
+            message: "100 of 250 files under documents/w1/ were not deleted",
+        });
+    });
+});
+
 it("fails an upload, and reports failed reads and deletes, when the store refuses", async () => {
     const url = await saveUpload(["profiles", "a.png"], bytes);
     store.setDown(true);
