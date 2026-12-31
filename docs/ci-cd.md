@@ -116,7 +116,8 @@ controllers, middleware and `config/env.ts`) count as 0%.
   `builder`, so it never runs `next build`.
 - `src/lib/env.ts` has no skip switch, so the builder stage sets placeholder
   `DATABASE_URL` / `AUTH_SECRET`. They do not reach the runner image.
-- **Uploads**: avatars are written to `./storage/uploads` at runtime. Mount a
+- **Uploads**: profile pictures, document images and chat files are written to
+  `./storage/uploads` at runtime (unless a Blob store is set, see below). Mount a
   persistent volume at `/app/storage` (compose does: named volume `uploads`),
   otherwise uploads vanish on redeploy.
 - **Auth.js** in production rejects unknown hosts (`UntrustedHost`): the
@@ -139,6 +140,47 @@ controllers, middleware and `config/env.ts`) count as 0%.
 - **Migrations connect through `DIRECT_URL`** when it is set, else
   `DATABASE_URL` (`prisma.config.ts`). Set it when `DATABASE_URL` is a
   transaction pooler such as PgBouncer. Compose only sets `DATABASE_URL`.
+
+### Uploads on Vercel
+
+A Vercel deployment cannot keep files on its disk. Until a store is connected,
+uploading there fails with "File uploads are not set up on this server yet";
+everything else works. Vercel Blob is on the Hobby plan too. Once:
+
+1. In the Vercel project: **Storage**, **Create Storage**, **Blob**, access
+   **Private**. A public store does not work: the app asks for private files and
+   the store refuses.
+2. Connect it to the project for Production. That sets `BLOB_STORE_ID`, and the
+   app signs in with Vercel's own short-lived token, so there is no secret to
+   copy. For Preview, connect a second store or none: a preview that shares the
+   production store can delete its files.
+3. Redeploy. Changed variables reach only new deployments.
+4. Upload a profile picture, reload, and open a chat file in a signed-out
+   window: it must answer 401.
+
+`BLOB_READ_WRITE_TOKEN` is only for using such a store from another host. It
+is a secret that can read and delete every file.
+
+What to know:
+
+- **Files up to 4 MB.** Vercel answers 413 to a
+  [request over 4.5 MB](https://vercel.com/docs/functions/limitations#request-body-size)
+  before the app runs, and uploads pass through the app, which checks them. So a
+  build for Vercel lowers every upload limit to 4 MB (elsewhere 5 MB for images
+  and 8 MB for chat files), and the browser refuses larger files with a message.
+  Vercel's 20 MiB option needs a paid plan. Uploading straight to the store
+  would show its address to the browser and skip the check of the bytes.
+- **Free allowance** ([limits](https://vercel.com/docs/vercel-blob/usage-and-pricing)):
+  1 GB stored, 10 GB transfer, 10,000 reads that miss Vercel's cache and 2,000
+  uploads or listings a month. Over it, Hobby loses access to Blob for 30 days.
+  Then uploads fail and pictures are missing; the errors are in Sentry.
+  Profile pictures and document images can be requested without signing in, so
+  a stranger could use the allowance up.
+- **Deleted files** can stay in Vercel's cache for up to a minute. Chat files are
+  not served in that time, because their message is gone.
+- **Moving from a disk**: files are not copied. Upload the contents of
+  `storage/uploads` to the store under the same names before switching.
+  A file over 4.5 MB cannot be served by Vercel.
 
 ### Baseline a database created with `prisma db push`
 
@@ -456,7 +498,10 @@ server restarts; the deploy job's remote script, run locally with a stand-in
 registry and without its `postgres` pull and `image prune`; a Sonar scan with this
 repository's properties against SonarQube Community Build 26.12.
 
-Not verified: the `docker` job and its layer cache until the first pull request
+Vercel Blob was only tested against a local stand-in of its API
+(`src/test/blob-stand-in.ts`), with the token and not with Vercel's own sign-in.
+
+Not verified: uploads on a real Vercel deployment with a real store; the `docker` job and its layer cache until the first pull request
 that has it; `cd.yml` on GitHub (GHCR push, SSH, a real host), because GitHub
 starts a `workflow_run` workflow only from the default branch and `cd.yml` is not
 on `main` yet; a complete `sonar` scan on GitHub, which only a run for `main` or
